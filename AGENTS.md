@@ -55,6 +55,7 @@ compile error, not a convention.
 | `MuVirus/backend` (`backend/`) | Agent backends behind `BackendPort` (LLM, ACP, MCP) | `MuVirus/protocol`, `MuVirus/ports` |
 | `audio/` (planned, no module) | Capture, playback, resampling | core only |
 | `MuVirus/config` (`config/`) | Config directory discovery, dotenv parsing, limit parsing | core only |
+| `MuVirus/web` (`web/`) | Browser client compiled from MoonBit to generated JS | `moonbit-community/rabbita` |
 | `MuVirus/cmd` (`cmd/`) | Executables and wiring | anything above |
 
 Dependencies point downward. `protocol/` must not import a transport, a
@@ -105,8 +106,17 @@ moon run cmd/main              # run the gateway (cmd module)
 moonx scripts/check-docs.mbtx  # docs checks (links, fences, decisions, README pair)
 ```
 
+The browser client is built separately; its JS is generated, never authored:
+
+```sh
+cd web && warren build --browser-entry main \
+  && moon run --build-only --target js --release worklet \
+  && cp ../_build/js/release/build/MuVirus/web/worklet/worklet.js dist/pcm-worklet.js
+```
+
 Use `--target wasm` only for packages that are intentionally portable
-(`protocol/`, browser-side code). Audio and sockets are native-first.
+(`protocol/`). The browser client (`web/`) targets JS via Rabbita; audio and
+sockets are native-first.
 
 ### Definition of done
 

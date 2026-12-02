@@ -172,3 +172,84 @@ async test "list_directory rejects relative and missing paths" {
     Err(_) => ()
   }
 }
+
+///|
+test "static_file maps generated assets and sets MIME by extension" {
+  assert_eq(static_file("/"), Some(("index.html", "text/html; charset=utf-8")))
+  assert_eq(static_file(""), Some(("index.html", "text/html; charset=utf-8")))
+  assert_eq(
+    static_file("/index.js"),
+    Some(("index.js", "text/javascript; charset=utf-8")),
+  )
+  assert_eq(
+    static_file("/styles.css"),
+    Some(("styles.css", "text/css; charset=utf-8")),
+  )
+  assert_eq(
+    static_file("/pcm-worklet.js"),
+    Some(("pcm-worklet.js", "text/javascript; charset=utf-8")),
+  )
+  assert_eq(
+    static_file("/data.bin"),
+    Some(("data.bin", "application/octet-stream")),
+  )
+}
+
+///|
+test "static_file rejects traversal, separators, and absolute paths" {
+  assert_eq(static_file("/../secret.txt"), None)
+  assert_eq(static_file("/a/b.js"), None)
+  assert_eq(static_file("/a\\b.js"), None)
+  assert_eq(static_file("/C:/secret.txt"), None)
+  assert_eq(static_file("/\\\\server\\share"), None)
+}
+
+///|
+async test "static assets resolve only inside the generated root" {
+  let base = @fs.tmpdir(prefix="majiwari-static-")
+  @fs.mkdir(base + "/web/dist", recursive=true, allow_existing=true)
+  @fs.write_text(base + "/web/dist/index.html", "ok")
+  @fs.write_text(base + "/web/index.js", "outside")
+  let root = base + "/web/dist"
+  let inside = @fs.realpath(root + "/index.html") catch { _ => "" }
+  let outside = @fs.realpath(base + "/web/index.js") catch { _ => "" }
+  let root_real = (@fs.realpath(root) catch { _ => root }).replace_all(
+    old="\\",
+    new="/",
+  )
+  let prefix = root_real + "/"
+  assert_true(inside.replace_all(old="\\", new="/").has_prefix(prefix))
+  assert_false(outside.replace_all(old="\\", new="/").has_prefix(prefix))
+  @fs.remove(base, recursive=true, allow_missing=true)
+}
+
+///|
+/// Drive the real static handler against a nested directory. On Windows the
+/// canonical root contains several backslashes; normalizing only the first one
+/// leaves the prefix mismatched and every asset 404s. This exercises the real
+/// resolver instead of repeating its normalization inside the test.
+async test "static path with multiple separators" {
+  let base = @fs.tmpdir(prefix="majiwari-static-sep-")
+  @fs.mkdir(base + "/web/dist", recursive=true, allow_existing=true)
+  @fs.write_text(base + "/web/dist/index.html", "ok")
+  let root = base + "/web/dist"
+  let unused_factory : ProviderFactory = fn(_session_id, _tools) {
+    Err({
+      code: @protocol.ErrorCode::ProviderUnavailable,
+      message: "unused",
+      retryable: false,
+    })
+  }
+  let server = @http.Server(@socket.Addr::parse("127.0.0.1:0"))
+  let port = server.local_addr().port
+  @async.with_task_group() <| group => {
+    group.spawn_bg(no_wait=true) <| () => {
+      serve(server, unused_factory, static_root=root)
+    }
+    @async.sleep(50)
+    let (response, body) = @http.get("http://127.0.0.1:\{port}/")
+    assert_eq(response.code, 200)
+    assert_eq(body.text() catch { _ => "" }, "ok")
+  }
+  @fs.remove(base, recursive=true, allow_missing=true)
+}

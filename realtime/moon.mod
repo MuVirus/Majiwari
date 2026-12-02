@@ -10,6 +10,8 @@ license = "Apache-2.0"
 
 preferred_target = "native"
 
+supported_targets = "native"
+
 description = "Realtime provider adapters and event mapping"
 
 import {

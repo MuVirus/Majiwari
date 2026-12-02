@@ -161,7 +161,7 @@ async fn main {
   let instructions = loaded.get_or(
     "MAJIWARI_INSTRUCTIONS", default_instructions,
   )
-  let static_root = loaded.get_or("MAJIWARI_WEB_ROOT", "web")
+  let static_root = loaded.get_or("MAJIWARI_WEB_ROOT", "web/dist")
   let web_exists = @fs.exists(static_root) catch { _ => false }
   if !web_exists {
     println(

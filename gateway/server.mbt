@@ -354,17 +354,36 @@ async fn handle_not_found(conn : @http.ServerConnection) -> Unit {
 }
 
 ///|
-/// Static files are an explicit allowlist, so a request path can never escape
-/// `static_root`.
-fn static_file(path : String) -> (String, String)? {
-  match path {
-    "/" | "/index.html" => Some(("index.html", "text/html; charset=utf-8"))
-    "/app.js" => Some(("app.js", "text/javascript; charset=utf-8"))
-    "/pcm-worklet.js" =>
-      Some(("pcm-worklet.js", "text/javascript; charset=utf-8"))
-    "/style.css" => Some(("style.css", "text/css; charset=utf-8"))
-    _ => None
+/// Map a generated file name to its content type. Unknown extensions are
+/// served as opaque bytes rather than being guessed.
+fn static_mime(name : String) -> String {
+  let extension = match name.rev_find(".") {
+    Some(index) => name[index + 1:].to_owned()
+    None => ""
   }
+  match extension {
+    "html" => "text/html; charset=utf-8"
+    "js" => "text/javascript; charset=utf-8"
+    "css" => "text/css; charset=utf-8"
+    "json" | "map" => "application/json; charset=utf-8"
+    "svg" => "image/svg+xml"
+    "png" => "image/png"
+    "ico" => "image/x-icon"
+    _ => "application/octet-stream"
+  }
+}
+
+///|
+/// Resolve a request path to a single file name inside `static_root`.
+/// Separators, `..`, and absolute paths are rejected, so the result can never
+/// name a directory or escape the generated directory.
+fn static_file(path : String) -> (String, String)? {
+  let relative = if path.has_prefix("/") { path[1:].to_owned() } else { path }
+  let name = if relative == "" { "index.html" } else { relative }
+  guard !name.contains("..") else { return None }
+  guard !name.contains("/") && !name.contains("\\") else { return None }
+  guard !is_absolute_path(name) else { return None }
+  Some((name, static_mime(name)))
 }
 
 ///|
@@ -380,7 +399,25 @@ async fn handle_static(
       return
     }
   }
-  let body = @fs.read_text(root + "/" + name) catch {
+  let resolved = @fs.realpath(root + "/" + name) catch {
+    _ => {
+      handle_not_found(conn)
+      return
+    }
+  }
+  let root_real = @fs.realpath(root) catch {
+    _ => {
+      handle_not_found(conn)
+      return
+    }
+  }
+  let prefix = root_real.replace_all(old="\\", new="/") + "/"
+  let candidate = resolved.replace_all(old="\\", new="/")
+  if !candidate.has_prefix(prefix) {
+    handle_not_found(conn)
+    return
+  }
+  let body = @fs.read_text(candidate) catch {
     _ => {
       handle_not_found(conn)
       return

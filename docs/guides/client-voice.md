@@ -123,7 +123,7 @@ ws.send(JSON.stringify({
 ```
 
 - 格式不符（采样率、编码、声道任一）会收到 `audio_format_unsupported`，错误消息指明具体字段。
-- 浏览器采集与重采样的完整参考实现在 [../../web/app.js](../../web/app.js) 的 `startCapture`：`new AudioContext({ sampleRate: 16000 })` 加 AudioWorklet；网关不做隐式重采样，格式责任在客户端。
+- 浏览器采集与重采样的完整参考实现在 [../../web/main/main.mbt](../../web/main/main.mbt) 的 `start_capture`：`new_audio_context(16000)` 加 AudioWorklet（处理器源码见 [../../web/worklet/main.mbt](../../web/worklet/main.mbt)）；网关不做隐式重采样，格式责任在客户端。
 - 服务端负责 VAD 与轮次判定：只管持续流式发送，不需要任何 commit 类事件。
 
 ### 6. 打断
@@ -142,7 +142,7 @@ ws.send(JSON.stringify({ type: "session.interrupt" }));
 ### 7. 正常结束与重连
 
 - 结束：发 `session.close` 后关闭连接。
-- 重连永远是**新会话**：新的 `sessionId`，播放缓冲、任务、授权范围都不恢复。上游断开会先收到 `error`（`code = "provider_unavailable"`，`retryable = true`）再关闭；按 `retryable` 决定是否指数退避重连（参考 [../../web/app.js](../../web/app.js) 的 `scheduleReconnect`），`retryable = false` 就停止并展示原因。
+- 重连永远是**新会话**：新的 `sessionId`，播放缓冲、任务、授权范围都不恢复。上游断开会先收到 `error`（`code = "provider_unavailable"`，`retryable = true`）再关闭；按 `retryable` 决定是否指数退避重连（参考 [../../web/main/main.mbt](../../web/main/main.mbt) 的 `schedule_reconnect`），`retryable = false` 就停止并展示原因。
 
 ## 常见坑
 

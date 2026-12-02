@@ -10,6 +10,8 @@ license = "Apache-2.0"
 
 preferred_target = "native"
 
+supported_targets = "native"
+
 description = "HTTP/WS server, session lifecycle, and event routing"
 
 import {

@@ -10,4 +10,6 @@ license = "Apache-2.0"
 
 preferred_target = "native"
 
+supported_targets = "native"
+
 description = "Config discovery, dotenv parsing, and limit parsing"

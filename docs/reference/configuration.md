@@ -37,7 +37,7 @@
 | 键 | 默认值 | 含义 |
 | --- | --- | --- |
 | `MAJIWARI_BIND` | `127.0.0.1:8787` | 监听地址。只监听回环地址时不需要鉴权也能保证本地访问 |
-| `MAJIWARI_WEB_ROOT` | `web` | 静态文件目录，相对启动目录解释 |
+| `MAJIWARI_WEB_ROOT` | `web/dist` | 静态文件目录，相对启动目录解释 |
 | `MAJIWARI_MAX_SESSIONS` | `16` | 并发会话上限。每个会话占用一个上游连接 |
 | `MAJIWARI_MAX_TASKS` | `4` | 每个会话排队中的 `delegate_task` 上限，超限时新任务立即返回错误 |
 | `MAJIWARI_TASK_MAX_RUNNING` | `2` | 单会话同时执行的任务数，上限 8 |

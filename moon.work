@@ -7,4 +7,5 @@ members = [
   "./ports",
   "./protocol",
   "./realtime",
+  "./web",
 ]

@@ -23,4 +23,6 @@ keywords = [ ]
 
 preferred_target = "native"
 
+supported_targets = "native"
+
 description = "Realtime audio/video gateway in MoonBit"

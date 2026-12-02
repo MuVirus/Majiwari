@@ -131,7 +131,7 @@
 
 ### `GET /`
 
-参考浏览器客户端。网关只托管 `web/` 下的固定文件（`index.html`、`app.js`、`pcm-worklet.js`、`style.css`），其他路径返回 404。静态资源不是契约的一部分，客户端可以完全不用它。
+参考浏览器客户端。网关从配置的静态根目录（默认 `web/dist`）提供生成的资源（`index.html`、`index.js`、`pcm-worklet.js`、`styles.css`），其他路径返回 404。静态资源不是契约的一部分，客户端可以完全不用它。
 
 ## 握手
 

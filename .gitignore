@@ -12,3 +12,7 @@ target
 
 .pi/
 .zcode/
+
+# Generated browser client (MoonBit -> JS via Rabbita/Warren)
+web/dist/
+web/**/pkg.generated.mbti

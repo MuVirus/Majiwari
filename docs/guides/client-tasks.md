@@ -56,7 +56,7 @@ const listing = await (await fetch(
 - 用 `/api/fs/list` 逐级进入；`parent` 为 `null` 表示到了文件系统根。
 - `truncated = true` 时提示用户选择更具体的目录。
 - 把选中的**绝对路径**放进 `session.hello` 的 `workspace`。目录不会被创建；服务端校验「绝对路径、存在、是目录」，不通过会收到 `workspace_denied`（不可重试）并关闭。
-- 选择发生在握手时，会话内不能换目录。参考客户端的完整交互见 [../../web/app.js](../../web/app.js) 的目录对话框部分。
+- 选择发生在握手时，会话内不能换目录。参考客户端的完整交互见 [../../web/main/main.mbt](../../web/main/main.mbt) 的 `Msg::BrowseWorkspace` / `Msg::DirLoaded` 部分。
 
 ### 3. 触发任务
 

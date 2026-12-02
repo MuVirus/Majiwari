@@ -10,6 +10,8 @@ license = "Apache-2.0"
 
 preferred_target = "native"
 
+supported_targets = "native"
+
 description = "Traits connecting the gateway to providers and backends"
 
 import {
