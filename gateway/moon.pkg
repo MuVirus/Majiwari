@@ -8,8 +8,8 @@ import {
   "moonbitlang/core/async/websocket",
   "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/json",
-  "MuVirus/MediaPilot/ports",
-  "MuVirus/MediaPilot/protocol",
+  "MuVirus/ports",
+  "MuVirus/protocol",
 }
 
 import {
@@ -19,8 +19,8 @@ import {
   "moonbitlang/core/async/socket",
   "moonbitlang/core/async/websocket",
   "moonbitlang/core/json",
-  "MuVirus/MediaPilot/ports",
-  "MuVirus/MediaPilot/protocol",
+  "MuVirus/ports",
+  "MuVirus/protocol",
 } for "test"
 
 options(

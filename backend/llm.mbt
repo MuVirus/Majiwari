@@ -20,30 +20,53 @@ pub extend LlmConfig with @moonbitlang/core/debug.Debug::{to_repr}
 pub let default_llm_base_url : String = "https://dashscope.aliyuncs.com/compatible-mode/v1"
 
 ///|
-/// How many events may queue before `submit` blocks. Text deltas are small, so
-/// this is really a safety net against a consumer that stopped reading.
+/// How many events may queue per task before `submit` blocks. Text deltas are
+/// small, so this is really a safety net against a consumer that stopped
+/// reading.
 pub let llm_event_capacity : Int32 = 64
+
+///|
+/// One in-flight task: its event queue and its cancellation flag. Task ids are
+/// unique per session, so a turn is created at most once per submission.
+priv struct LlmTurn {
+  queue : @aqueue.Queue[@ports.BackendEvent?]
+  mut cancelled : Bool
+}
 
 ///|
 /// A streaming chat-completions backend.
 ///
 /// This is the minimal backend that proves `BackendPort`: text in, streamed
 /// text out, cancellable. It has no tools and no permission flow; those arrive
-/// with the ACP adapter.
+/// with the ACP adapter. Each task opens its own HTTP stream, so tasks run
+/// concurrently.
 pub struct LlmBackend {
   config : LlmConfig
-  events : @aqueue.Queue[@ports.BackendEvent?]
+  /// Per-task event queues. Created on demand by `submit`, `cancel`, and
+  /// `next_event`, so the consumer may start reading before or after the
+  /// submission registers itself.
+  priv tasks : Map[String, LlmTurn]
   mut closed : Bool
-  mut cancelled : Bool
 }
 
 ///|
 pub fn LlmBackend::new(config : LlmConfig) -> Self {
-  {
-    config,
-    events: @aqueue.Queue(kind=Blocking(llm_event_capacity)),
-    closed: false,
-    cancelled: false,
+  { config, tasks: Map([]), closed: false, }
+}
+
+///|
+/// The event queue and cancellation flag of one task, created on demand.
+fn LlmBackend::turn(self : LlmBackend, task_id : String) -> LlmTurn {
+  match self.tasks.get(task_id) {
+    Some(turn) => turn
+    None => {
+      let turn : LlmTurn = {
+        queue: @aqueue.Queue(kind=Blocking(llm_event_capacity)),
+        cancelled: false,
+      }
+      self.tasks.set(task_id, turn)
+      turn
+    }
   }
 }
 
@@ -148,13 +171,15 @@ fn header(
 
 ///|
 async fn send_error(
-  ws : @aqueue.Queue[@ports.BackendEvent?],
+  queue : @aqueue.Queue[@ports.BackendEvent?],
+  task_id : String,
   code : @protocol.ErrorCode,
   message : String,
 ) -> Unit {
-  ws.put(
+  queue.put(
     Some(
       @ports.BackendEvent::Failed(
+        task_id~,
         code~,
         message~,
         retryable=code != @protocol.ErrorCode::ProviderAuthFailed,
@@ -164,31 +189,45 @@ async fn send_error(
 }
 
 ///|
-/// The LLM backend opens a connection per request, so there is nothing to warm.
+/// The LLM backend opens a connection per request, so there is nothing to warm
+/// and no loop to host.
 pub fn LlmBackend::warmup(self : LlmBackend) -> Unit {
   let _ = self
 }
 
 ///|
-/// Run one chat completion and stream the answer into the event queue.
+/// The LLM backend has no long-lived loop: every task owns its HTTP stream.
+pub fn LlmBackend::run(self : LlmBackend) -> Unit {
+  let _ = self
+}
+
+///|
+/// Run one chat completion and stream the answer into the task's queue.
 pub async fn LlmBackend::submit(
   self : LlmBackend,
-  _task_id : String,
+  task_id : String,
   instruction : String,
 ) -> Unit {
   if self.closed {
     return
   }
-  self.cancelled = false
+  let turn = self.turn(task_id)
+  if turn.cancelled {
+    // Cancelled before the prompt was sent. End the submission so the gateway's
+    // consumer loop finishes instead of waiting for an event that never comes.
+    turn.queue.put(Some(@ports.BackendEvent::Completed(task_id~)))
+    return
+  }
   let headers : Map[@http.CaseInsensitiveString, String] = Map([
     header("Authorization", "Bearer " + self.config.api_key),
     header("Content-Type", "application/json"),
     header("Accept", "text/event-stream"),
   ])
-  let conn = @http.post(chat_url(self.config.base_url), headers~) catch {
+  let conn = @http.post_stream(chat_url(self.config.base_url), headers~) catch {
     error => {
       send_error(
-        self.events,
+        turn.queue,
+        task_id,
         @protocol.ErrorCode::ProviderUnavailable,
         "llm connect failed: " + error.to_string(),
       )
@@ -198,11 +237,12 @@ pub async fn LlmBackend::submit(
   defer conn.close()
   try {
     conn.write(@utf8.encode(request_body(self.config, instruction).stringify()))
-    conn.flush()
+    conn.flush_partial_data()
   } catch {
     error => {
       send_error(
-        self.events,
+        turn.queue,
+        task_id,
         @protocol.ErrorCode::ProviderUnavailable,
         "llm request failed: " + error.to_string(),
       )
@@ -212,7 +252,8 @@ pub async fn LlmBackend::submit(
   let response = conn.end_request() catch {
     error => {
       send_error(
-        self.events,
+        turn.queue,
+        task_id,
         @protocol.ErrorCode::ProviderUnavailable,
         "llm response failed: " + error.to_string(),
       )
@@ -230,7 +271,8 @@ pub async fn LlmBackend::submit(
       _ => body
     }
     send_error(
-      self.events,
+      turn.queue,
+      task_id,
       status_error_code(response.code),
       "llm http " +
       response.code.to_string() +
@@ -240,13 +282,14 @@ pub async fn LlmBackend::submit(
   }
   let mut text = ""
   let mut done = false
-  while !done && !self.cancelled && !self.closed {
+  while !done && !turn.cancelled && !self.closed {
     let line = conn.text.read_until("\n") catch {
       error => {
         send_error(
-          self.events,
+          turn.queue,
+          task_id,
           @protocol.ErrorCode::ProviderUnavailable,
-          "llm stream failed: " + error.to_string(),
+          "llm stream failed: " + @debug.to_string(error),
         )
         return
       }
@@ -272,7 +315,8 @@ pub async fn LlmBackend::submit(
               match error_message(parsed) {
                 Some(message) =>
                   send_error(
-                    self.events,
+                    turn.queue,
+                    task_id,
                     @protocol.ErrorCode::ProviderUnavailable,
                     message,
                   )
@@ -281,8 +325,10 @@ pub async fn LlmBackend::submit(
                     Some(delta) =>
                       if delta != "" {
                         text = text + delta
-                        self.events.put(
-                          Some(@ports.BackendEvent::TextDelta(text=delta)),
+                        turn.queue.put(
+                          Some(
+                            @ports.BackendEvent::TextDelta(task_id~, text=delta),
+                          ),
                         )
                       }
                     None => ()
@@ -294,16 +340,19 @@ pub async fn LlmBackend::submit(
       }
     }
   }
-  if self.cancelled || self.closed {
+  if self.closed {
     return
   }
-  self.events.put(Some(@ports.BackendEvent::TextDone(text~)))
-  self.events.put(Some(@ports.BackendEvent::Completed))
+  // A cancelled turn still ends the submission, so the gateway's consumer
+  // loop finishes instead of waiting for an event that will never come.
+  turn.queue.put(Some(@ports.BackendEvent::TextDone(task_id~, text~)))
+  turn.queue.put(Some(@ports.BackendEvent::Completed(task_id~)))
 }
 
 ///|
-pub fn LlmBackend::cancel(self : LlmBackend, _task_id : String) -> Unit {
-  self.cancelled = true
+pub fn LlmBackend::cancel(self : LlmBackend, task_id : String) -> Unit {
+  let turn = self.turn(task_id)
+  turn.cancelled = true
 }
 
 ///|
@@ -327,21 +376,36 @@ pub fn LlmBackend::respond_permission(
 }
 
 ///|
-pub async fn LlmBackend::next_event(self : LlmBackend) -> @ports.BackendEvent? {
-  self.events.get()
+pub async fn LlmBackend::next_event(
+  self : LlmBackend,
+  task_id : String,
+) -> @ports.BackendEvent? {
+  if self.closed {
+    return None
+  }
+  self.turn(task_id).queue.get()
 }
 
 ///|
 pub async fn LlmBackend::close(self : LlmBackend) -> Unit {
   if !self.closed {
     self.closed = true
-    self.events.put(None)
+    let tasks = self.tasks.to_array()
+    for entry in tasks {
+      entry.1.queue.put(None)
+    }
+    self.tasks.clear()
   }
 }
 
 ///|
 pub impl @ports.BackendPort for LlmBackend with fn warmup(self) {
   self.warmup()
+}
+
+///|
+pub impl @ports.BackendPort for LlmBackend with fn run(self) {
+  self.run()
 }
 
 ///|
@@ -377,8 +441,8 @@ pub impl @ports.BackendPort for LlmBackend with fn respond_permission(
 }
 
 ///|
-pub impl @ports.BackendPort for LlmBackend with fn next_event(self) {
-  self.next_event()
+pub impl @ports.BackendPort for LlmBackend with fn next_event(self, task_id) {
+  self.next_event(task_id)
 }
 
 ///|

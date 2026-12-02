@@ -1,13 +1,11 @@
 // Generated using `moon info`, DON'T EDIT IT
-package "MuVirus/MediaPilot/backend"
+package "MuVirus/backend"
 
 import {
-  "MuVirus/MediaPilot/ports",
+  "MuVirus/ports",
   "moonbitlang/core/async",
-  "moonbitlang/core/async/aqueue",
   "moonbitlang/core/async/process",
   "moonbitlang/core/debug",
-  "moonbitlang/core/json",
 }
 
 // Values
@@ -24,17 +22,12 @@ pub let llm_event_capacity : Int32
 // Types and methods
 pub struct AcpBackend {
   config : AcpConfig
-  events : @aqueue.Queue[@ports.BackendEvent?]
-  pending : Map[Int64, @aqueue.Queue[@json.Json]]
   write_lock : @async.Mutex
   mut child : @process.OrphanProcess?
   mut next_id : Int64
-  mut session_id : String
-  mut turn_id : Int64
-  mut turn_text : String
+  mut initialized : Bool
   mut last_stderr : String
   mut closed : Bool
-  mut cancelled : Bool
   // private fields
 }
 pub async fn AcpBackend::cancel(Self, String) -> Unit
@@ -42,9 +35,10 @@ pub async fn AcpBackend::close(Self) -> Unit
 pub fn AcpBackend::config(Self) -> AcpConfig
 pub fn AcpBackend::is_ready(Self) -> Bool
 pub fn AcpBackend::new(AcpConfig) -> Self
-pub async fn AcpBackend::next_event(Self) -> @ports.BackendEvent?
+pub async fn AcpBackend::next_event(Self, String) -> @ports.BackendEvent?
 pub async fn AcpBackend::respond_permission(Self, String, @ports.PermissionDecision) -> Unit
 pub fn AcpBackend::respond_tool(Self, String, String) -> Unit
+pub async fn AcpBackend::run(Self) -> Unit
 pub async fn AcpBackend::submit(Self, String, String) -> Unit
 pub async fn AcpBackend::warmup(Self) -> Unit
 pub impl @ports.BackendPort for AcpBackend
@@ -63,17 +57,17 @@ pub fn AcpConfig::to_repr(Self) -> @debug.Repr
 
 pub struct LlmBackend {
   config : LlmConfig
-  events : @aqueue.Queue[@ports.BackendEvent?]
   mut closed : Bool
-  mut cancelled : Bool
+  // private fields
 }
 pub fn LlmBackend::cancel(Self, String) -> Unit
 pub async fn LlmBackend::close(Self) -> Unit
 pub fn LlmBackend::config(Self) -> LlmConfig
 pub fn LlmBackend::new(LlmConfig) -> Self
-pub async fn LlmBackend::next_event(Self) -> @ports.BackendEvent?
+pub async fn LlmBackend::next_event(Self, String) -> @ports.BackendEvent?
 pub fn LlmBackend::respond_permission(Self, String, @ports.PermissionDecision) -> Unit
 pub fn LlmBackend::respond_tool(Self, String, String) -> Unit
+pub fn LlmBackend::run(Self) -> Unit
 pub async fn LlmBackend::submit(Self, String, String) -> Unit
 pub fn LlmBackend::warmup(Self) -> Unit
 pub impl @ports.BackendPort for LlmBackend

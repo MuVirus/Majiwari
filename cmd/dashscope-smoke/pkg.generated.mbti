@@ -1,5 +1,5 @@
 // Generated using `moon info`, DON'T EDIT IT
-package "MuVirus/MediaPilot/cmd/dashscope-smoke"
+package "MuVirus/cmd/dashscope-smoke"
 
 // Values
 

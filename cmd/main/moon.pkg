@@ -3,12 +3,12 @@ import {
   "moonbitlang/core/async/fs",
   "moonbitlang/core/async/process",
   "moonbitlang/core/async/socket",
-  "MuVirus/MediaPilot/backend",
-  "MuVirus/MediaPilot/config",
-  "MuVirus/MediaPilot/gateway",
-  "MuVirus/MediaPilot/ports",
-  "MuVirus/MediaPilot/protocol",
-  "MuVirus/MediaPilot/realtime",
+  "MuVirus/backend",
+  "MuVirus/config",
+  "MuVirus/gateway",
+  "MuVirus/ports",
+  "MuVirus/protocol",
+  "MuVirus/realtime",
 }
 
 pkgtype(kind: "executable")

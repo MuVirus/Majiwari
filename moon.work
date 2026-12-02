@@ -1,0 +1,10 @@
+members = [
+  ".",
+  "./backend",
+  "./cmd",
+  "./config",
+  "./gateway",
+  "./ports",
+  "./protocol",
+  "./realtime",
+]

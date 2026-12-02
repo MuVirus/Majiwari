@@ -120,18 +120,25 @@ fn fake_factory(provider : FakeProvider) -> @gateway.ProviderFactory {
 ///|
 /// A scripted backend that answers every task with a fixed string.
 ///
-/// When `permission_asks` is non-zero it first asks that many times and blocks
-/// until the gateway answers, which is what a real ACP agent does.
+/// Each task gets its own event queue, mirroring the real adapters. When
+/// `permission_asks` is non-zero each submission first asks that many times
+/// and blocks until the gateway answers, which is what a real ACP agent does.
+/// When `hold` is true, a submission waits on its per-task gate before
+/// producing the answer, so tests can park one task and start another. When
+/// `delta_burst` is positive, the submission pushes that many text deltas
+/// before holding, so tests can observe coalescing.
 struct FakeBackend {
   submitted : Array[String]
-  events : @aqueue.Queue[@ports.BackendEvent?]
+  queues : Map[String, @aqueue.Queue[@ports.BackendEvent?]]
   permissions : Array[(String, @ports.PermissionDecision)]
-  answers : @aqueue.Queue[@ports.PermissionDecision]
+  answers : Map[String, @aqueue.Queue[@ports.PermissionDecision]]
   mut permission_asks : Int32
+  mut permission_seq : Int32
   mut warmed : Bool
-  /// When true, `submit` waits on `gate` before producing the answer.
+  /// When true, `submit` waits on the task's gate before producing the answer.
   mut hold : Bool
-  gate : @aqueue.Queue[Unit]
+  gates : Map[String, @aqueue.Queue[Unit]]
+  mut delta_burst : Int32
   cancelled : Array[String]
 }
 
@@ -139,13 +146,15 @@ struct FakeBackend {
 fn FakeBackend::new() -> FakeBackend {
   {
     submitted: [],
-    events: @aqueue.Queue(kind=Blocking(16)),
+    queues: Map([]),
     permissions: [],
-    answers: @aqueue.Queue(kind=Blocking(4)),
+    answers: Map([]),
     permission_asks: 0,
+    permission_seq: 0,
     warmed: false,
     hold: false,
-    gate: @aqueue.Queue(kind=Blocking(1)),
+    gates: Map([]),
+    delta_burst: 0,
     cancelled: [],
   }
 }
@@ -158,35 +167,78 @@ fn FakeBackend::with_permission(permission_asks : Int32) -> FakeBackend {
 }
 
 ///|
+fn FakeBackend::queue(
+  self : FakeBackend,
+  task_id : String,
+) -> @aqueue.Queue[@ports.BackendEvent?] {
+  match self.queues.get(task_id) {
+    Some(queue) => queue
+    None => {
+      let queue = @aqueue.Queue(kind=Blocking(16))
+      self.queues.set(task_id, queue)
+      queue
+    }
+  }
+}
+
+///|
+fn FakeBackend::gate(
+  self : FakeBackend,
+  task_id : String,
+) -> @aqueue.Queue[Unit] {
+  match self.gates.get(task_id) {
+    Some(gate) => gate
+    None => {
+      let gate = @aqueue.Queue(kind=Blocking(1))
+      self.gates.set(task_id, gate)
+      gate
+    }
+  }
+}
+
+///|
 pub impl @ports.BackendPort for FakeBackend with fn warmup(self) {
   self.warmed = true
 }
 
 ///|
+pub impl @ports.BackendPort for FakeBackend with fn run(_self) {
+
+}
+
+///|
 pub impl @ports.BackendPort for FakeBackend with fn submit(
   self,
-  _task_id,
+  task_id,
   instruction,
 ) {
   self.submitted.push(instruction)
+  let queue = self.queue(task_id)
   let mut ask = 0
   while ask < self.permission_asks {
     ask = ask + 1
-    let request_id = "p-" + ask.to_string()
-    self.events.put(
+    self.permission_seq = self.permission_seq + 1
+    let request_id = "p-" + self.permission_seq.to_string()
+    let answer_slot : @aqueue.Queue[@ports.PermissionDecision] = @aqueue.Queue(
+      kind=Blocking(1),
+    )
+    self.answers.set(request_id, answer_slot)
+    queue.put(
       Some(
         @ports.BackendEvent::PermissionRequest(
+          task_id~,
           request_id~,
           operation="execute",
           description="run `moon test`",
         ),
       ),
     )
-    let decision = self.answers.get()
+    let decision = answer_slot.get()
     if !decision.allows() {
-      self.events.put(
+      queue.put(
         Some(
           @ports.BackendEvent::Failed(
+            task_id~,
             code=@protocol.ErrorCode::InvalidEvent,
             message="permission denied",
             retryable=false,
@@ -196,23 +248,39 @@ pub impl @ports.BackendPort for FakeBackend with fn submit(
       return
     }
   }
+  if self.delta_burst > 0 {
+    let mut burst = 0
+    while burst < self.delta_burst {
+      burst = burst + 1
+      queue.put(
+        Some(
+          @ports.BackendEvent::TextDelta(
+            task_id~,
+            text="第" + burst.to_string() + "条",
+          ),
+        ),
+      )
+    }
+  }
   let answer = "agent answer: " + instruction
   if self.hold {
-    self.gate.get()
+    self.gate(task_id).get()
   }
-  self.events.put(Some(@ports.BackendEvent::TextDelta(text="agent ")))
-  self.events.put(Some(@ports.BackendEvent::TextDelta(text="answer")))
-  self.events.put(Some(@ports.BackendEvent::TextDone(text=answer)))
-  self.events.put(Some(@ports.BackendEvent::Completed))
+  queue.put(Some(@ports.BackendEvent::TextDelta(task_id~, text="agent ")))
+  queue.put(Some(@ports.BackendEvent::TextDelta(task_id~, text="answer")))
+  queue.put(Some(@ports.BackendEvent::TextDone(task_id~, text=answer)))
+  queue.put(Some(@ports.BackendEvent::Completed(task_id~)))
 }
 
 ///|
 pub impl @ports.BackendPort for FakeBackend with fn cancel(self, task_id) {
   self.cancelled.push(task_id)
-  // A held task is waiting on the gate. Releasing it lets the submission finish
-  // so the gateway can observe the cancellation instead of hanging the test.
+  // A held task is waiting on its gate. Releasing it lets the submission
+  // finish so the gateway can observe the cancellation instead of hanging
+  // the test.
   if self.hold {
-    self.gate.put(())
+    let gate = self.gate(task_id)
+    let _ = gate.try_put(()) catch { _ => false }
   }
 }
 
@@ -232,12 +300,15 @@ pub impl @ports.BackendPort for FakeBackend with fn respond_permission(
   decision,
 ) {
   self.permissions.push((request_id, decision))
-  self.answers.put(decision)
+  match self.answers.get(request_id) {
+    Some(slot) => slot.put(decision)
+    None => ()
+  }
 }
 
 ///|
-pub impl @ports.BackendPort for FakeBackend with fn next_event(self) {
-  self.events.get()
+pub impl @ports.BackendPort for FakeBackend with fn next_event(self, task_id) {
+  self.queue(task_id).get()
 }
 
 ///|
@@ -319,6 +390,19 @@ async fn hello_with_permission(ws : @websocket.Conn) -> Unit {
 }
 
 ///|
+/// Fetch `url` and decode the body as UTF-8, returning the response status
+/// alongside the text. `@http.get_text` is gone; the current client exposes
+/// `get` plus `MessageBody::text`.
+async fn get_text(
+  url : String,
+  headers~ : Map[@http.CaseInsensitiveString, String] = Map([]),
+) -> (@http.ResponseHeader, String) {
+  let (response, body) = @http.get(url, headers~)
+  let text = body.text() catch { _ => fail("response body is not valid UTF-8") }
+  (response, text)
+}
+
+///|
 /// Start a gateway on an ephemeral port and run `body` against a connected
 /// client. The server is cancelled when `body` returns.
 async fn with_gateway(
@@ -330,14 +414,30 @@ async fn with_gateway(
 
 ///|
 /// Like `with_gateway`, but with an optional agent backend so `delegate_task`
-/// is registered.
+/// is registered. Tests may shorten the progress flush, cap the runner pool,
+/// or shorten the progress announcement interval.
 async fn with_gateway_backend(
   provider : FakeProvider,
   backend : FakeBackend?,
   body : async (@websocket.Conn) -> Unit,
+  progress_flush_ms? : Int32,
+  max_running_tasks? : Int32,
+  progress_announce_ms? : Int32,
 ) -> Unit {
   let server = @http.Server(@socket.Addr::parse("127.0.0.1:0"))
-  let port = server.addr.port()
+  let port = server.local_addr().port
+  let flush = match progress_flush_ms {
+    Some(value) => value
+    None => @gateway.default_progress_flush_ms
+  }
+  let runners = match max_running_tasks {
+    Some(value) => value
+    None => @gateway.default_max_running_tasks
+  }
+  let announce = match progress_announce_ms {
+    Some(value) => value
+    None => @gateway.default_progress_announce_ms
+  }
   @async.with_task_group() <| group => {
     group.spawn_bg(no_wait=true) <| () => {
       match backend {
@@ -347,12 +447,18 @@ async fn with_gateway_backend(
             fake_factory(provider),
             open_backend=fake_backend_factory(backend),
             backends=test_backends("llm"),
+            progress_flush_ms=flush,
+            max_running_tasks=runners,
+            progress_announce_ms=announce,
           )
         None =>
           @gateway.serve(
             server,
             fake_factory(provider),
             backends=test_backends("llm"),
+            progress_flush_ms=flush,
+            max_running_tasks=runners,
+            progress_announce_ms=announce,
           )
       }
     }
@@ -375,7 +481,7 @@ async test "handshake returns ready with negotiated capabilities" {
           session_id~,
           capabilities~,
           ..
-        )
+        ),
       ) => {
         assert_eq(request_id, "c-1")
         assert_true(session_id.length() > 0)
@@ -728,7 +834,7 @@ async test "the provider keeps reading events while a task runs" {
       }
     }
     assert_true(saw_transcript)
-    backend.gate.put(())
+    backend.gate("t-1").put(())
     @async.sleep(120)
     assert_eq(provider.background_results.length(), 1)
     assert_true(
@@ -822,7 +928,7 @@ async test "permission request is approved once and the task continues" {
             decision~,
             source~,
             ..
-          )
+          ),
         ) =>
           if request_id == captured {
             assert_eq(decision, "allow_once")
@@ -921,7 +1027,7 @@ async test "session grant answers later requests without prompting again" {
     for _ in 0..<24 {
       match read_event(ws) {
         Some(
-          @protocol.ServerEvent::PermissionResolved(request_id~, source~, ..)
+          @protocol.ServerEvent::PermissionResolved(request_id~, source~, ..),
         ) => if request_id == "p-2" && source == "policy" { policy = true }
         Some(@protocol.ServerEvent::PermissionRequest(..)) =>
           fail("the gateway asked again after a session grant")
@@ -1078,10 +1184,329 @@ async test "cancel tool stops the running task without a late announcement" {
 }
 
 ///|
+/// Read one event with a short deadline, for tests that care about timing.
+async fn read_event_soon(
+  ws : @websocket.Conn,
+  timeout_ms : Int32,
+) -> @protocol.ServerEvent? {
+  let raw = try
+    @async.with_timeout_opt(timeout_ms) <| () => { ws.recv().text.read_all() }
+  catch {
+    _ => return None
+  }
+  match raw {
+    None => None
+    Some(text) => @protocol.decode_server_event(text) catch { _ => None }
+  }
+}
+
+///|
+async test "two tasks run concurrently" {
+  let provider = FakeProvider::new()
+  let backend = FakeBackend::new()
+  backend.hold = true
+  with_gateway_backend(provider, Some(backend), async fn(ws) {
+    hello(ws)
+    let _ = read_event(ws)
+    provider.push_tool_call(
+      "call-1", "delegate_task", "{\"instruction\":\"任务一\"}",
+    )
+    for _ in 0..<40 {
+      if backend.submitted.length() > 0 {
+        break
+      }
+      @async.sleep(20)
+    }
+    // A second task while the first is parked on its gate must be accepted,
+    // queued, announced, and actually started.
+    provider.push_tool_call(
+      "call-2", "delegate_task", "{\"instruction\":\"任务二\"}",
+    )
+    for _ in 0..<40 {
+      if backend.submitted.length() > 1 {
+        break
+      }
+      @async.sleep(20)
+    }
+    assert_eq(backend.submitted, ["任务一", "任务二"])
+    // Each task is announced as queued first, then running.
+    let mut first_status = ""
+    let mut second_status = ""
+    for _ in 0..<20 {
+      match read_event(ws) {
+        Some(@protocol.ServerEvent::TaskUpdated(task_id~, status~, ..)) => {
+          if task_id == "t-1" && first_status == "" {
+            first_status = status
+          }
+          if task_id == "t-2" && second_status == "" {
+            second_status = status
+          }
+          if first_status != "" && second_status != "" {
+            break
+          }
+        }
+        Some(_) => ()
+        None => break
+      }
+    }
+    assert_eq(first_status, "queued")
+    assert_eq(second_status, "queued")
+    // Finishing the first task does not wait for the second.
+    backend.gate("t-1").put(())
+    let mut saw_first = false
+    for _ in 0..<20 {
+      match read_event(ws) {
+        Some(@protocol.ServerEvent::TaskUpdated(task_id~, status~, ..)) =>
+          if task_id == "t-1" && status == "completed" {
+            saw_first = true
+            break
+          }
+        Some(_) => ()
+        None => break
+      }
+    }
+    assert_true(saw_first)
+    @async.sleep(120)
+    assert_eq(provider.background_results.length(), 1)
+    assert_true(
+      provider.background_results[0].contains("agent answer: 任务一"),
+    )
+    backend.gate("t-2").put(())
+    @async.sleep(120)
+    assert_eq(provider.background_results.length(), 2)
+    assert_true(
+      provider.background_results[1].contains("agent answer: 任务二"),
+    )
+  })
+}
+
+///|
+async test "interrupt does not cancel running tasks" {
+  let provider = FakeProvider::new()
+  let backend = FakeBackend::new()
+  backend.hold = true
+  with_gateway_backend(provider, Some(backend), async fn(ws) {
+    hello(ws)
+    let _ = read_event(ws)
+    provider.push_tool_call(
+      "call-1", "delegate_task", "{\"instruction\":\"长任务\"}",
+    )
+    for _ in 0..<40 {
+      if backend.submitted.length() > 0 {
+        break
+      }
+      @async.sleep(20)
+    }
+    send_client(ws, @protocol.ClientEvent::Interrupt)
+    let mut cleared = false
+    for _ in 0..<20 {
+      match read_event(ws) {
+        Some(@protocol.ServerEvent::PlaybackClear(reason~, ..)) => {
+          assert_eq(reason, "client_interrupt")
+          cleared = true
+          break
+        }
+        Some(_) => ()
+        None => break
+      }
+    }
+    assert_true(cleared)
+    // The task keeps running after the interrupt and still announces.
+    backend.gate("t-1").put(())
+    let mut completed = false
+    for _ in 0..<20 {
+      match read_event(ws) {
+        Some(@protocol.ServerEvent::TaskUpdated(status~, ..)) =>
+          if status == "completed" {
+            completed = true
+            break
+          }
+        Some(_) => ()
+        None => break
+      }
+    }
+    assert_true(completed)
+    @async.sleep(150)
+    assert_eq(provider.background_results.length(), 1)
+    assert_true(
+      provider.background_results[0].contains("agent answer: 长任务"),
+    )
+  })
+}
+
+///|
+async test "text deltas coalesce into one update per tick" {
+  let provider = FakeProvider::new()
+  let backend = FakeBackend::new()
+  backend.hold = true
+  backend.delta_burst = 5
+  with_gateway_backend(
+    provider,
+    Some(backend),
+    async fn(ws) {
+      hello(ws)
+      let _ = read_event(ws)
+      provider.push_tool_call(
+        "call-1", "delegate_task", "{\"instruction\":\"x\"}",
+      )
+      // Collect `task.updated` events for a few flush ticks. Five deltas must
+      // reach the client as far fewer running updates than deltas.
+      let mut text_updates = 0
+      for _ in 0..<12 {
+        match read_event_soon(ws, 30) {
+          Some(@protocol.ServerEvent::TaskUpdated(status~, text~, ..)) =>
+            if status == "running" && text != "" {
+              text_updates = text_updates + 1
+            }
+          Some(_) => ()
+          None => ()
+        }
+      }
+      assert_true(text_updates > 0)
+      assert_true(text_updates < 5)
+      backend.gate("t-1").put(())
+    },
+    progress_flush_ms=40,
+  )
+}
+
+///|
+async test "concurrent permission prompts are serialized" {
+  let provider = FakeProvider::new()
+  let backend = FakeBackend::new()
+  backend.permission_asks = 1
+  backend.hold = false
+  with_gateway_backend(provider, Some(backend), async fn(ws) {
+    hello_with_permission(ws)
+    let _ = read_event(ws)
+    provider.push_tool_call(
+      "call-1", "delegate_task", "{\"instruction\":\"一\"}",
+    )
+    provider.push_tool_call(
+      "call-2", "delegate_task", "{\"instruction\":\"二\"}",
+    )
+    let first = await_permission_request(ws, 20)
+    assert_true(first != "")
+    // The second prompt may only appear after the first is resolved: one
+    // dialog at a time.
+    let early = await_permission_request(ws, 6)
+    assert_eq(early, "")
+    send_client(
+      ws,
+      @protocol.ClientEvent::PermissionRespond(
+        request_id=first,
+        decision="allow_once",
+      ),
+    )
+    let second = await_permission_request(ws, 20)
+    assert_true(second != "")
+    assert_true(second != first)
+    send_client(
+      ws,
+      @protocol.ClientEvent::PermissionRespond(
+        request_id=second,
+        decision="allow_once",
+      ),
+    )
+    @async.sleep(200)
+    assert_eq(backend.permissions.length(), 2)
+    assert_eq(provider.background_results.length(), 2)
+  })
+}
+
+///|
+async test "cancel all covers running and queued tasks" {
+  let provider = FakeProvider::new()
+  let backend = FakeBackend::new()
+  backend.hold = true
+  with_gateway_backend(
+    provider,
+    Some(backend),
+    async fn(ws) {
+      hello_with_permission(ws)
+      let _ = read_event(ws)
+      provider.push_tool_call(
+        "call-1", "delegate_task", "{\"instruction\":\"运行中\"}",
+      )
+      for _ in 0..<40 {
+        if backend.submitted.length() > 0 {
+          break
+        }
+        @async.sleep(20)
+      }
+      // With one runner, the second task stays queued.
+      provider.push_tool_call(
+        "call-2", "delegate_task", "{\"instruction\":\"排队中\"}",
+      )
+      @async.sleep(120)
+      assert_eq(backend.submitted.length(), 1)
+      provider.push_tool_call("call-3", "cancel_agent_task", "{\"all\":true}")
+      let mut cancelled = 0
+      for _ in 0..<20 {
+        match read_event(ws) {
+          Some(@protocol.ServerEvent::TaskUpdated(status~, ..)) =>
+            if status == "cancelled" {
+              cancelled = cancelled + 1
+            }
+          Some(_) => ()
+          None => break
+        }
+      }
+      assert_eq(cancelled, 2)
+      // Only the running task reached the backend; the queued one never starts.
+      assert_eq(backend.cancelled, ["t-1"])
+      @async.sleep(150)
+      assert_eq(provider.background_results.length(), 0)
+      assert_eq(backend.submitted.length(), 1)
+    },
+    max_running_tasks=1,
+  )
+}
+
+///|
+async test "running tasks get periodic progress announcements" {
+  let provider = FakeProvider::new()
+  let backend = FakeBackend::new()
+  backend.hold = true
+  backend.delta_burst = 1
+  with_gateway_backend(
+    provider,
+    Some(backend),
+    async fn(ws) {
+      hello(ws)
+      let _ = read_event(ws)
+      provider.push_tool_call(
+        "call-1", "delegate_task", "{\"instruction\":\"长任务\"}",
+      )
+      for _ in 0..<40 {
+        if backend.submitted.length() > 0 {
+          break
+        }
+        @async.sleep(20)
+      }
+      // While the task runs, the gateway injects the latest progress into the
+      // voice conversation at the configured cadence.
+      let mut announced = 0
+      for _ in 0..<24 {
+        @async.sleep(40)
+        if provider.background_results.length() > 0 {
+          announced = provider.background_results.length()
+          break
+        }
+      }
+      assert_true(announced > 0)
+      assert_true(provider.background_results[0].contains("t-1"))
+      backend.gate("t-1").put(())
+    },
+    progress_announce_ms=80,
+  )
+}
+
+///|
 async test "auth token accepts the query form" {
   let provider = FakeProvider::new()
   let server = @http.Server(@socket.Addr::parse("127.0.0.1:0"))
-  let port = server.addr.port()
+  let port = server.local_addr().port
   @async.with_task_group() <| group => {
     group.spawn_bg(no_wait=true) <| () => {
       @gateway.serve(server, fake_factory(provider), auth_token="secret")
@@ -1103,7 +1528,7 @@ async test "auth token accepts the query form" {
 async test "session limit rejects a second client" {
   let provider = FakeProvider::new()
   let server = @http.Server(@socket.Addr::parse("127.0.0.1:0"))
-  let port = server.addr.port()
+  let port = server.local_addr().port
   @async.with_task_group() <| group => {
     group.spawn_bg(no_wait=true) <| () => {
       @gateway.serve(server, fake_factory(provider), max_sessions=1)
@@ -1155,7 +1580,7 @@ async fn with_gateway_custom(
   open_backend? : @gateway.BackendFactory,
 ) -> Unit {
   let server = @http.Server(@socket.Addr::parse("127.0.0.1:0"))
-  let port = server.addr.port()
+  let port = server.local_addr().port
   @async.with_task_group() <| group => {
     group.spawn_bg(no_wait=true) <| () => {
       match open_backend {
@@ -1179,7 +1604,7 @@ async fn with_gateway_custom(
       }
     }
     @async.sleep(50)
-    body(port)
+    body(port.to_int())
   }
 }
 
@@ -1224,15 +1649,15 @@ async fn hello_pair(
 
 ///|
 async test "hello accepts an existing directory and echoes it" {
-  let base = @fs.tmpdir(prefix="mediapilot-ws-")
+  let base = @fs.tmpdir(prefix="majiwari-ws-")
   let child = base + "/child"
-  @fs.mkdir(child, recursive=true, allow_exist=true)
+  @fs.mkdir(child, recursive=true, allow_existing=true)
   let resolved = @fs.realpath(child + "/") catch { _ => child }
   let provider = FakeProvider::new()
   let seen : Array[String] = []
   let workspaces = @gateway.Workspaces::new(base)
   let server = @http.Server(@socket.Addr::parse("127.0.0.1:0"))
-  let port = server.addr.port()
+  let port = server.local_addr().port
   @async.with_task_group() <| group => {
     group.spawn_bg(no_wait=true) <| () => {
       @gateway.serve(
@@ -1259,12 +1684,12 @@ async test "hello accepts an existing directory and echoes it" {
     }
     assert_eq(seen, [resolved])
   }
-  @fs.rmdir(base, recursive=true, allow_missing=true)
+  @fs.remove(base, recursive=true, allow_missing=true)
 }
 
 ///|
 async test "hello without a workspace uses the configured default" {
-  let base = @fs.tmpdir(prefix="mediapilot-ws-")
+  let base = @fs.tmpdir(prefix="majiwari-ws-")
   let resolved = @fs.realpath(base) catch { _ => base }
   let provider = FakeProvider::new()
   let workspaces = @gateway.Workspaces::new(resolved)
@@ -1278,12 +1703,12 @@ async test "hello without a workspace uses the configured default" {
       _ => fail("the default workspace should be announced")
     }
   })
-  @fs.rmdir(base, recursive=true, allow_missing=true)
+  @fs.remove(base, recursive=true, allow_missing=true)
 }
 
 ///|
 async test "hello rejects missing and relative workspaces" {
-  let base = @fs.tmpdir(prefix="mediapilot-ws-")
+  let base = @fs.tmpdir(prefix="majiwari-ws-")
   let provider = FakeProvider::new()
   let workspaces = @gateway.Workspaces::new(base)
   with_gateway_workspaces(provider, workspaces, "", async fn(port) {
@@ -1306,21 +1731,23 @@ async test "hello rejects missing and relative workspaces" {
     }
     relative.close()
   })
-  @fs.rmdir(base, recursive=true, allow_missing=true)
+  @fs.remove(base, recursive=true, allow_missing=true)
 }
 
 ///|
 async test "filesystem roots require the token and report the default" {
-  let base = @fs.tmpdir(prefix="mediapilot-ws-")
+  let base = @fs.tmpdir(prefix="majiwari-ws-")
   let provider = FakeProvider::new()
   let workspaces = @gateway.Workspaces::new(base)
   with_gateway_workspaces(provider, workspaces, "secret", async fn(port) {
     let url = "http://127.0.0.1:\{port}/api/fs/roots"
-    let (anonymous, _) = @http.get_text(url)
+    let (anonymous, _) = get_text(url)
     assert_eq(anonymous.code, 401)
-    let (authorized, body) = @http.get_text(
+    let (authorized, body) = get_text(
       url,
-      headers=Map([("Authorization", "Bearer secret")]),
+      headers=Map([
+        (@http.CaseInsensitiveString("Authorization"), "Bearer secret"),
+      ]),
     )
     assert_eq(authorized.code, 200)
     let map = match @json.parse(body) {
@@ -1337,21 +1764,21 @@ async test "filesystem roots require the token and report the default" {
       _ => fail("roots must be a non-empty array")
     }
   })
-  @fs.rmdir(base, recursive=true, allow_missing=true)
+  @fs.remove(base, recursive=true, allow_missing=true)
 }
 
 ///|
 async test "filesystem listing returns sorted subdirectories" {
-  let base = @fs.tmpdir(prefix="mediapilot-ws-")
-  @fs.mkdir(base + "/beta", recursive=true, allow_exist=true)
-  @fs.mkdir(base + "/alpha", recursive=true, allow_exist=true)
+  let base = @fs.tmpdir(prefix="majiwari-ws-")
+  @fs.mkdir(base + "/beta", recursive=true, allow_existing=true)
+  @fs.mkdir(base + "/alpha", recursive=true, allow_existing=true)
   @fs.write_text(base + "/file.txt", "x")
   let provider = FakeProvider::new()
   let workspaces = @gateway.Workspaces::new(base)
   with_gateway_workspaces(provider, workspaces, "", async fn(port) {
     let query = (base + "/").replace_all(old="\\", new="/")
     let url = "http://127.0.0.1:\{port}/api/fs/list?path=" + query
-    let (response, body) = @http.get_text(url)
+    let (response, body) = get_text(url)
     assert_eq(response.code, 200)
     let map = match @json.parse(body) {
       @json.Json::Object(map) => map
@@ -1367,17 +1794,15 @@ async test "filesystem listing returns sorted subdirectories" {
       _ => fail("entry must be an object")
     }
     assert_eq(first.get("name"), Some(@json.Json::string("alpha")))
-    let (missing_path, _) = @http.get_text(
-      "http://127.0.0.1:\{port}/api/fs/list",
-    )
+    let (missing_path, _) = get_text("http://127.0.0.1:\{port}/api/fs/list")
     assert_eq(missing_path.code, 400)
   })
-  @fs.rmdir(base, recursive=true, allow_missing=true)
+  @fs.remove(base, recursive=true, allow_missing=true)
 }
 
 ///|
 async test "hello selects and echoes a backend" {
-  let base = @fs.tmpdir(prefix="mediapilot-backend-")
+  let base = @fs.tmpdir(prefix="majiwari-backend-")
   let resolved = @fs.realpath(base) catch { _ => base }
   let provider = FakeProvider::new()
   let seen_backends : Array[String] = []
@@ -1412,7 +1837,7 @@ async test "hello selects and echoes a backend" {
   )
   assert_eq(seen_backends, ["acp"])
   assert_eq(seen_workspaces, [resolved])
-  @fs.rmdir(base, recursive=true, allow_missing=true)
+  @fs.remove(base, recursive=true, allow_missing=true)
 }
 
 ///|
@@ -1501,11 +1926,13 @@ async test "backends endpoint requires the token and lists ids" {
   let workspaces = @gateway.Workspaces::new(".")
   with_gateway_workspaces(provider, workspaces, "secret", async fn(port) {
     let url = "http://127.0.0.1:\{port}/api/backends"
-    let (anonymous, _) = @http.get_text(url)
+    let (anonymous, _) = get_text(url)
     assert_eq(anonymous.code, 401)
-    let (authorized, body) = @http.get_text(
+    let (authorized, body) = get_text(
       url,
-      headers=Map([("Authorization", "Bearer secret")]),
+      headers=Map([
+        (@http.CaseInsensitiveString("Authorization"), "Bearer secret"),
+      ]),
     )
     assert_eq(authorized.code, 200)
     let map = match @json.parse(body) {

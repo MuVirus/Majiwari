@@ -1,0 +1,575 @@
+---
+import {
+  "moonbitlang/core/env" @env,
+  "moonbitlang/x@0.5.9/fs" @fs,
+  "moonbitlang/x@0.5.9/sys" @sys,
+}
+---
+
+///|
+/// Documentation checks for the repository. Run from the repository root:
+///
+///     moonx scripts/check-docs.mbtx
+///
+/// `moonx` runs this on the Wasm backend; `moonbitlang/x/fs` provides file IO,
+/// so no native toolchain is required. Exit code 0 means every check passed;
+/// 1 lists what to fix.
+///
+/// Governed tree: `docs/**` plus the root `README.mbt.md` and `AGENTS.md`.
+/// Checks:
+/// 1. relative links and anchors resolve
+/// 2. code fences carry a language tag and are closed
+/// 3. `docs/decisions/*` carry a `状态：…｜影响：…` status line with existing
+///    impact paths and sequential numbers
+/// 4. `README.mbt.md` and `README_ZH.md` pair: same heading levels, same
+///    code fence languages, each links to the other
+/// Rationale: docs/decisions/0004-doc-simplify.md
+
+///|
+struct Heading {
+  level : Int
+  text : String
+}
+
+///|
+struct Fence {
+  line : Int
+  info : String
+}
+
+///|
+struct Doc {
+  lines : Array[String]
+  headings : Array[Heading]
+  fences : Array[Fence]
+  code : Array[Bool]
+  unclosed : Int
+}
+
+///|
+let failures : Array[String] = []
+
+///|
+fn fail(file : String, message : String) -> Unit {
+  failures.push("\{file}: \{message}")
+}
+
+///|
+fn read_text(path : String) -> String {
+  @fs.read_file_to_string(path) catch { _ => "" }
+}
+
+///|
+fn is_dir(path : String) -> Bool {
+  @fs.is_dir(path) catch { _ => false }
+}
+
+///|
+fn join_path(left : String, right : String) -> String {
+  if left.is_empty() || left == "." {
+    right
+  } else if left.has_suffix("/") {
+    left + right
+  } else {
+    left + "/" + right
+  }
+}
+
+///|
+fn normalize(path : String) -> String {
+  let parts : Array[String] = []
+  for part in path.replace_all(old="\\", new="/").split("/") {
+    let segment = part.to_owned()
+    if segment.is_empty() || segment == "." {
+      continue
+    } else if segment == ".." {
+      if !parts.is_empty() && parts[parts.length() - 1] != ".." {
+        parts.pop() |> ignore
+      } else {
+        parts.push(segment)
+      }
+    } else {
+      parts.push(segment)
+    }
+  }
+  parts.join("/")
+}
+
+///|
+fn dirname(path : String) -> String {
+  let text = path.replace_all(old="\\", new="/")
+  match text.rev_find("/") {
+    Some(index) => {
+      if index == 0 {
+        "/"
+      } else {
+        text[0:index].to_owned()
+      }
+    }
+    None => "."
+  }
+}
+
+///|
+fn fence_open(line : String) -> (Char, Int, String)? {
+  let text = line.trim_start().to_owned()
+  if text.has_prefix("```") || text.has_prefix("~~~") {
+    let ch = text.get_char(0).unwrap()
+    let mut count = 0
+    while count < text.length() && text.get_char(count) == Some(ch) {
+      count += 1
+    }
+    let info = text[count:].trim().to_owned()
+    Some((ch, count, info))
+  } else {
+    None
+  }
+}
+
+///|
+fn parse_markdown(text : String) -> Doc {
+  let lines : Array[String] = text
+    .split("\n")
+    .map(fn(line) { line.to_owned() })
+    .to_array()
+  let headings : Array[Heading] = []
+  let fences : Array[Fence] = []
+  let code : Array[Bool] = Array::make(lines.length(), false)
+  let mut open : (Char, Int, Int)? = None
+  let mut unclosed = -1
+  let mut i = 0
+  while i < lines.length() {
+    let line = lines[i]
+    match open {
+      Some((ch, count, _start)) => {
+        code[i] = true
+        match fence_open(line) {
+          Some((close_ch, close_count, info)) => {
+            if close_ch == ch && close_count >= count && info.is_empty() {
+              open = None
+            }
+          }
+          None => ()
+        }
+      }
+      None => {
+        match fence_open(line) {
+          Some((ch, count, info)) => {
+            fences.push({ line: i, info })
+            code[i] = true
+            open = Some((ch, count, i))
+          }
+          None => {
+            let trimmed = line.trim_start().to_owned()
+            if trimmed.has_prefix("#") {
+              let mut level = 0
+              while level < 6 && trimmed.get_char(level) == Some('#') {
+                level += 1
+              }
+              if trimmed.get_char(level) == Some(' ') {
+                let rest = trimmed[level + 1:].trim().to_owned()
+                headings.push({ level, text: rest })
+              }
+            }
+          }
+        }
+      }
+    }
+    i += 1
+  }
+  match open {
+    Some((_, _, start)) => unclosed = start
+    None => ()
+  }
+  { lines, headings, fences, code, unclosed }
+}
+
+///|
+fn slug_char(ch : Char) -> Bool {
+  let code = ch.to_int()
+  ch.is_ascii_alphabetic() ||
+  ch.is_ascii_digit() ||
+  ch == '_' ||
+  ch == '-' ||
+  (code >= 0x4E00 && code <= 0x9FFF) ||
+  (code >= 0x3400 && code <= 0x4DBF) ||
+  (code >= 0x3040 && code <= 0x30FF) ||
+  (code >= 0xAC00 && code <= 0xD7AF) ||
+  (code >= 0x0400 && code <= 0x04FF) ||
+  (code >= 0x00C0 && code <= 0x024F)
+}
+
+///|
+fn slugify(text : String) -> String {
+  let out : Array[Char] = []
+  for ch in text.to_lower().iter() {
+    if ch == ' ' || ch == '\t' || ch == '\n' || ch == '\r' {
+      out.push('-')
+    } else if slug_char(ch) {
+      out.push(ch)
+    }
+  }
+  let mut start = 0
+  let mut end = out.length()
+  while start < end && out[start] == '-' {
+    start += 1
+  }
+  while end > start && out[end - 1] == '-' {
+    end -= 1
+  }
+  let trimmed : Array[Char] = []
+  let mut i = start
+  while i < end {
+    trimmed.push(out[i])
+    i += 1
+  }
+  String::from_array(trimmed)
+}
+
+///|
+fn anchors_of(doc : Doc) -> Map[String, Bool] {
+  let counts : Map[String, Int] = Map([])
+  let result : Map[String, Bool] = Map([])
+  for heading in doc.headings {
+    let base = slugify(heading.text)
+    let count = counts.get_or_default(base, 0)
+    counts.set(base, count + 1)
+    let anchor = if count == 0 {
+      base
+    } else {
+      base + "-" + count.to_string()
+    }
+    result.set(anchor, true)
+  }
+  result
+}
+
+///|
+fn links_of(doc : Doc) -> Array[(Int, String)] {
+  let result : Array[(Int, String)] = []
+  let mut i = 0
+  while i < doc.lines.length() {
+    if !doc.code[i] {
+      let line = doc.lines[i]
+      let mut pos = 0
+      let mut keep_going = true
+      while keep_going {
+        let rest = line[pos:]
+        match rest.find("](") {
+          None => keep_going = false
+          Some(relative) => {
+            let after_open = pos + relative + 2
+            let tail = line[after_open:]
+            match tail.find(")") {
+              None => keep_going = false
+              Some(relative_end) => {
+                let mut target = line[after_open:after_open + relative_end]
+                  .trim()
+                  .to_owned()
+                if target.has_prefix("<") && target.has_suffix(">") {
+                  target = target[1:target.length() - 1].to_owned()
+                } else {
+                  match target.find(" ") {
+                    Some(space) => target = target[0:space].to_owned()
+                    None => ()
+                  }
+                }
+                result.push((i, target))
+                pos = after_open + relative_end + 1
+              }
+            }
+          }
+        }
+      }
+    }
+    i += 1
+  }
+  result
+}
+
+///|
+fn has_scheme(target : String) -> Bool {
+  let lower = target.to_lower()
+  lower.has_prefix("http://") ||
+  lower.has_prefix("https://") ||
+  lower.has_prefix("mailto:") ||
+  lower.has_prefix("tel:") ||
+  lower.has_prefix("ftp:") ||
+  lower.has_prefix("data:")
+}
+
+///|
+fn check_links(files : Array[String], docs : Map[String, Doc]) -> Unit {
+  for file in files {
+    let key = normalize(file)
+    let doc = docs.get(key).unwrap()
+    for entry in links_of(doc) {
+      let line = entry.0
+      let target = entry.1
+      if target.is_empty() || has_scheme(target) {
+        continue
+      }
+      let hash = target.find("#")
+      let raw_path = match hash {
+        Some(index) => target[0:index].to_owned()
+        None => target
+      }
+      let raw_anchor = match hash {
+        Some(index) => target[index + 1:].to_owned()
+        None => ""
+      }
+      let target_file = if raw_path.is_empty() {
+        file
+      } else if raw_path.has_prefix("/") {
+        normalize(raw_path)
+      } else {
+        normalize(join_path(dirname(file), raw_path))
+      }
+      if !@fs.path_exists(target_file) {
+        fail(file, "line \{line + 1}: link target not found: \{target}")
+        continue
+      }
+      if raw_anchor.is_empty() {
+        continue
+      }
+      if !target_file.to_lower().has_suffix(".md") {
+        fail(file, "line \{line + 1}: anchor on a non-markdown file: \{target}")
+        continue
+      }
+      let target_doc = match docs.get(normalize(target_file)) {
+        Some(found) => found
+        None => parse_markdown(read_text(target_file))
+      }
+      if !anchors_of(target_doc).contains(raw_anchor.to_lower()) {
+        fail(file, "line \{line + 1}: anchor not found: \{target}")
+      }
+    }
+  }
+}
+
+///|
+fn check_fence_languages(files : Array[String], docs : Map[String, Doc]) -> Unit {
+  for file in files {
+    let doc = docs.get(normalize(file)).unwrap()
+    if doc.unclosed >= 0 {
+      fail(file, "unclosed code fence starting at line \{doc.unclosed + 1}")
+    }
+    for fence in doc.fences {
+      if fence.info.is_empty() {
+        fail(file, "line \{fence.line + 1}: code fence without a language tag")
+      }
+    }
+  }
+}
+
+///|
+fn leading_number(text : String) -> Int? {
+  let mut i = 0
+  let mut number = 0
+  let mut any = false
+  while i < text.length() {
+    let ch = text.get_char(i).unwrap()
+    if ch.is_ascii_digit() {
+      number = number * 10 + (ch.to_int() - 48)
+      any = true
+      i += 1
+    } else {
+      break
+    }
+  }
+  if any {
+    Some(number)
+  } else {
+    None
+  }
+}
+
+///|
+let decision_statuses : Array[String] = [
+  "生效", "部分被取代", "已取代", "作废",
+]
+
+///|
+fn check_decisions(dir : String) -> Unit {
+  if !@fs.path_exists(dir) {
+    fail(dir, "missing decisions directory")
+    return
+  }
+  let entries : ArrayView[String] = @fs.read_dir(dir) catch { _ => [] }
+  let files : Array[(Int, String)] = []
+  for entry in entries {
+    let path = join_path(dir, entry)
+    if !is_dir(path) && entry.has_suffix(".md") && entry != "AGENTS.md" {
+      match leading_number(entry) {
+        Some(number) => files.push((number, path))
+        None => fail(path, "file name does not start with a number")
+      }
+    }
+  }
+  files.sort_by(fn(a, b) { a.0 - b.0 })
+  for i = 0; i < files.length(); i = i + 1 {
+    let number = files[i].0
+    let path = files[i].1
+    if number != i + 1 {
+      fail(path, "decision number \{number} breaks the 1..\{files.length()} sequence")
+    }
+    let lines = read_text(path).split("\n")
+    let mut found = false
+    for line in lines {
+      let text = line.trim().to_owned()
+      let body = if text.has_prefix("- ") {
+        text[2:].trim().to_owned()
+      } else {
+        text
+      }
+      if !body.has_prefix("状态：") {
+        continue
+      }
+      let rest = body["状态：".length():].to_owned()
+      let split = rest.find("｜影响：")
+      match split {
+        None => fail(path, "status line lacks '｜影响：': \{body}")
+        Some(index) => {
+          found = true
+          let token = rest[0:index].trim().to_owned()
+          if !decision_statuses.contains(token) {
+            fail(path, "unknown status token '\{token}'")
+          }
+          let impact = rest[index + "｜影响：".length():].to_owned()
+          for target in impact.split("、") {
+            let clean = target.trim().to_owned()
+            if clean.is_empty() {
+              continue
+            }
+            let resolved = normalize(join_path(dir, clean))
+            if !@fs.path_exists(resolved) {
+              fail(path, "impact path not found: \{clean}")
+            }
+          }
+        }
+      }
+    }
+    if !found {
+      fail(path, "missing '状态：…｜影响：…' status line")
+    }
+  }
+}
+
+///|
+fn check_readme_pair() -> Unit {
+  let en = "README.mbt.md"
+  let zh = "README_ZH.md"
+  if !@fs.path_exists(en) {
+    return
+  }
+  if !@fs.path_exists(zh) {
+    fail(zh, "missing Chinese pair for README.mbt.md")
+    return
+  }
+  let en_doc = parse_markdown(read_text(en))
+  let zh_doc = parse_markdown(read_text(zh))
+  if en_doc.headings.length() != zh_doc.headings.length() {
+    fail(zh, "heading count differs from README.mbt.md")
+  } else {
+    for i = 0; i < en_doc.headings.length(); i = i + 1 {
+      if en_doc.headings[i].level != zh_doc.headings[i].level {
+        fail(
+          zh,
+          "heading level sequence differs from README.mbt.md at heading \{i + 1}",
+        )
+      }
+    }
+  }
+  if en_doc.fences.length() != zh_doc.fences.length() {
+    fail(zh, "code fence count differs from README.mbt.md")
+  } else {
+    for i = 0; i < en_doc.fences.length(); i = i + 1 {
+      if en_doc.fences[i].info != zh_doc.fences[i].info {
+        fail(zh, "code fence \{i + 1} language differs from README.mbt.md")
+      }
+    }
+  }
+  if !read_text(en).contains("README_ZH.md") {
+    fail(en, "missing language switcher link to README_ZH.md")
+  }
+  if !read_text(zh).contains("README.mbt.md") {
+    fail(zh, "missing language switcher link to README.mbt.md")
+  }
+}
+
+///|
+fn collect_markdown(dir : String, out : Array[String]) -> Unit {
+  let entries : ArrayView[String] = @fs.read_dir(dir) catch { _ => [] }
+  for entry in entries {
+    let path = join_path(dir, entry)
+    if entry.has_prefix(".") || entry.has_prefix("_") {
+      continue
+    }
+    if is_dir(path) {
+      collect_markdown(path, out)
+    } else if entry.has_suffix(".md") {
+      out.push(path)
+    }
+  }
+}
+
+///|
+fn print_help() -> Unit {
+  println(
+    "Documentation checks\n\n" +
+    "Usage:\n" +
+    "  moonx scripts/check-docs.mbtx         run from the repository root\n" +
+    "  moonx scripts/check-docs.mbtx --help  show this help\n\n" +
+    "Governed tree: docs/** plus the root README.mbt.md and AGENTS.md.\n\n" +
+    "Checks:\n" +
+    "  - relative links and anchors resolve\n" +
+    "  - code fences carry a language tag and are closed\n" +
+    "  - docs/decisions/* carry a 状态：…｜影响：… line, statuses use the\n" +
+    "    fixed tokens, impact paths exist, numbers stay sequential\n" +
+    "  - README.mbt.md and README_ZH.md pair: same heading levels, same\n" +
+    "    code fence languages, each links to the other\n\n" +
+    "Rationale: docs/decisions/0004-doc-simplify.md",
+  )
+}
+
+///|
+fn main {
+  let args = @env.args()
+  if args.contains("--help") || args.contains("-h") {
+    print_help()
+    return
+  }
+  if !@fs.path_exists("docs/README.md") {
+    println("docs check: run from the repository root")
+    @sys.exit(1)
+    return
+  }
+  let files : Array[String] = []
+  collect_markdown("docs", files)
+  if @fs.path_exists("README.mbt.md") {
+    files.push("README.mbt.md")
+  }
+  if @fs.path_exists("README_ZH.md") {
+    files.push("README_ZH.md")
+  }
+  if @fs.path_exists("AGENTS.md") {
+    files.push("AGENTS.md")
+  }
+  let docs : Map[String, Doc] = Map([])
+  for file in files {
+    docs.set(normalize(file), parse_markdown(read_text(file)))
+  }
+  check_links(files, docs)
+  check_fence_languages(files, docs)
+  check_decisions("docs/decisions")
+  check_readme_pair()
+  if !failures.is_empty() {
+    println("docs check failed (\{failures.length()}):")
+    for failure in failures {
+      println("  - \{failure}")
+    }
+    @sys.exit(1)
+    return
+  }
+  println("docs check: ok (\{files.length()} markdown files)")
+}

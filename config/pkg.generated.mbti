@@ -1,5 +1,5 @@
 // Generated using `moon info`, DON'T EDIT IT
-package "MuVirus/MediaPilot/config"
+package "MuVirus/config"
 
 // Values
 pub fn candidate_files(String, String) -> Array[String]

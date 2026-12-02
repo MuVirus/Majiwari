@@ -1,8 +1,8 @@
 // Generated using `moon info`, DON'T EDIT IT
-package "MuVirus/MediaPilot/ports"
+package "MuVirus/ports"
 
 import {
-  "MuVirus/MediaPilot/protocol",
+  "MuVirus/protocol",
   "moonbitlang/core/debug",
 }
 
@@ -13,13 +13,13 @@ import {
 // Types and methods
 #derive(Eq, @debug.Debug)
 pub(all) enum BackendEvent {
-  TextDelta(text~ : String)
-  TextDone(text~ : String)
-  Progress(text~ : String)
-  ToolCall(call_id~ : String, name~ : String, arguments~ : String)
-  PermissionRequest(request_id~ : String, operation~ : String, description~ : String)
-  Failed(code~ : @protocol.ErrorCode, message~ : String, retryable~ : Bool)
-  Completed
+  TextDelta(task_id~ : String, text~ : String)
+  TextDone(task_id~ : String, text~ : String)
+  Progress(task_id~ : String, text~ : String)
+  ToolCall(task_id~ : String, call_id~ : String, name~ : String, arguments~ : String)
+  PermissionRequest(task_id~ : String, request_id~ : String, operation~ : String, description~ : String)
+  Failed(task_id~ : String, code~ : @protocol.ErrorCode, message~ : String, retryable~ : Bool)
+  Completed(task_id~ : String)
 }
 pub fn BackendEvent::equal(Self, Self) -> Bool
 pub fn BackendEvent::not_equal(Self, Self) -> Bool
@@ -63,11 +63,12 @@ pub fn RealtimeEvent::to_repr(Self) -> @debug.Repr
 // Traits
 pub(open) trait BackendPort {
   async fn warmup(Self) -> Unit
+  async fn run(Self) -> Unit
   async fn submit(Self, String, String) -> Unit
   async fn cancel(Self, String) -> Unit
   async fn respond_tool(Self, String, String) -> Unit
   async fn respond_permission(Self, String, PermissionDecision) -> Unit
-  async fn next_event(Self) -> BackendEvent?
+  async fn next_event(Self, String) -> BackendEvent?
   async fn close(Self) -> Unit
 }
 

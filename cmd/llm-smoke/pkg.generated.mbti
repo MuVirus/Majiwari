@@ -1,5 +1,5 @@
 // Generated using `moon info`, DON'T EDIT IT
-package "MuVirus/MediaPilot/cmd/llm-smoke"
+package "MuVirus/cmd/llm-smoke"
 
 // Values
 

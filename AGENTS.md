@@ -1,7 +1,11 @@
-# MediaPilot — Agent Operating Guide
+# Majiwari — Agent Operating Guide
 
-MediaPilot is a MoonBit-native realtime audio/video gateway. The current focus
-is realtime audio; video is a P4 target.
+Majiwari is a MoonBit-native agent orchestration framework that runs as a
+gateway. Three interaction modes are in scope: realtime voice (implemented),
+realtime audio/video streaming, and sign language. Voice and video share one
+session and event model; sign language is a semantic channel, not a third
+media stream. The current focus is realtime audio; video stays out until its
+ADR is accepted.
 
 It is a clean-room reimplementation inspired by `qwen-audio-agent`
 (`D:\File\Reference\project\qwen-audio-agent`, Apache-2.0). The reference
@@ -13,34 +17,57 @@ triggers in [Skills](#skills).
 
 ## Current phase
 
-**P0 — protocol and provider spike.** The goal is a working DashScope Realtime
-audio round trip behind a small MoonBit abstraction, plus a browser audio
-client.
+**Core engine hardening.** The realtime audio loop, task delegation, and the
+permission flow work end to end locally; the feature status and the ordered
+next steps live in `docs/plan/roadmap.md` (feature-oriented, engine first).
 
-Not in scope until P2: desktop shell, mobile, native AEC/NS/AGC, multi-tenant
-auth, plugin marketplace. Not in scope until P4: video capture, encoding,
-transport, and rendering. Do not add these speculatively.
+The session kernel is an orchestrator agent: the realtime model decides to
+delegate, and the kernel queues, executes, tracks task status and context,
+arbitrates permissions, and schedules announcements. Model inference and tool
+execution stay upstream — the kernel is an orchestrator, never an agent
+runtime.
+
+The three modes are not three pipelines. Voice and video are media on one
+session and event model. Sign language is a semantic channel: video frames in,
+timestamped text or sign glosses out, as one more adapter behind a port
+declared in `ports/`. It gets no `video/` package and no dedicated wire type;
+its output joins the same normalized semantic events as speech transcripts, so
+the orchestrator never learns where a sentence came from.
+
+Out of scope until a real need appears: desktop shell, mobile, native
+AEC/NS/AGC, multi-tenant auth, plugin marketplace, packaging and
+distribution. Video capture, encoding, transport, and rendering start only
+after a transport/codec ADR is accepted. Do not add these speculatively.
 
 ## Architecture boundaries
 
-| Package | Owns | May depend on |
+The workspace root `moon.work` lists every layer as a separate MoonBit module;
+each module owns its own `moon.mod`. The table names the module (and its
+directory) plus its only allowed dependency edges — a violation is now a
+compile error, not a convention.
+
+| Module (directory) | Owns | May depend on |
 | --- | --- | --- |
-| `protocol/` | Wire types, JSON codec, version and capability constants | core only |
-| `ports/` | Traits that connect `gateway/` to providers and backends | `protocol/` |
-| `gateway/` | HTTP/WS server, session lifecycle, event routing | `protocol/`, `ports/` |
-| `realtime/` | Provider adapters (DashScope, OpenAI, Gemini, …) | `protocol/`, `ports/` |
-| `backend/` | Agent backends behind `BackendPort` (LLM, ACP, MCP) | `protocol/`, `ports/` |
-| `audio/` | Capture, playback, resampling | core only |
-| `config/` | Config directory discovery, dotenv parsing, limit parsing | core only |
-| `cmd/` | Executables and wiring | anything above |
+| `MuVirus/protocol` (`protocol/`) | Wire types, JSON codec, version and capability constants | core only |
+| `MuVirus/ports` (`ports/`) | Traits that connect `gateway/` to providers and backends | `MuVirus/protocol` |
+| `MuVirus/gateway` (`gateway/`) | HTTP/WS server, session lifecycle, event routing | `MuVirus/protocol`, `MuVirus/ports` |
+| `MuVirus/realtime` (`realtime/`) | Provider adapters (DashScope, OpenAI, Gemini, …) | `MuVirus/protocol`, `MuVirus/ports` |
+| `MuVirus/backend` (`backend/`) | Agent backends behind `BackendPort` (LLM, ACP, MCP) | `MuVirus/protocol`, `MuVirus/ports` |
+| `audio/` (planned, no module) | Capture, playback, resampling | core only |
+| `MuVirus/config` (`config/`) | Config directory discovery, dotenv parsing, limit parsing | core only |
+| `MuVirus/cmd` (`cmd/`) | Executables and wiring | anything above |
 
 Dependencies point downward. `protocol/` must not import a transport, a
 provider, or a backend. `gateway/` and `realtime/` are siblings: they never
 import each other, only `ports/`. `cmd/` contains wiring only; no business
 logic.
 
-Audio and video share one session and event model. There is no `video/` package
-until P4; do not add one or pull in a codec dependency early.
+Audio and video share one session and event model. There is no `video/` package;
+do not add one or pull in a codec dependency before the video ADR is accepted.
+
+Capture and playback are client concerns. A session takes media from any source
+— microphone, file, or another stream — and the gateway assumes neither a
+browser nor a single sink; it never resamples implicitly.
 
 ### Invariants
 
@@ -57,17 +84,25 @@ until P4; do not add one or pull in a codec dependency early.
    `Authorization`, API keys, and full audio payloads.
 6. **Every public promise has a test.** A behavior that cannot be tested is
    either not contract or not done.
+7. **Modalities converge before the orchestrator.** Wire events stay
+   distinguishable by capability and source, but the orchestrator consumes one
+   kind of semantic event — transcript, image, or sign text — each with its
+   own timestamps and confidence. No modality gets a private orchestration
+   path.
 
 ## Build and verify
 
-Run from the repository root.
+Run from the workspace root. `moon.work` lists all member modules; each layer
+has its own `moon.mod` and dependency edges.
 
 ```sh
-moon check --target native     # type check the primary target
+moon work sync                 # sync member dependency versions
+moon check --target native     # type check every module
 moon test --target native      # unit and contract tests
 moon fmt                       # format
 moon info                      # refresh .mbti interfaces
-moon run cmd/main              # run the gateway
+moon run cmd/main              # run the gateway (cmd module)
+moonx scripts/check-docs.mbtx  # docs checks (links, fences, decisions, README pair)
 ```
 
 Use `--target wasm` only for packages that are intentionally portable
@@ -79,32 +114,48 @@ A change is done only when all of these hold:
 
 - `moon check --target native` and `moon test --target native` pass.
 - `moon info && moon fmt` leaves no unexpected diff; review `.mbti` changes.
-- New behavior has a test, or `docs/contract.md` marks the promise `pending`
+- New behavior has a test, or `docs/contract/` marks the promise `pending`
   with a follow-up issue.
-- Public protocol changes update `docs/contract.md` and bump the version.
+- Public protocol changes update `docs/contract/` and bump the version.
+- A change that alters public API, config keys, or user-visible behavior
+  updates the affected docs and states it with a `Doc impact:` line in the
+  commit body.
+- `moonx scripts/check-docs.mbtx` passes.
 - No new dependency without a pinned version and a one-line reason in the PR
   or an ADR under `docs/decisions/`.
 - No secrets, tokens, or real user audio in the diff.
 
 ## Documentation rules
 
-- `docs/contract.md` is the single index of northbound promises. Everything
-  else is implementation detail.
-- Every promise names its locking test in a `Locked by` column. `pending` is
-  allowed only during P0 and must name the phase that will lock it.
-- Docs describe current behavior. Intentions belong in `docs/roadmap.md`.
+- `docs/contract/` is the single index of northbound promises. Every
+  promise names its locking test in a `Locked by` column. A `pending`
+  promise must name the follow-up work that will lock it, and stay rare.
+- Docs layout: `docs/` root holds only the entry pair — `README.md` (human
+  map) and `AGENTS.md` (agent rules). Everything else lives in a
+  subdirectory: `docs/contract/` (northbound promises — the single index),
+  `docs/design/` (why the system is built this way and the verified wire
+  behavior: overview, realtime, backend, dashscope, acp, llm), `docs/guides/`
+  (steps for one task), `docs/reference/` (look-up tables: configuration keys
+  and `glossary.md` — the only place a term is defined), `docs/decisions/`
+  (why it was decided), `docs/plan/` (what is next). No registration index
+  files; `moonx scripts/check-docs.mbtx` guards against dead links, untagged
+  code fences, broken decision status lines, and README-pair drift.
+- One fact has one authoritative page; restate nothing, link instead. A new
+  term is registered in `docs/reference/glossary.md` before it is used.
+- Docs describe current behavior. Intentions belong in `docs/plan/`.
 - One page answers one question. Prefer editing an existing page over adding a
   new one.
-- Chinese is the primary language while the project has no external users.
-  Add an English mirror only when a real audience needs it; do not maintain
-  bilingual parity for its own sake.
+- `docs/` is Chinese-primary while the project has no external users. The root
+  README is the exception: it is a bilingual pair — `README.mbt.md` (English,
+  authoritative) with `README_ZH.md` (中文) — and both change in the same
+  commit. Do not maintain other bilingual parity for its own sake.
 - Do not add a docs site (VitePress, etc.) until `docs/` exceeds roughly 20
   pages or versioned/i18n publishing becomes a real requirement. Markdown plus
   contract tests is enough before that.
 
 ## Protocol change rules
 
-1. Read `docs/contract.md` and decide: additive or breaking.
+1. Read `docs/contract/` and decide: additive or breaking.
 2. Additive change → bump patch. Reserve minor bumps for coordinated
    milestones so routine work does not walk the project toward 1.0. Add a
    capability ID when the feature is client-visible, and keep old clients
@@ -126,8 +177,7 @@ Project skills live in `.agents/skills/<id>/SKILL.md`. Load one with the
 | --- | --- |
 | `gateway-protocol` | Adding or changing a WS event, capability, error code, or handshake |
 | `realtime-provider` | Adding a realtime audio/video provider or changing provider event mapping |
-| `docs-contract` | Writing or updating `docs/`, or changing promised behavior |
-| `audio-spike` | Running a microphone, playback, or codec experiment |
+| `write-docs` | Writing or updating `docs/` or the root README, or changing promised behavior |
 
 ## Reference project
 

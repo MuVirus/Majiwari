@@ -36,6 +36,9 @@ pub async fn run_gateway(
   static_root? : String,
   max_sessions~ : Int32 = default_max_sessions,
   max_tasks_per_session~ : Int32 = default_max_tasks_per_session,
+  max_running_tasks~ : Int32 = default_max_running_tasks,
+  progress_flush_ms~ : Int32 = default_progress_flush_ms,
+  progress_announce_ms~ : Int32 = default_progress_announce_ms,
   auth_token~ : String = "",
   workspaces~ : Workspaces = Workspaces::disabled(),
   backends~ : BackendCatalog = BackendCatalog::disabled(),
@@ -52,6 +55,9 @@ pub async fn run_gateway(
         static_root=root,
         max_sessions~,
         max_tasks_per_session~,
+        max_running_tasks~,
+        progress_flush_ms~,
+        progress_announce_ms~,
         auth_token~,
         workspaces~,
         backends~,
@@ -63,6 +69,9 @@ pub async fn run_gateway(
         open_backend=backend,
         max_sessions~,
         max_tasks_per_session~,
+        max_running_tasks~,
+        progress_flush_ms~,
+        progress_announce_ms~,
         auth_token~,
         workspaces~,
         backends~,
@@ -74,6 +83,9 @@ pub async fn run_gateway(
         static_root=root,
         max_sessions~,
         max_tasks_per_session~,
+        max_running_tasks~,
+        progress_flush_ms~,
+        progress_announce_ms~,
         auth_token~,
         workspaces~,
         backends~,
@@ -84,6 +96,9 @@ pub async fn run_gateway(
         open_provider,
         max_sessions~,
         max_tasks_per_session~,
+        max_running_tasks~,
+        progress_flush_ms~,
+        progress_announce_ms~,
         auth_token~,
         workspaces~,
         backends~,
@@ -101,6 +116,9 @@ pub async fn serve(
   static_root? : String,
   max_sessions~ : Int32 = default_max_sessions,
   max_tasks_per_session~ : Int32 = default_max_tasks_per_session,
+  max_running_tasks~ : Int32 = default_max_running_tasks,
+  progress_flush_ms~ : Int32 = default_progress_flush_ms,
+  progress_announce_ms~ : Int32 = default_progress_announce_ms,
   auth_token~ : String = "",
   workspaces~ : Workspaces = Workspaces::disabled(),
   backends~ : BackendCatalog = BackendCatalog::disabled(),
@@ -111,7 +129,7 @@ pub async fn serve(
     match (request.meth, path) {
       (Get, "/api/health") => handle_health(conn, limiter)
       (Get, "/api/backends") =>
-        if !request_authorized(request, auth_token) {
+        if !request_authorized(request.path, request.headers, auth_token) {
           respond(
             conn, 401, "Unauthorized", "application/json", "{\"error\":\"unauthorized\"}",
           )
@@ -119,7 +137,7 @@ pub async fn serve(
           respond(conn, 200, "OK", "application/json", backends.json())
         }
       (Get, "/api/fs/roots") =>
-        if !request_authorized(request, auth_token) {
+        if !request_authorized(request.path, request.headers, auth_token) {
           respond(
             conn, 401, "Unauthorized", "application/json", "{\"error\":\"unauthorized\"}",
           )
@@ -131,7 +149,7 @@ pub async fn serve(
           respond(conn, 200, "OK", "application/json", payload.stringify())
         }
       (Get, "/api/fs/list") =>
-        if !request_authorized(request, auth_token) {
+        if !request_authorized(request.path, request.headers, auth_token) {
           respond(
             conn, 401, "Unauthorized", "application/json", "{\"error\":\"unauthorized\"}",
           )
@@ -139,7 +157,7 @@ pub async fn serve(
           handle_fs_list(request, conn)
         }
       (Get, "/api/realtime") =>
-        if !request_authorized(request, auth_token) {
+        if !request_authorized(request.path, request.headers, auth_token) {
           respond(
             conn, 401, "Unauthorized", "application/json", "{\"error\":\"unauthorized\"}",
           )
@@ -152,14 +170,17 @@ pub async fn serve(
                 open_provider,
                 limiter,
                 max_tasks_per_session,
+                max_running_tasks,
+                progress_flush_ms,
+                progress_announce_ms,
                 workspaces,
                 backends,
                 open_backend=backend,
               )
             None =>
               handle_realtime(
-                request, conn, open_provider, limiter, max_tasks_per_session, workspaces,
-                backends,
+                request, conn, open_provider, limiter, max_tasks_per_session, max_running_tasks,
+                progress_flush_ms, progress_announce_ms, workspaces, backends,
               )
           }
         }
@@ -187,17 +208,17 @@ fn route_path(path : String) -> String {
 /// Read the bearer token from `Authorization` or the `token` query parameter.
 /// Browsers cannot set an Authorization header on a WebSocket, so the query
 /// form is the one the bundled client uses.
-fn request_token(request : @http.RequestHeader) -> String? {
-  match request.headers.get(@http.CaseInsensitiveString("Authorization")) {
+fn request_token(path : String, headers : @http.Headers) -> String? {
+  match headers.get(@http.CaseInsensitiveString("Authorization")) {
     Some(value) if value.has_prefix("Bearer ") => {
       let token = value[7:].trim().to_owned()
       if token != "" {
         Some(token)
       } else {
-        query_token(request.path)
+        query_token(path)
       }
     }
-    _ => query_token(request.path)
+    _ => query_token(path)
   }
 }
 
@@ -229,11 +250,15 @@ fn query_token(path : String) -> String? {
 /// An empty configured token disables authentication. Otherwise the client
 /// must present the same token; a mismatch is rejected before the WebSocket
 /// upgrade so the process never allocates a session for it.
-fn request_authorized(request : @http.RequestHeader, expected : String) -> Bool {
+fn request_authorized(
+  path : String,
+  headers : @http.Headers,
+  expected : String,
+) -> Bool {
   if expected == "" {
     true
   } else {
-    match request_token(request) {
+    match request_token(path, headers) {
       Some(token) => token == expected
       None => false
     }
@@ -390,6 +415,9 @@ async fn handle_realtime(
   open_provider : ProviderFactory,
   limiter : SessionLimiter,
   max_tasks_per_session : Int32,
+  max_running_tasks : Int32,
+  progress_flush_ms : Int32,
+  progress_announce_ms : Int32,
   workspaces : Workspaces,
   backends : BackendCatalog,
   open_backend? : BackendFactory,
@@ -416,10 +444,10 @@ async fn handle_realtime(
             protocol_version~,
             capabilities~,
             backend~,
-            workspace~
-          )
-        )
-      )
+            workspace~,
+          ),
+        ),
+      ),
     ) => (request_id, protocol_version, capabilities, backend, workspace)
     Some(Ok(_)) => {
       send_error(
@@ -526,7 +554,10 @@ async fn handle_realtime(
       workspace~,
     ),
   )
-  bridge(ws, provider, session_id, capabilities, max_tasks_per_session, backend)
+  bridge(
+    ws, provider, session_id, capabilities, max_tasks_per_session, max_running_tasks,
+    progress_flush_ms, progress_announce_ms, backend,
+  )
   provider.close()
   match backend {
     Some(backend) => backend.close() catch { _ => () }
@@ -605,7 +636,7 @@ pub fn cancel_agent_task_tool() -> Json {
     "function": Json::object({
       "name": Json::string("cancel_agent_task"),
       "description": Json::string(
-        "Cancel work previously accepted by delegate_task. Use this when the user explicitly asks to stop or abandon it. Omit task_id to cancel the currently running task; set all=true to cancel every queued and running task in this session.",
+        "Cancel work previously accepted by delegate_task. Use this when the user explicitly asks to stop or abandon it. Omit task_id to cancel the most recent unfinished task; set all=true to cancel every queued and running task in this session.",
       ),
       "parameters": Json::object({
         "type": Json::string("object"),
@@ -613,7 +644,7 @@ pub fn cancel_agent_task_tool() -> Json {
           "task_id": Json::object({
             "type": Json::string("string"),
             "description": Json::string(
-              "The task to cancel. Omit to cancel the currently running task.",
+              "The task to cancel. Omit to cancel the most recent unfinished task.",
             ),
           }),
           "all": Json::object({
@@ -688,46 +719,51 @@ priv struct PermissionAnswer {
 
 ///|
 /// The latest state of one delegated task. Kept for status queries and for
-/// making cancellation idempotent.
+/// making cancellation idempotent. Mutated in place so the flusher and the
+/// progress ticker observe the same record.
 priv struct TaskRecord {
   task_id : String
-  status : String
-  text : String
-  step : String
+  mut status : String
+  mut text : String
+  mut step : String
+  /// `step` and `text` at the last progress announcement, so the ticker only
+  /// speaks when something changed.
+  mut announced : String
 }
 
 ///|
-/// State shared by the two pumps of one client session.
+/// State shared by the pumps of one client session.
 priv struct SessionFlow {
   outbound : @aqueue.Queue[@protocol.ServerEvent?]
   session_id : String
   answers : @aqueue.Queue[PermissionAnswer]
   /// The request id the gateway is waiting on, or "" when none.
   pending_permission : Ref[String]
-  /// The delegated task id, or "" when idle. Used to cancel on interrupt.
-  current_task : Ref[String]
-  /// Incremented on every client interrupt. A queued task captures the value
-  /// when it is accepted and is dropped if the generation moved on.
-  interrupt_generation : Ref[Int32]
+  /// Serializes permission prompts: one dialog at a time, a second task that
+  /// needs approval waits here while the first prompt is on screen.
+  permission_lock : @async.Mutex
   /// Set once the client allows everything for the rest of the session.
   session_allow : Ref[Bool]
   /// True when the client advertised `realtime.permission`, so the gateway may
   /// ask. A client that did not is denied by policy instead of waiting.
   can_ask : Bool
-  /// Latest state by task id. Replaced on every update so a status tool call
-  /// sees the same facts the client last saw.
+  /// Latest state by task id. Updated in place so a status tool call sees the
+  /// same facts the client last saw.
   tasks : Ref[Map[String, TaskRecord]]
   /// Task ids in acceptance order, used to find the most recent task.
   task_order : Ref[Array[String]]
+  /// Running tasks whose `text` or `step` changed since the last flush.
+  dirty : Ref[Map[String, Bool]]
+  /// Texts waiting to be injected into the voice conversation: task results
+  /// and periodic progress notes, serialized and merged by the announcer.
+  announcements : @aqueue.Queue[String?]
 }
 
 ///|
-/// One accepted `delegate_task`, waiting for the serial task runner.
+/// One accepted `delegate_task`, waiting for a free task runner.
 priv struct TaskJob {
   task_id : String
   instruction : String
-  /// Value of `SessionFlow::interrupt_generation` at acceptance.
-  generation : Int32
 }
 
 ///|
@@ -740,6 +776,10 @@ priv enum TaskOutcome {
 }
 
 ///|
+/// Record a task state change and emit it to the client immediately. Used for
+/// lifecycle transitions; progress during a run marks `dirty` instead, so the
+/// flusher can coalesce it. An update that the store rejects (the task is
+/// already cancelled) emits nothing.
 async fn SessionFlow::task_updated(
   self : SessionFlow,
   task_id : String,
@@ -747,30 +787,69 @@ async fn SessionFlow::task_updated(
   text : String,
   step : String,
 ) -> Unit {
+  match self.task_store(task_id, status, text, step) {
+    Some(record) =>
+      self.outbound.put(
+        Some(
+          @protocol.ServerEvent::TaskUpdated(
+            session_id=self.session_id,
+            task_id=record.task_id,
+            status=record.status,
+            text=record.text,
+            step=record.step,
+          ),
+        ),
+      )
+    None => ()
+  }
+}
+
+///|
+/// Update the stored record, creating it on first sight. Once cancelled, the
+/// record is final: late running/completed updates must not resurrect the
+/// task, and the terminal event must not be announced twice. Returns `None`
+/// when the update was rejected.
+fn SessionFlow::task_store(
+  self : SessionFlow,
+  task_id : String,
+  status : String,
+  text : String,
+  step : String,
+) -> TaskRecord? {
   let existing = self.tasks.val.get(task_id)
-  // Once cancelled, late running/completed updates must not resurrect the task
-  // or overwrite the final cancellation state.
   match existing {
-    Some(record) if record.status == "cancelled" && status != "cancelled" =>
-      return
+    Some(record) if record.status == "cancelled" => return None
     _ => ()
   }
-  self.tasks.val.set(task_id, { task_id, status, text, step, })
   match existing {
-    Some(_) => ()
-    None => self.task_order.val.push(task_id)
+    Some(record) => {
+      record.status = status
+      record.text = text
+      record.step = step
+      Some(record)
+    }
+    None => {
+      let record : TaskRecord = { task_id, status, text, step, announced: "", }
+      self.tasks.val.set(task_id, record)
+      self.task_order.val.push(task_id)
+      Some(record)
+    }
   }
-  self.outbound.put(
-    Some(
-      @protocol.ServerEvent::TaskUpdated(
-        session_id=self.session_id,
-        task_id~,
-        status~,
-        text~,
-        step~,
-      ),
-    ),
-  )
+}
+
+///|
+/// Record progress of a running task without emitting; the flusher coalesces
+/// dirty tasks into one `task.updated` per tick.
+fn SessionFlow::task_progress(
+  self : SessionFlow,
+  task_id : String,
+  text : String,
+  step : String,
+) -> Unit {
+  match self.task_store(task_id, "running", text, step) {
+    Some(_) => self.dirty.val.set(task_id, true)
+    None => ()
+  }
 }
 
 ///|
@@ -804,26 +883,37 @@ fn SessionFlow::latest_task_id(self : SessionFlow) -> String? {
 }
 
 ///|
-fn SessionFlow::latest_running_task_id(self : SessionFlow) -> String? {
+/// The most recently accepted task that has not reached a terminal state,
+/// preferring running over queued.
+fn SessionFlow::latest_active_task_id(self : SessionFlow) -> String? {
   let order = self.task_order.val
   let mut index = order.length() - 1
+  let mut queued : String? = None
   while index >= 0 {
     let task_id = order[index]
     match self.tasks.val.get(task_id) {
-      Some(record) if record.status == "running" => return Some(task_id)
-      _ => ()
+      Some(record) =>
+        if record.status == "running" {
+          return Some(task_id)
+        } else if record.status == "queued" && queued is None {
+          queued = Some(task_id)
+        }
+      None => ()
     }
     index = index - 1
   }
-  None
+  queued
 }
 
 ///|
-/// Run the three pumps until the session ends.
+/// Run the pumps until the session ends.
 ///
 /// - client reader: decodes client events and drives the provider
 /// - provider reader: normalizes upstream events into the outbound queue
 /// - writer: drains the queue to the client
+/// - announcer: injects task results and progress into the voice conversation
+/// - flusher: coalesces running-task progress into one `task.updated` per tick
+/// - task runners: up to `max_running_tasks` accepted tasks run at once
 ///
 /// The queue is bounded, so a slow client blocks the provider reader instead
 /// of growing memory without limit.
@@ -833,6 +923,9 @@ async fn bridge(
   session_id : String,
   capabilities : Array[String],
   max_tasks_per_session : Int32,
+  max_running_tasks : Int32,
+  progress_flush_ms : Int32,
+  progress_announce_ms : Int32,
   backend : &@ports.BackendPort?,
 ) -> Unit {
   let outbound : @aqueue.Queue[@protocol.ServerEvent?] = @aqueue.Queue(
@@ -856,33 +949,58 @@ async fn bridge(
     session_id,
     answers: @aqueue.Queue(kind=Blocking(4)),
     pending_permission: Ref(""),
-    current_task: Ref(""),
-    interrupt_generation: Ref(0),
+    permission_lock: @async.Mutex(),
     session_allow: Ref(false),
     can_ask: capabilities.contains(@protocol.capability_permission),
     tasks: Ref(Map([])),
     task_order: Ref([]),
+    dirty: Ref(Map([])),
+    announcements: @aqueue.Queue(kind=Blocking(64)),
   }
   @async.with_task_group() <| group => {
     // Prepare the backend while the user is still talking, so the first
-    // delegated task does not pay the process and handshake cost.
+    // delegated task does not pay the process and handshake cost. `run` hosts
+    // the backend's internal loops until the session ends.
     match backend {
-      Some(backend) =>
+      Some(backend) => {
         group.spawn_bg(no_wait=true) <| () => { backend.warmup() }
+        group.spawn_bg(no_wait=true) <| () => { backend.run() }
+      }
       None => ()
     }
     group.spawn_bg(no_wait=true) <| () => {
-      client_pump(ws, provider, flow, client_closing, backend)
+      client_pump(ws, provider, flow, client_closing)
       done.put(())
     }
     group.spawn_bg(no_wait=true) <| () => {
       provider_pump(provider, flow, client_closing, backend, tool_jobs)
     }
+    group.spawn_bg(no_wait=true) <| () => {
+      announcer(provider, flow.announcements)
+    }
+    group.spawn_bg(no_wait=true) <| () => {
+      progress_flusher(flow, progress_flush_ms)
+    }
+    if progress_announce_ms > 0 {
+      group.spawn_bg(no_wait=true) <| () => {
+        progress_ticker(flow, progress_announce_ms)
+      }
+    }
     match backend {
-      Some(backend) =>
-        group.spawn_bg(no_wait=true) <| () => {
-          tool_runner(provider, backend, flow, tool_jobs)
+      Some(backend) => {
+        // One runner per concurrently executing task; extra accepted tasks
+        // wait in the queue.
+        let runners = if max_running_tasks > 0 {
+          max_running_tasks
+        } else {
+          default_max_running_tasks
         }
+        for _ in 0..<runners {
+          group.spawn_bg(no_wait=true) <| () => {
+            tool_runner(backend, flow, tool_jobs)
+          }
+        }
+      }
       None => ()
     }
     group.spawn_bg(no_wait=true) <| () => {
@@ -923,7 +1041,6 @@ async fn client_pump(
   provider : &@ports.RealtimeProvider,
   flow : SessionFlow,
   client_closing : Ref[Bool],
-  backend : &@ports.BackendPort?,
 ) -> Unit {
   let input_rate = provider.input_sample_rate()
   for ;; {
@@ -964,8 +1081,8 @@ async fn client_pump(
           data~,
           format~,
           sample_rate~,
-          channels~
-        )
+          channels~,
+        ),
       ) =>
         if format != "pcm16" || sample_rate != input_rate || channels != 1 {
           flow.outbound.put(
@@ -1022,26 +1139,11 @@ async fn client_pump(
       Some(@protocol.ClientEvent::Interrupt) => {
         // Cancel upstream first, then drop audio already queued for the
         // cancelled response, then confirm to the client.
+        //
+        // Background tasks are deliberately left alone: interrupting speech
+        // is not cancelling work. Use `cancel_agent_task` for that.
         provider.interrupt()
         drain_outbound(flow.outbound)
-        // Stop the delegated task too. The waiter gets a cancel answer so it
-        // does not sit on the permission timeout.
-        let task_id = flow.current_task.val
-        flow.interrupt_generation.val = flow.interrupt_generation.val + 1
-        if task_id != "" {
-          match backend {
-            Some(backend) => backend.cancel(task_id)
-            None => ()
-          }
-          let pending = flow.pending_permission.val
-          if pending != "" {
-            flow.answers.put({
-              request_id: pending,
-              decision: @ports.PermissionDecision::Deny,
-              source: "cancelled",
-            })
-          }
-        }
         flow.outbound.put(
           Some(
             @protocol.ServerEvent::PlaybackClear(
@@ -1060,7 +1162,7 @@ async fn client_pump(
           Some(
             @protocol.ServerEvent::Error(
               code=@protocol.ErrorCode::InvalidEvent,
-              message="image input is not supported before P4",
+              message="image input is not supported yet",
               retryable=false,
             ),
           ),
@@ -1114,14 +1216,11 @@ async fn provider_pump(
               Some(_) => {
                 task_seq = task_seq + 1
                 let task_id = "t-" + task_seq.to_string()
-                let job = {
-                  task_id,
-                  instruction,
-                  generation: flow.interrupt_generation.val,
-                }
+                let job : TaskJob = { task_id, instruction, }
                 let queued = tool_jobs.try_put(Some(job)) catch { _ => false }
                 if queued {
-                  flow.task_updated(task_id, "running", "", "")
+                  // Queued, not running: the runner announces the start.
+                  flow.task_updated(task_id, "queued", "", "")
                   provider.send_tool_result(
                     call_id,
                     tool_accepted(task_id),
@@ -1131,7 +1230,7 @@ async fn provider_pump(
                   provider.send_tool_result(
                     call_id,
                     tool_error(
-                      "too many queued tasks; wait for the current task to finish or cancel it first",
+                      "too many queued tasks; wait for one to finish or cancel one first",
                     ),
                     true,
                   )
@@ -1171,6 +1270,7 @@ async fn provider_pump(
           )
         }
         tool_jobs.put(None)
+        flow.announcements.put(None)
         flow.outbound.put(None)
         return
       }
@@ -1248,6 +1348,8 @@ fn task_record_json(record : TaskRecord) -> Json {
 ///|
 fn task_spoken_message(record : TaskRecord) -> String {
   match record.status {
+    "queued" =>
+      "任务 " + record.task_id + " 正在排队，稍后开始执行。"
     "running" =>
       "任务 " +
       record.task_id +
@@ -1333,7 +1435,7 @@ fn task_status_output(flow : SessionFlow, arguments : String) -> String {
 }
 
 ///|
-/// Tool result for `cancel_agent_task`. Marks the task cancelled before asking
+/// Tool result for `cancel_agent_task`. Marks tasks cancelled before asking
 /// the backend, so a racing completion cannot turn into a late announcement.
 async fn cancel_task_output(
   flow : SessionFlow,
@@ -1343,21 +1445,32 @@ async fn cancel_task_output(
   let args = tool_arguments(arguments)
   if tool_bool_arg(args, "all") {
     let cancelled : Array[Json] = []
+    let running : Array[String] = []
     for task_id in flow.task_order.val {
       match flow.tasks.val.get(task_id) {
-        Some(record) if record.status == "running" => {
-          flow.task_updated(task_id, "cancelled", "", "")
-          cancelled.push(Json::string(task_id))
+        Some(record) => {
+          // Capture the status first: task_updated mutates the record in
+          // place, so checking after the call would always see "cancelled".
+          let status = record.status
+          if status == "running" || status == "queued" {
+            flow.task_updated(task_id, "cancelled", "", "")
+            cancelled.push(Json::string(task_id))
+            // Only a running task has a backend turn to stop; a queued one
+            // is skipped by the runner when it reaches the queue head.
+            if status == "running" {
+              running.push(task_id)
+            }
+          }
         }
         _ => ()
       }
     }
-    let running = flow.current_task.val
-    if running != "" {
-      match backend {
-        Some(backend) => backend.cancel(running)
-        None => ()
-      }
+    match backend {
+      Some(backend) =>
+        for task_id in running {
+          backend.cancel(task_id)
+        }
+      None => ()
     }
     return Json::object({
       "status": Json::string("ok"),
@@ -1369,13 +1482,15 @@ async fn cancel_task_output(
   }
   let target = match tool_string_arg(args, "task_id") {
     Some(task_id) => Some(task_id)
-    None => flow.latest_running_task_id()
+    None => flow.latest_active_task_id()
   }
   match target {
     None =>
       Json::object({
         "status": Json::string("none"),
-        "message": Json::string("没有正在执行的任务可以取消。"),
+        "message": Json::string(
+          "没有正在执行或排队中的任务可以取消。",
+        ),
       }).stringify()
     Some(task_id) =>
       match flow.tasks.val.get(task_id) {
@@ -1386,13 +1501,11 @@ async fn cancel_task_output(
             "message": Json::string("没有找到任务 " + task_id + "。"),
           }).stringify()
         Some(record) =>
-          if record.status == "running" {
+          if record.status == "running" || record.status == "queued" {
             flow.task_updated(task_id, "cancelled", "", "")
-            if flow.current_task.val == task_id {
-              match backend {
-                Some(backend) => backend.cancel(task_id)
-                None => ()
-              }
+            match backend {
+              Some(backend) => backend.cancel(task_id)
+              None => ()
             }
             Json::object({
               "status": Json::string("ok"),
@@ -1416,6 +1529,22 @@ async fn cancel_task_output(
 /// Ask the model to narrate a completed background result.
 fn background_result_text(text : String) -> String {
   "任务已完成。\n\n结果：\n" + text
+}
+
+///|
+/// A periodic progress note. The realtime model should pass it on in one
+/// short spoken sentence and keep waiting for the final result.
+fn background_progress_text(record : TaskRecord) -> String {
+  let progress = if record.step != "" {
+    record.step
+  } else {
+    truncate_text(record.text, 200)
+  }
+  "任务 " +
+  record.task_id +
+  " 仍在后台执行。当前进展：" +
+  progress +
+  "\n\n请用一句简短自然的口语告诉用户当前进展；不要调用工具，不要声称任务已经完成。"
 }
 
 ///|
@@ -1515,6 +1644,11 @@ async fn ask_permission(
     )
     return @ports.PermissionDecision::Deny
   }
+  // One dialog at a time: a second task that needs approval waits here while
+  // the first prompt is on screen. Everything else about both tasks keeps
+  // running.
+  flow.permission_lock.acquire()
+  defer flow.permission_lock.release()
   flow.pending_permission.val = request_id
   flow.outbound.put(
     Some(
@@ -1567,13 +1701,13 @@ async fn ask_permission(
 }
 
 ///|
-/// Consume accepted tasks one at a time.
+/// Consume accepted tasks. Up to `max_running_tasks` instances of this loop
+/// run at once, so tasks execute concurrently while the queue holds the rest.
 ///
-/// The backend event queue is shared, so tasks are serialized. Keeping this in
-/// its own task lets `provider_pump` keep reading realtime events while the
-/// backend works, and lets the user speak or interrupt in the meantime.
+/// Keeping this in its own task lets `provider_pump` keep reading realtime
+/// events while backends work, and lets the user speak or interrupt in the
+/// meantime. Interrupts do not touch tasks; only an explicit cancel does.
 async fn tool_runner(
-  provider : &@ports.RealtimeProvider,
   backend : &@ports.BackendPort,
   flow : SessionFlow,
   jobs : @aqueue.Queue[TaskJob?],
@@ -1582,24 +1716,27 @@ async fn tool_runner(
     match jobs.get() {
       None => return
       Some(job) => {
+        if flow.is_cancelled(job.task_id) {
+          // Cancelled while queued; the record is already terminal.
+          continue
+        }
+        flow.task_updated(job.task_id, "running", "", "")
         let outcome = handle_tool_call(
           backend,
           flow,
           job.task_id,
           job.instruction,
-          job.generation,
         )
-        // An interrupt or an explicit cancel after the task ended must not
-        // produce a late announcement.
-        if flow.interrupt_generation.val != job.generation ||
-          flow.is_cancelled(job.task_id) {
+        // An explicit cancel after the task ended must not produce a late
+        // announcement.
+        if flow.is_cancelled(job.task_id) {
           continue
         }
         match outcome {
           Completed(text~) =>
-            provider.send_background_result(background_result_text(text))
+            flow.announcements.put(Some(background_result_text(text)))
           Failed(message~) =>
-            provider.send_background_result(background_failure_text(message))
+            flow.announcements.put(Some(background_failure_text(message)))
           Cancelled => ()
         }
       }
@@ -1611,16 +1748,16 @@ async fn tool_runner(
 /// Run one accepted task and report how it ended.
 ///
 /// `submit` blocks until the task finishes, so it runs in a child task while
-/// this function drains the backend queue. That gives the client live
-/// `task.updated` progress without blocking the realtime reader.
+/// this function drains that task's queue. That gives the client live
+/// progress without blocking the realtime reader. Several instances run at
+/// once; each owns exactly one task id.
 async fn handle_tool_call(
   backend : &@ports.BackendPort,
   flow : SessionFlow,
   task_id : String,
   instruction : String,
-  generation : Int32,
 ) -> TaskOutcome {
-  if flow.interrupt_generation.val != generation || flow.is_cancelled(task_id) {
+  if flow.is_cancelled(task_id) {
     flow.task_updated(task_id, "cancelled", "", "")
     return Cancelled
   }
@@ -1628,30 +1765,34 @@ async fn handle_tool_call(
   let mut step = ""
   let mut text = ""
   let mut failure = ""
-  flow.current_task.val = task_id
   @async.with_task_group() <| group => {
     group.spawn_bg(no_wait=true) <| () => {
       backend.submit(task_id, instruction)
     }
     for ;; {
-      match backend.next_event() {
-        None => break
-        Some(@ports.BackendEvent::TextDelta(text=delta)) => {
-          text = text + delta
-          flow.task_updated(task_id, "running", text, step)
+      match backend.next_event(task_id) {
+        // The backend was closed; end the task instead of waiting forever.
+        None => {
+          failure = "the backend stopped before the task finished"
+          break
         }
-        Some(@ports.BackendEvent::TextDone(text=final_text)) =>
+        Some(@ports.BackendEvent::TextDelta(text=delta, ..)) => {
+          text = text + delta
+          flow.task_progress(task_id, text, step)
+        }
+        Some(@ports.BackendEvent::TextDone(text=final_text, ..)) =>
           text = final_text
-        Some(@ports.BackendEvent::Progress(text=line)) => {
+        Some(@ports.BackendEvent::Progress(text=line, ..)) => {
           step = line
-          flow.task_updated(task_id, "running", text, step)
+          flow.task_progress(task_id, text, step)
         }
         Some(
           @ports.BackendEvent::PermissionRequest(
             request_id~,
             operation~,
-            description~
-          )
+            description~,
+            ..
+          ),
         ) => {
           let decision = if flow.session_allow.val || task_allow {
             let inherited = if flow.session_allow.val {
@@ -1695,16 +1836,12 @@ async fn handle_tool_call(
           failure = message
           break
         }
-        Some(@ports.BackendEvent::Completed) => break
+        Some(@ports.BackendEvent::Completed(..)) => break
         Some(_) => ()
       }
     }
   }
-  if flow.current_task.val == task_id {
-    flow.current_task.val = ""
-  }
-  let cancelled = flow.interrupt_generation.val != generation ||
-    flow.is_cancelled(task_id)
+  let cancelled = flow.is_cancelled(task_id)
   if cancelled {
     flow.task_updated(task_id, "cancelled", text, step)
     Cancelled
@@ -1714,6 +1851,101 @@ async fn handle_tool_call(
   } else {
     flow.task_updated(task_id, "completed", text, step)
     Completed(text~)
+  }
+}
+
+///|
+/// Emit coalesced progress: once per tick, every running task whose text or
+/// step changed gets one `task.updated`. Lifecycle transitions are emitted
+/// immediately by their owners; this loop only refreshes running state.
+async fn progress_flusher(flow : SessionFlow, interval_ms : Int32) -> Unit {
+  for ;; {
+    @async.sleep(interval_ms)
+    let dirty = flow.dirty.val
+    if dirty.length() == 0 {
+      continue
+    }
+    let ids = dirty.to_array()
+    for entry in ids {
+      dirty.remove(entry.0)
+    }
+    for entry in ids {
+      match flow.tasks.val.get(entry.0) {
+        Some(record) =>
+          if record.status == "running" {
+            flow.outbound.put(
+              Some(
+                @protocol.ServerEvent::TaskUpdated(
+                  session_id=flow.session_id,
+                  task_id=record.task_id,
+                  status="running",
+                  text=record.text,
+                  step=record.step,
+                ),
+              ),
+            )
+          }
+        None => ()
+      }
+    }
+  }
+}
+
+///|
+/// Periodically offer the latest progress of running tasks to the voice
+/// conversation, so the model can speak one short sentence about long work.
+/// Skipped while a permission prompt is pending.
+async fn progress_ticker(flow : SessionFlow, interval_ms : Int32) -> Unit {
+  for ;; {
+    @async.sleep(interval_ms)
+    if flow.pending_permission.val != "" {
+      continue
+    }
+    let records = flow.tasks.val.to_array()
+    for entry in records {
+      let record = entry.1
+      if record.status != "running" {
+        continue
+      }
+      if record.step == "" && record.text == "" {
+        continue
+      }
+      let current = record.step + "\u{1}" + record.text
+      if current == record.announced {
+        continue
+      }
+      record.announced = current
+      flow.announcements.put(Some(background_progress_text(record)))
+    }
+  }
+}
+
+///|
+/// Inject background texts into the voice conversation one at a time.
+///
+/// Task results and periodic progress notes share this queue so
+/// `send_background_result` is never called concurrently, and texts that
+/// arrive while an injection runs are merged into the next one instead of
+/// becoming separate spoken turns.
+async fn announcer(
+  provider : &@ports.RealtimeProvider,
+  announcements : @aqueue.Queue[String?],
+) -> Unit {
+  for ;; {
+    match announcements.get() {
+      None => return
+      Some(first) => {
+        let mut merged = first
+        for ;; {
+          let next = announcements.try_get() catch { _ => break }
+          match next {
+            Some(Some(text)) => merged = merged + "\n\n" + text
+            _ => break
+          }
+        }
+        provider.send_background_result(merged)
+      }
+    }
   }
 }
 

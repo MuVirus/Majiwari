@@ -6,7 +6,7 @@ import {
   "moonbitlang/core/encoding/base64",
   "moonbitlang/core/env",
   "moonbitlang/core/json",
-  "MuVirus/MediaPilot/realtime",
+  "MuVirus/realtime",
 }
 
 pkgtype(kind: "executable")

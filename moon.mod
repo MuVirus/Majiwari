@@ -9,13 +9,13 @@
 //   "moonbitlang/x@0.4.6",
 // }
 
-name = "MuVirus/MediaPilot"
+name = "MuVirus/Majiwari"
 
 version = "0.1.1"
 
 readme = "README.mbt.md"
 
-repository = ""
+repository = "https://github.com/MuVirus/Majiwari"
 
 license = "Apache-2.0"
 

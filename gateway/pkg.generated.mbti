@@ -1,8 +1,8 @@
 // Generated using `moon info`, DON'T EDIT IT
-package "MuVirus/MediaPilot/gateway"
+package "MuVirus/gateway"
 
 import {
-  "MuVirus/MediaPilot/ports",
+  "MuVirus/ports",
   "moonbitlang/core/async/http",
   "moonbitlang/core/json",
   "moonbitlang/core/ref",
@@ -11,9 +11,15 @@ import {
 // Values
 pub fn cancel_agent_task_tool() -> @json.Json
 
+pub let default_max_running_tasks : Int32
+
 pub let default_max_sessions : Int32
 
 pub let default_max_tasks_per_session : Int32
+
+pub let default_progress_announce_ms : Int32
+
+pub let default_progress_flush_ms : Int32
 
 pub fn delegate_task_tool() -> @json.Json
 
@@ -47,9 +53,9 @@ pub async fn resolve_directory(String) -> Result[String, String]
 
 pub async fn roots_payload(String, Bool) -> @json.Json
 
-pub async fn run_gateway(String, async (String, @json.Json?) -> Result[&@ports.RealtimeProvider, @ports.ProviderFailure], open_backend? : async (String, String, String) -> Result[&@ports.BackendPort, @ports.ProviderFailure], static_root? : String, max_sessions? : Int32, max_tasks_per_session? : Int32, auth_token? : String, workspaces? : Workspaces, backends? : BackendCatalog) -> Unit
+pub async fn run_gateway(String, async (String, @json.Json?) -> Result[&@ports.RealtimeProvider, @ports.ProviderFailure], open_backend? : async (String, String, String) -> Result[&@ports.BackendPort, @ports.ProviderFailure], static_root? : String, max_sessions? : Int32, max_tasks_per_session? : Int32, max_running_tasks? : Int32, progress_flush_ms? : Int32, progress_announce_ms? : Int32, auth_token? : String, workspaces? : Workspaces, backends? : BackendCatalog) -> Unit
 
-pub async fn serve(@http.Server, async (String, @json.Json?) -> Result[&@ports.RealtimeProvider, @ports.ProviderFailure], open_backend? : async (String, String, String) -> Result[&@ports.BackendPort, @ports.ProviderFailure], static_root? : String, max_sessions? : Int32, max_tasks_per_session? : Int32, auth_token? : String, workspaces? : Workspaces, backends? : BackendCatalog) -> Unit
+pub async fn serve(@http.Server, async (String, @json.Json?) -> Result[&@ports.RealtimeProvider, @ports.ProviderFailure], open_backend? : async (String, String, String) -> Result[&@ports.BackendPort, @ports.ProviderFailure], static_root? : String, max_sessions? : Int32, max_tasks_per_session? : Int32, max_running_tasks? : Int32, progress_flush_ms? : Int32, progress_announce_ms? : Int32, auth_token? : String, workspaces? : Workspaces, backends? : BackendCatalog) -> Unit
 
 pub fn task_tools() -> Array[@json.Json]
 

@@ -15,14 +15,14 @@ test "route_path strips the query string" {
 
 ///|
 test "request_authorized enforces the configured token" {
-  let request : @http.RequestHeader = {
-    meth: @http.Get,
-    path: "/api/realtime?token=secret",
-    headers: Map([]),
-  }
-  assert_true(request_authorized(request, "secret"))
-  assert_false(request_authorized(request, "other"))
-  assert_true(request_authorized(request, ""))
+  let headers : @http.Headers = Map([])
+  assert_true(
+    request_authorized("/api/realtime?token=secret", headers, "secret"),
+  )
+  assert_false(
+    request_authorized("/api/realtime?token=secret", headers, "other"),
+  )
+  assert_true(request_authorized("/api/realtime?token=secret", headers, ""))
 }
 
 ///|
@@ -70,9 +70,9 @@ test "parent_of stops at drive and POSIX roots" {
 
 ///|
 async test "Workspaces accepts any existing directory" {
-  let base = @fs.tmpdir(prefix="mediapilot-workspace-")
+  let base = @fs.tmpdir(prefix="majiwari-workspace-")
   let child = @fs.realpath(base + "/child") catch { _ => base + "/child" }
-  @fs.mkdir(child, recursive=true, allow_exist=true)
+  @fs.mkdir(child, recursive=true, allow_existing=true)
   let workspaces = Workspaces::new(@fs.realpath("."))
   match workspaces.resolve("") {
     Ok(path) => assert_true(path.length() > 0)
@@ -94,7 +94,7 @@ async test "Workspaces accepts any existing directory" {
     Ok(_) => fail("a relative path must be rejected")
     Err(_) => ()
   }
-  @fs.rmdir(base, recursive=true, allow_missing=true)
+  @fs.remove(base, recursive=true, allow_missing=true)
 }
 
 ///|
@@ -145,9 +145,9 @@ test "BackendCatalog payload lists ids and workspace requirements" {
 
 ///|
 async test "list_directory returns only sorted subdirectories" {
-  let base = @fs.tmpdir(prefix="mediapilot-listing-")
-  @fs.mkdir(base + "/beta", recursive=true, allow_exist=true)
-  @fs.mkdir(base + "/alpha", recursive=true, allow_exist=true)
+  let base = @fs.tmpdir(prefix="majiwari-listing-")
+  @fs.mkdir(base + "/beta", recursive=true, allow_existing=true)
+  @fs.mkdir(base + "/alpha", recursive=true, allow_existing=true)
   @fs.write_text(base + "/file.txt", "x")
   let listing = match list_directory(base) {
     Ok(listing) => listing
@@ -158,7 +158,7 @@ async test "list_directory returns only sorted subdirectories" {
   assert_eq(listing.entries[0].name, "alpha")
   assert_eq(listing.entries[1].name, "beta")
   assert_false(listing.truncated)
-  @fs.rmdir(base, recursive=true, allow_missing=true)
+  @fs.remove(base, recursive=true, allow_missing=true)
 }
 
 ///|

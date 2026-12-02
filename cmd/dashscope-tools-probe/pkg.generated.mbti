@@ -1,5 +1,5 @@
 // Generated using `moon info`, DON'T EDIT IT
-package "MuVirus/MediaPilot/cmd/dashscope-tools-probe"
+package "MuVirus/cmd/dashscope-tools-probe"
 
 // Values
 

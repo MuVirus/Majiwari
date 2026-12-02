@@ -37,35 +37,35 @@ test "choose_root follows explicit, local, then user order" {
   )
   assert_eq(
     @config.choose_root(cwd, home, None, true, true),
-    "C:/work/.media_pilot",
+    "C:/work/.majiwari",
   )
   assert_eq(
     @config.choose_root(cwd, home, None, false, true),
-    "C:/Users/test/.media_pilot",
+    "C:/Users/test/.majiwari",
   )
   assert_eq(
     @config.choose_root(cwd, home, None, false, false),
-    "C:/work/.media_pilot",
+    "C:/work/.majiwari",
   )
 }
 
 ///|
 test "candidate_files keeps local config ahead of user config" {
-  let paths = @config.candidate_files("C:/Users/test", "C:/work/.media_pilot")
+  let paths = @config.candidate_files("C:/Users/test", "C:/work/.majiwari")
   assert_eq(paths.length(), 2)
-  assert_eq(paths[0], "C:/work/.media_pilot/config.env")
-  assert_eq(paths[1], "C:/Users/test/.media_pilot/config.env")
+  assert_eq(paths[0], "C:/work/.majiwari/config.env")
+  assert_eq(paths[1], "C:/Users/test/.majiwari/config.env")
 }
 
 ///|
 async test "load_from reads the local config root" {
-  let base = @fs.tmpdir(prefix="mediapilot-config-")
+  let base = @fs.tmpdir(prefix="majiwari-config-")
   let cwd = @config.join_path(base, "work")
   let home = @config.join_path(base, "home")
   let local_root = @config.join_path(cwd, @config.config_directory_name)
   let user_root = @config.join_path(home, @config.config_directory_name)
-  @fs.mkdir(local_root, recursive=true, allow_exist=true)
-  @fs.mkdir(user_root, recursive=true, allow_exist=true)
+  @fs.mkdir(local_root, recursive=true, allow_existing=true)
+  @fs.mkdir(user_root, recursive=true, allow_existing=true)
   @fs.write_text(
     @config.join_path(local_root, @config.config_file_name),
     "TEST_LOCAL_VALUE=\"from local\"\n",
@@ -82,5 +82,5 @@ async test "load_from reads the local config root" {
   ])
   assert_eq(loaded.get("TEST_LOCAL_VALUE"), Some("from local"))
   assert_eq(loaded.get("TEST_HOME_ONLY"), Some("home only"))
-  @fs.rmdir(base, recursive=true, allow_missing=true)
+  @fs.remove(base, recursive=true, allow_missing=true)
 }

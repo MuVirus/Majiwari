@@ -4,10 +4,12 @@ import {
   "moonbitlang/core/debug",
   "moonbitlang/core/async/http",
   "moonbitlang/core/async/process",
+  "moonbitlang/core/async/fs",
+  "moonbitlang/core/env",
   "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/json",
-  "MuVirus/MediaPilot/ports",
-  "MuVirus/MediaPilot/protocol",
+  "MuVirus/ports",
+  "MuVirus/protocol",
 }
 
 import {
@@ -15,8 +17,8 @@ import {
   "moonbitlang/core/async/http",
   "moonbitlang/core/async/socket",
   "moonbitlang/core/encoding/utf8",
-  "MuVirus/MediaPilot/ports",
-  "MuVirus/MediaPilot/protocol",
+  "MuVirus/ports",
+  "MuVirus/protocol",
 } for "test"
 
 options(
@@ -26,6 +28,7 @@ options(
     "moonbitlang/core/debug",
     "moonbitlang/core/async/http",
     "moonbitlang/core/async/process",
+    "moonbitlang/core/async/fs",
     "moonbitlang/core/async/socket",
   ],
 )

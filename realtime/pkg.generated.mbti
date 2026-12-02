@@ -1,9 +1,9 @@
 // Generated using `moon info`, DON'T EDIT IT
-package "MuVirus/MediaPilot/realtime"
+package "MuVirus/realtime"
 
 import {
-  "MuVirus/MediaPilot/ports",
-  "MuVirus/MediaPilot/protocol",
+  "MuVirus/ports",
+  "MuVirus/protocol",
   "moonbitlang/core/async",
   "moonbitlang/core/async/websocket",
   "moonbitlang/core/debug",

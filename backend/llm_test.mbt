@@ -17,7 +17,7 @@ async fn with_llm_server(
   run : async (@backend.LlmBackend) -> Unit,
 ) -> Unit {
   let server = @http.Server(@socket.Addr::parse("127.0.0.1:0"))
-  let http_port = server.addr.port()
+  let http_port = server.local_addr().port.to_int()
   @async.with_task_group() <| group => {
     group.spawn_bg(no_wait=true) <| () => {
       server.run_forever((_request, conn) => {
@@ -49,23 +49,28 @@ async fn with_llm_server(
 }
 
 ///|
-/// Drain events until `Completed`, `Failed`, or a closed stream.
+/// Drain events of one task until `Completed`, `Failed`, or a closed stream.
 ///
 /// Returns the accumulated text and the terminal event.
-async fn drain(backend : @backend.LlmBackend) -> (String, @ports.BackendEvent?) {
+async fn drain(
+  backend : @backend.LlmBackend,
+  task_id : String,
+) -> (String, @ports.BackendEvent?) {
   let port : &@ports.BackendPort = backend as &@ports.BackendPort
   let mut accumulated = ""
   for _ in 0..<64 {
-    match port.next_event() {
+    match port.next_event(task_id) {
       None => return (accumulated, None)
-      Some(@ports.BackendEvent::TextDelta(text~)) =>
+      Some(@ports.BackendEvent::TextDelta(text~, ..)) =>
         accumulated = accumulated + text
-      Some(@ports.BackendEvent::Completed) =>
-        return (accumulated, Some(@ports.BackendEvent::Completed))
-      Some(@ports.BackendEvent::Failed(code~, message~, retryable~)) =>
+      Some(@ports.BackendEvent::Completed(..)) =>
+        return (accumulated, Some(@ports.BackendEvent::Completed(task_id~)))
+      Some(@ports.BackendEvent::Failed(code~, message~, retryable~, ..)) =>
         return (
           accumulated,
-          Some(@ports.BackendEvent::Failed(code~, message~, retryable~)),
+          Some(
+            @ports.BackendEvent::Failed(task_id~, code~, message~, retryable~),
+          ),
         )
       Some(_) => ()
     }
@@ -79,9 +84,29 @@ async test "llm backend streams text deltas" {
   with_llm_server(200, body, async fn(backend) {
     let port : &@ports.BackendPort = backend as &@ports.BackendPort
     port.submit("t-1", "say hello")
-    let (text, last) = drain(backend)
-    assert_eq(last, Some(@ports.BackendEvent::Completed))
+    let (text, last) = drain(backend, "t-1")
+    assert_eq(last, Some(@ports.BackendEvent::Completed(task_id="t-1")))
     assert_eq(text, "hello world")
+  })
+}
+
+///|
+async test "llm backend runs two tasks concurrently" {
+  let body = "data: {\"choices\":[{\"delta\":{\"content\":\"hello\"}}]}\n\ndata: [DONE]\n\n"
+  with_llm_server(200, body, async fn(backend) {
+    let port : &@ports.BackendPort = backend as &@ports.BackendPort
+    // The group must wait for both submissions; a no_wait spawn would be
+    // cancelled the moment this block ends, before either task finishes.
+    @async.with_task_group() <| group => {
+      group.spawn_bg(no_wait=false) <| () => { port.submit("t-1", "a") }
+      group.spawn_bg(no_wait=false) <| () => { port.submit("t-2", "b") }
+    }
+    let (text1, last1) = drain(backend, "t-1")
+    let (text2, last2) = drain(backend, "t-2")
+    assert_eq(last1, Some(@ports.BackendEvent::Completed(task_id="t-1")))
+    assert_eq(last2, Some(@ports.BackendEvent::Completed(task_id="t-2")))
+    assert_eq(text1, "hello")
+    assert_eq(text2, "hello")
   })
 }
 
@@ -93,12 +118,12 @@ async test "llm backend emits text done with the full answer" {
     port.submit("t-1", "x")
     let mut done = ""
     for _ in 0..<16 {
-      match port.next_event() {
-        Some(@ports.BackendEvent::TextDone(text~)) => {
+      match port.next_event("t-1") {
+        Some(@ports.BackendEvent::TextDone(text~, ..)) => {
           done = text
           break
         }
-        Some(@ports.BackendEvent::Completed) => break
+        Some(@ports.BackendEvent::Completed(..)) => break
         Some(_) => ()
         None => break
       }
@@ -114,9 +139,9 @@ async test "llm backend maps 401 to a non-retryable auth failure" {
   ) {
     let port : &@ports.BackendPort = backend as &@ports.BackendPort
     port.submit("t-1", "x")
-    let (_, last) = drain(backend)
+    let (_, last) = drain(backend, "t-1")
     match last {
-      Some(@ports.BackendEvent::Failed(code~, message~, retryable~)) => {
+      Some(@ports.BackendEvent::Failed(code~, message~, retryable~, ..)) => {
         assert_eq(code, @protocol.ErrorCode::ProviderAuthFailed)
         assert_false(retryable)
         assert_true(message.contains("bad key"))
@@ -131,7 +156,7 @@ async test "llm backend maps 500 to a retryable provider failure" {
   with_llm_server(500, "upstream exploded", async fn(backend) {
     let port : &@ports.BackendPort = backend as &@ports.BackendPort
     port.submit("t-1", "x")
-    let (_, last) = drain(backend)
+    let (_, last) = drain(backend, "t-1")
     match last {
       Some(@ports.BackendEvent::Failed(code~, retryable~, ..)) => {
         assert_eq(code, @protocol.ErrorCode::ProviderUnavailable)
@@ -148,7 +173,7 @@ async test "llm backend reports provider errors inside the stream" {
   with_llm_server(200, body, async fn(backend) {
     let port : &@ports.BackendPort = backend as &@ports.BackendPort
     port.submit("t-1", "x")
-    let (_, last) = drain(backend)
+    let (_, last) = drain(backend, "t-1")
     match last {
       Some(@ports.BackendEvent::Failed(message~, ..)) =>
         assert_true(message.contains("model overloaded"))
@@ -162,6 +187,6 @@ async test "llm backend closes with a sentinel" {
   with_llm_server(200, "data: [DONE]\n\n", async fn(backend) {
     let port : &@ports.BackendPort = backend as &@ports.BackendPort
     port.close()
-    assert_eq(port.next_event(), None)
+    assert_eq(port.next_event("t-1"), None)
   })
 }
