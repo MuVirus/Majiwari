@@ -1,0 +1,22 @@
+# docs 指南（给 agent）
+
+本目录根级只有 `README.md`（人向入口与文档地图）和本文件；其余内容都在子目录里。写作与审查方法见 `write-docs` skill；文档层级的决策记录见 [decisions/0004-doc-simplify.md](decisions/0004-doc-simplify.md)。
+
+## 分层与权威
+
+| 目录 | 回答什么 | 权威规则 |
+| --- | --- | --- |
+| `contract/` | 客户端可依赖的承诺 | 唯一权威；每条承诺有 `Locked by` 测试 |
+| `design/` | 为什么这样建 + 已验证 wire 行为 | README 总览 + workflows + realtime + backend + dashscope / acp / llm |
+| `guides/` | 完成某个任务的步骤 | 不复制契约表，链接过去 |
+| `reference/` | 查阅表：`configuration.md`（配置键）、`glossary.md`（术语） | 术语只在这里定义 |
+| `decisions/` | 当时为什么这么定 | 状态行 `状态：…｜影响：…` 由检查脚本校验 |
+| `plan/` | 接下来做什么 | 不用现在时写当前行为 |
+
+## 规则
+
+- 一个事实只有一个权威位置：承诺在 `contract/`、配置在 `reference/configuration.md`、术语在 `reference/glossary.md`、理由与行为表都在 `design/`；其他页面用链接指过去。
+- 中文段落一行一段，不在句中手动换行；全角标点（、。；：）后不加空格；表格、列表项、代码块保持各自格式。
+- 新术语先登记进 `reference/glossary.md`；新文件放进对应子目录，**不要**再建任何 `AGENTS.md` 登记索引（0004 号决策已废除）。
+- 改动公开行为时，commit 正文写一行 `Doc impact: ...`。
+- `moonx scripts/check-docs.mbtx` 校验相对链接与锚点、代码块语言、决策状态行、根 README 双语配对。

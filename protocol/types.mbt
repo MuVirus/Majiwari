@@ -4,7 +4,7 @@
 /// Additive changes bump the patch; reserve minor bumps for coordinated
 /// milestones. Any breaking change to a client-visible event or field bumps the
 /// major. See `docs/contract.md`.
-pub let protocol_version : String = "0.6.4"
+pub let protocol_version : String = "0.6.5"
 
 ///|
 /// Capability IDs are the only stable feature check for clients.
@@ -142,13 +142,13 @@ pub(all) enum ClientEvent {
     protocol_version~ : String,
     capabilities~ : Array[String],
     backend~ : String,
-    workspace~ : String
+    workspace~ : String,
   )
   AudioAppend(
     data~ : String,
     format~ : String,
     sample_rate~ : Int32,
-    channels~ : Int32
+    channels~ : Int32,
   )
   Text(text~ : String)
   ImageAppend(data~ : String, mime_type~ : String)
@@ -179,7 +179,7 @@ pub(all) enum ServerEvent {
     protocol_version~ : String,
     capabilities~ : Array[String],
     backend~ : String,
-    workspace~ : String
+    workspace~ : String,
   )
   TranscriptPartial(session_id~ : String, role~ : String, text~ : String)
   TranscriptFinal(session_id~ : String, role~ : String, text~ : String)
@@ -188,20 +188,21 @@ pub(all) enum ServerEvent {
     data~ : String,
     format~ : String,
     sample_rate~ : Int32,
-    channels~ : Int32
+    channels~ : Int32,
   )
   /// Stop playing buffered audio. `reason` is a stable token such as
   /// `user_interruption`; clients must not branch on free-form text.
   PlaybackClear(session_id~ : String, reason~ : String)
-  /// Background task progress. `status` is one of `running`, `completed`,
-  /// `failed`; `text` carries the accumulated result so far and may be empty;
-  /// `step` is a short human-readable progress line and may be empty.
+  /// Background task progress. `status` is one of `queued`, `running`,
+  /// `completed`, `failed`, `cancelled`; `text` carries the accumulated result
+  /// so far and may be empty; `step` is a short human-readable progress line
+  /// and may be empty.
   TaskUpdated(
     session_id~ : String,
     task_id~ : String,
     status~ : String,
     text~ : String,
-    step~ : String
+    step~ : String,
   )
   /// The backend needs approval before it can continue.
   ///
@@ -215,7 +216,7 @@ pub(all) enum ServerEvent {
     task_id~ : String,
     operation~ : String,
     description~ : String,
-    timeout_ms~ : Int32
+    timeout_ms~ : Int32,
   )
   /// A permission request is no longer pending. `source` is one of `client`,
   /// `timeout`, `policy`, `cancelled`.
@@ -223,7 +224,7 @@ pub(all) enum ServerEvent {
     session_id~ : String,
     request_id~ : String,
     decision~ : String,
-    source~ : String
+    source~ : String,
   )
   Error(code~ : ErrorCode, message~ : String, retryable~ : Bool)
 }

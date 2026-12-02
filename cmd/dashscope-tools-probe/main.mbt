@@ -144,7 +144,7 @@ async fn collect_turn(
   ws : @websocket.Conn,
   label : String,
 ) -> (String, String, String)? {
-  let raw_mode = match @env.get_env_var("MEDIAPILOT_PROBE_RAW") {
+  let raw_mode = match @env.get_env_var("MAJIWARI_PROBE_RAW") {
     Some(value) => value == "1"
     None => false
   }
@@ -222,13 +222,11 @@ async fn main {
   }
   let config = @realtime.ProviderConfig::{
     api_key,
-    model: env_or(
-      "MEDIAPILOT_REALTIME_MODEL", @realtime.dashscope_default_model,
-    ),
+    model: env_or("MAJIWARI_REALTIME_MODEL", @realtime.dashscope_default_model),
     endpoint: env_or(
-      "MEDIAPILOT_REALTIME_ENDPOINT", @realtime.dashscope_default_endpoint,
+      "MAJIWARI_REALTIME_ENDPOINT", @realtime.dashscope_default_endpoint,
     ),
-    voice: env_or("MEDIAPILOT_REALTIME_VOICE", "longanqian_v3.1"),
+    voice: env_or("MAJIWARI_REALTIME_VOICE", "longanqian_v3.1"),
   }
   let provider = @realtime.DashScopeProvider::new(config)
   println("[probe] model=" + config.model)
@@ -243,7 +241,7 @@ async fn main {
   }
   println("[probe] connected")
   let _ = recv_text(ws, 10000)
-  let with_tools = match @env.get_env_var("MEDIAPILOT_PROBE_NO_TOOLS") {
+  let with_tools = match @env.get_env_var("MAJIWARI_PROBE_NO_TOOLS") {
     Some(value) => value != "1"
     None => true
   }
@@ -284,8 +282,8 @@ async fn main {
   }
   println("[probe] RESULT: session.update with tools accepted")
 
-  let question = env_or("MEDIAPILOT_PROBE_QUESTION", "现在几点了？")
-  match @env.get_env_var("MEDIAPILOT_PROBE_PCM") {
+  let question = env_or("MAJIWARI_PROBE_QUESTION", "现在几点了？")
+  match @env.get_env_var("MAJIWARI_PROBE_PCM") {
     Some(path) if path != "" => {
       let pcm = @fs.read_binary(path) catch {
         error => {

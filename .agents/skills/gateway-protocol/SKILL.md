@@ -1,18 +1,18 @@
 ---
 name: gateway-protocol
-description: Add or change a MediaPilot client-facing WS event, capability, handshake, or error code
+description: Add or change a Majiwari client-facing WS event, capability, handshake, or error code
 ---
 
 # Gateway protocol change
 
-Use this when the task touches `docs/contract.md`, `protocol/`, the client
+Use this when the task touches `docs/contract/`, `protocol/`, the client
 handshake, or any client-facing event.
 
 ## 1. Decide the change class
 
 - **Additive**: new event, new optional field, new capability. Bump minor.
 - **Breaking**: rename/remove field, change semantics, change required
-  handshake. Bump major and write the migration in `docs/contract.md`.
+  handshake. Bump major and write the migration in `docs/contract/`.
 - **Internal**: no client-visible change. Do not touch the contract.
 
 If unsure, it is breaking. Never ship a breaking change silently.
@@ -20,7 +20,7 @@ If unsure, it is breaking. Never ship a breaking change silently.
 ## 2. Update, in one change
 
 1. `protocol/` types and JSON codec.
-2. Capability constant and the capability table in `docs/contract.md`.
+2. Capability constant and the capability table in `docs/contract/`.
 3. Any client types or reference client code.
 4. The contract text: current behavior only, no roadmap language.
 5. Tests.

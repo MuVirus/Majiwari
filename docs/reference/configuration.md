@@ -1,0 +1,95 @@
+# 配置查阅表
+
+网关从哪里读配置、每个键的含义与默认值、启动时校验什么。运行步骤见 [../guides/getting-started.md](../guides/getting-started.md)；键的取值不影响协议行为，协议承诺见 [../contract/](../contract/)。
+
+## 配置来源
+
+网关启动时按顺序找一个目录，读取其中的 `config.env`：
+
+1. `MAJIWARI_CONFIG_DIR` 指定的目录
+2. 当前工作目录下的 `.majiwari`
+3. 用户主目录下的 `.majiwari`（例如 `~/.majiwari`）
+
+先找到的目录是本次启动的配置根，启动日志打印它的路径和实际读到的文件。同名键以先找到的文件为准，缺失的键继续从下一个文件回退。进程环境变量始终最高，覆盖所有文件。
+
+网关不向上寻找项目根：从哪个目录启动，就读哪个目录的 `.majiwari`。把配置放在别处用 `MAJIWARI_CONFIG_DIR`。
+
+`config.env` 被 gitignore。API key 只出现在配置文件和进程环境里，不进日志、错误消息和 `GET /api/health` 的响应。
+
+## 键参考
+
+除 `DASHSCOPE_API_KEY` 外所有键都有默认值，不配置也能对话。
+
+### DashScope 与实时模型
+
+| 键 | 默认值 | 含义 |
+| --- | --- | --- |
+| `DASHSCOPE_API_KEY` | 无，必填 | 实时音频和 LLM backend 共用 |
+| `MAJIWARI_REALTIME_MODEL` | `qwen-audio-3.1-realtime-plus` | 上游实时模型 |
+| `MAJIWARI_REALTIME_ENDPOINT` | `wss://dashscope.aliyuncs.com/api-ws/v1/realtime` | 上游 WebSocket 地址 |
+| `MAJIWARI_REALTIME_VOICE` | `longanqian_v3.1` | 音色 |
+| `MAJIWARI_INSTRUCTIONS` | 见下文 | 发给实时模型的系统提示词 |
+
+`MAJIWARI_INSTRUCTIONS` 的默认值要求模型：把实际动作委派给 `delegate_task` 而不是假装完成；受理时先简短口头确认；用 `get_agent_task_status` 回答进度追问、用 `cancel_agent_task` 响应停止请求。覆盖它时会失去这些行为，自定义提示词需要自己重申。
+
+### 网关
+
+| 键 | 默认值 | 含义 |
+| --- | --- | --- |
+| `MAJIWARI_BIND` | `127.0.0.1:8787` | 监听地址。只监听回环地址时不需要鉴权也能保证本地访问 |
+| `MAJIWARI_WEB_ROOT` | `web` | 静态文件目录，相对启动目录解释 |
+| `MAJIWARI_MAX_SESSIONS` | `16` | 并发会话上限。每个会话占用一个上游连接 |
+| `MAJIWARI_MAX_TASKS` | `4` | 每个会话排队中的 `delegate_task` 上限，超限时新任务立即返回错误 |
+| `MAJIWARI_TASK_MAX_RUNNING` | `2` | 单会话同时执行的任务数，上限 8 |
+| `MAJIWARI_TASK_PROGRESS_SECONDS` | `60` | 长任务的语音进展播报间隔（秒）；`0` 关闭播报，任务结果始终播报 |
+| `MAJIWARI_AUTH_TOKEN` | 空，关闭 | 可选共享密钥，见下文「鉴权」 |
+| `MAJIWARI_BACKEND` | `llm` | 默认 backend，取值 `llm`、`acp`、`none`；只决定默认值，不限制客户端选择 |
+
+### LLM backend
+
+| 键 | 默认值 | 含义 |
+| --- | --- | --- |
+| `MAJIWARI_LLM_BASE_URL` | `https://dashscope.aliyuncs.com/compatible-mode/v1` | OpenAI 兼容 chat completions 地址 |
+| `MAJIWARI_LLM_MODEL` | `qwen-plus` | 委派任务用的对话模型 |
+| `MAJIWARI_LLM_SYSTEM` | `You are a concise voice assistant. Answer in one short sentence.` | backend 的系统提示词 |
+
+### ACP backend
+
+| 键 | 默认值 | 含义 |
+| --- | --- | --- |
+| `MAJIWARI_ACP_COMMAND` | `opencode` | agent CLI。不可用时 `acp` 不进 backend 列表；`MAJIWARI_BACKEND=acp` 时网关拒绝启动 |
+| `MAJIWARI_ACP_MODE` | `acp` | 传给 agent CLI 的子命令 |
+| `MAJIWARI_ACP_CWD` | 网关启动目录 | agent 的默认工作目录，支持 `~` 前缀；必须是绝对路径且已存在，与 Majiwari 自身的启动目录无关 |
+| `MAJIWARI_ACP_MODEL` | 空，agent 自己的默认值 | agent 使用的模型 |
+
+`MAJIWARI_ACP_CWD` 只是默认值；客户端可以在 `session.hello.workspace` 里为每个会话选择其他目录。建议显式设置 `MAJIWARI_ACP_MODEL`：agent CLI 的默认模型可能是限流的免费模型，任务会停在看不见尽头的 provider 重试里。
+
+ACP 会话的生命周期、权限请求和目录校验见 [../design/acp.md](../design/acp.md)。
+
+## 启动校验
+
+网关在配置非法时拒绝启动，而不是带病运行。启动日志与原因的对照：
+
+| 启动日志 | 原因 |
+| --- | --- |
+| `DASHSCOPE_API_KEY is not set` | 进程环境和所有配置文件里都没有 key |
+| `invalid MAJIWARI_BIND` | 不是 `host:port` |
+| `MAJIWARI_MAX_SESSIONS must be a positive integer` | 同类的上限键不是正整数 |
+| `MAJIWARI_TASK_MAX_RUNNING must be at most 8` | 超过 8 |
+| `MAJIWARI_WEB_ROOT does not exist` | 静态目录不存在 |
+| `MAJIWARI_BACKEND must be llm, acp, or none` | 默认 backend 非法 |
+| `MAJIWARI_ACP_CWD must be an absolute path` 或 `does not exist` | ACP 默认目录非法 |
+| `MAJIWARI_ACP_COMMAND was not found` | 默认 backend 是 `acp`，但命令不可用 |
+
+## 鉴权
+
+`MAJIWARI_AUTH_TOKEN` 非空时开启准入鉴权，规则：
+
+- `WS /api/realtime`、`GET /api/backends`、`GET /api/fs/*` 要求 `Authorization: Bearer <token>` 或 `?token=<token>`；`GET /api/health` 和静态文件不需要。
+- `?token=` 不做百分号解码，token 只用 URL 安全字符（字母、数字、`-`、`_`、`.`、`~`）。
+- 不匹配时网关在升级前返回 HTTP `401`，不创建会话。token 不进日志。
+- token 只用于准入，不是多租户身份；agent 以网关进程的身份运行。需要强隔离时用独立进程或容器。
+
+## 冒烟工具不读这里
+
+`cmd/` 下的三个工具只读进程环境变量，不读 `config.env`。它们的专属键（`MAJIWARI_SMOKE_*`、`MAJIWARI_PROBE_*`、`MAJIWARI_LLM_QUESTION`）见 [../guides/getting-started.md](../guides/getting-started.md) 的无浏览器验证一节。

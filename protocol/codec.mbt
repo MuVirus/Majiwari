@@ -222,7 +222,7 @@ pub fn encode_server_event(event : ServerEvent) -> Json {
       protocol_version~,
       capabilities~,
       backend~,
-      workspace~
+      workspace~,
     ) =>
       make_object([
         ("type", Json::string("session.ready")),
@@ -277,7 +277,7 @@ pub fn encode_server_event(event : ServerEvent) -> Json {
       task_id~,
       operation~,
       description~,
-      timeout_ms~
+      timeout_ms~,
     ) =>
       make_object([
         ("type", Json::string("permission.request")),

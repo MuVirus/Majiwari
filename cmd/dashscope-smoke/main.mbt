@@ -183,13 +183,11 @@ async fn main {
   }
   let config = @realtime.ProviderConfig::{
     api_key,
-    model: env_or(
-      "MEDIAPILOT_REALTIME_MODEL", @realtime.dashscope_default_model,
-    ),
+    model: env_or("MAJIWARI_REALTIME_MODEL", @realtime.dashscope_default_model),
     endpoint: env_or(
-      "MEDIAPILOT_REALTIME_ENDPOINT", @realtime.dashscope_default_endpoint,
+      "MAJIWARI_REALTIME_ENDPOINT", @realtime.dashscope_default_endpoint,
     ),
-    voice: env_or("MEDIAPILOT_REALTIME_VOICE", "longanqian_v3.1"),
+    voice: env_or("MAJIWARI_REALTIME_VOICE", "longanqian_v3.1"),
   }
   let provider = @realtime.DashScopeProvider::new(config)
   println("[smoke] endpoint=" + config.endpoint)
@@ -211,7 +209,7 @@ async fn main {
   }
   // `manual` disables server turn detection so the probe can exercise
   // `input_audio_buffer.commit`; anything else selects a server VAD type.
-  let turn_detection = @env.get_env_var("MEDIAPILOT_SMOKE_TURN_DETECTION")
+  let turn_detection = @env.get_env_var("MAJIWARI_SMOKE_TURN_DETECTION")
   let manual_turns = match turn_detection {
     Some(kind) => kind == "manual"
     None => false
@@ -268,7 +266,7 @@ async fn main {
     ws.send_text(@realtime.encode_response_create().stringify())
     println("[smoke] sent interrupt probe turn")
     collect_response(ws, "interrupt", cancel_after_chunks=3)
-    let pcm = match @env.get_env_var("MEDIAPILOT_SMOKE_PCM") {
+    let pcm = match @env.get_env_var("MAJIWARI_SMOKE_PCM") {
       Some(path) if path != "" =>
         try {
           let data = @fs.read_binary(path)

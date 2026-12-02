@@ -6,6 +6,9 @@ target
 .moonagent/
 .env
 .env.*
-.media_pilot/*
-!.media_pilot/config.example.env
+.majiwari/*
+!.majiwari/config.example.env
 *.log
+
+.pi/
+.zcode/

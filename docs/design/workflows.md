@@ -1,0 +1,118 @@
+# 端到端工作流
+
+本页把一次交互拆成四条工作流逐步讲解：语音实时交互、任务派发、任务状态与播报、ACP 执行，并先给出驱动它们全部的会话内协程模型。系统为什么分层见 [README.md](README.md)；事件的 JSON 形状与字段承诺见 [../contract/README.md](../contract/README.md)；provider wire 见 [dashscope.md](dashscope.md)，ACP wire 见 [acp.md](acp.md)，backend 设计理由见 [backend.md](backend.md)，provider 适配理由见 [realtime.md](realtime.md)。
+
+## 会话内的协程
+
+一个 WS 会话由 `gateway/server.mbt` 的 `bridge` 启动一组常驻协程（泵，pump），四条工作流都是它们之间的协作：
+
+```text
+client_pump       读客户端事件：音频直通 provider；interrupt 取消上游并排空旧音频
+provider_pump     读上游事件：归一化事件进出站队列；受理 delegate_task 等工具调用
+writer_pump       把出站队列发给客户端；队列有界 256 条，慢客户端反压 provider 读取
+tool_runner ×N    从任务队列取任务，驱动 backend.submit 直到终态（默认 N=2）
+announcer         把任务结果与周期进展逐条注入语音对话
+progress_flusher  每 1 秒把运行中任务的脏进度合并成至多一条 task.updated
+progress_ticker   每 60 秒把有变化的运行中任务进展放进播报队列
+backend.warmup/run  会话建立即预热 backend；run 托管 backend 内部循环直到会话结束
+```
+
+泵之间共享一个 `SessionFlow`：出站队列、任务记录表（`TaskRecord`，按受理顺序可查最近任务）、播报队列、权限状态。MoonBit 协程在 await 点交错，跨多条帧或多个 await 的序列（写上游、审计行、权限对话框）用互斥锁串行化，其余共享状态依赖协作式调度的让出点保证。
+
+## 工作流一：语音实时交互
+
+```text
+客户端                    网关                              上游 provider
+  │ session.hello          │                                 │
+  │───────────────────────▶│ 校验版本/backend/工作目录/限额      │
+  │                        │ 打开 provider、注册任务工具、预热    │
+  │ ◀───session.ready─────│                                 │
+  │                        │                                 │
+  │ input.audio.append ×N  │                                 │
+  │───────────────────────▶│ send_audio（不排队，TCP 背压）      │
+  │                        │────────────────────────────────▶│
+  │                        │ ◀── Interrupted ────────────────│ 服务端 VAD：用户开始说话
+  │ ◀──playback.clear─────│     reason=user_interruption    │
+  │ ◀─transcript.partial──│ ◀── TranscriptPartial ──────────│ 累计值，客户端整行替换
+  │                        │ ◀── AudioDelta ×N ──────────────│
+  │ ◀───audio.delta ×N────│      经 256 条有界出站队列           │
+  │ ◀─transcript.final───│ ◀── TranscriptFinal ────────────│
+  │                        │                                 │
+  │ session.interrupt      │                                 │
+  │───────────────────────▶│ provider.interrupt()            │
+  │                        │ 排空出站队列中旧回复的音频           │
+  │ ◀──playback.clear─────│     reason=client_interrupt     │
+```
+
+- 上行不排队：`client_pump` 把音频直接交给 provider，靠 TCP 背压；下行经有界队列，写慢的客户端阻塞 provider 读取而不是无限占内存。
+- 打断有两条触发路径：服务端 VAD 判定用户开口（`user_interruption`），或客户端主动发 `session.interrupt`（`client_interrupt`）。网关侧顺序固定：取消上游当前回复 → 排空队列中该回复的旧 `audio.delta` → 回 `playback.clear`。后台任务不受影响，见工作流三。
+- 会话关闭即关闭上游，不留孤儿会话；上游断开发 `provider_unavailable`（`retryable = true`），重连是新会话，见 [../contract/README.md](../contract/README.md) 的「断线与重连」。
+- 适配器层面为什么转写统一为累计值、打断为什么只看适配器自己的状态，见 [realtime.md](realtime.md)。
+
+## 工作流二：任务派发
+
+客户端不能直接派任务：用户说出任务，实时模型调用网关注册的 `delegate_task`，模型只能带一句自包含的 `instruction`。
+
+```text
+实时模型           provider_pump          任务队列(4)      tool_runner ×2        backend
+  │ delegate_task    │                       │                │                   │
+  │─────────────────▶│ 解析 instruction        │                │                   │
+  │                  │ try_put(t-N) ────────▶│                │                   │
+  │ ◀──受理回执───────│ task_updated(queued)  │                │                   │
+  │ ◀──口头确认───────│                       │     get()      │                   │
+  │                  │                       │───────────────▶│ task_updated(running)
+  │                  │                       │                │ submit() ────────▶│
+  │                  │                       │                │ ◀──事件流─────────│
+```
+
+- `provider_pump` 受理后立刻回执，模型马上说一句「正在处理」；真正的执行在 `tool_runner` 协程里进行，语音环完全不等待。
+- 任务队列容量就是排队上限（默认 4，配置键见 [../reference/configuration.md](../reference/configuration.md)）：满了直接回错误结果，模型向用户解释，不阻塞实时连接。
+- 运行中的任务与语音完全解耦：用户照样说话、打断、派新任务；被打断的只是语音回复，任务照常执行。
+- `instruction` 必须自包含：ACP 任务之间互不可见，见 [backend.md](backend.md)。
+
+## 工作流三：任务状态与播报
+
+```text
+queued ──▶ running ──▶ completed / failed
+   │           │
+   └───────────┴──▶ cancelled（终态，只出现一次，之后该任务不再有任何更新）
+```
+
+- 状态存在 `TaskRecord` 表里。生命周期转换（`queued`/`running` 开始/终态）立刻发 `task.updated`；运行中的增量只标脏，由 `progress_flusher` 每秒合并成至多一条——客户端不能假设每个后端增量对应一条事件。
+- `get_agent_task_status` 读同一张表：查指定或最近任务，`list_all` 返回最近 20 条。用户语音问「刚才那个任务怎么样了」时，模型拿到的是真实状态而不是猜测。
+- `cancel_agent_task` 先把任务标记为 `cancelled`，再调 `backend.cancel`：状态表拒绝 `cancelled` 之后的任何更新，所以完成或失败永远竞争不过取消，不会出现迟到的结果播报。`all = true` 覆盖运行中与排队中的任务；排队中的任务到达 runner 时被直接跳过。
+- 结果播报走播报队列：`announcer` 逐条取出，排队期间的多条合并成一条注入；`send_background_result` 等当前 response 结束（至多等 20 秒）后，以普通 message 加专用 instructions 注入，并带 `tool_choice = "none"`，防止播报本身又触发一轮工具调用。为什么分两条注入路径，见 [realtime.md](realtime.md)。
+- 周期进展：`progress_ticker` 每 60 秒把有变化的运行中任务放进同一播报队列；有未回答的权限提示时暂停注入，避免盖住对话框。
+- 打断排空（工作流一）会连队列里尚未发送的终态 `task.updated` 一起丢弃：状态表与结果播报不受影响，但客户端界面可能停在 `running`。这是 `gateway/server.mbt` 中 `drain_outbound` 的当前行为。
+
+## 工作流四：ACP 执行
+
+一个会话一个 agent 子进程，一个任务一个 ACP session；wire 细节与字段见 [acp.md](acp.md)。
+
+```text
+gateway（backend/ACP 适配器）                 agent 子进程（如 opencode acp）
+  │ initialize（20 秒超时）                    │
+  │─────────────────────────────────────────▶│   每个进程一次
+  │ session/new {cwd=会话工作目录}（30 秒）      │
+  │─────────────────────────────────────────▶│   每个任务一次
+  │ session/set_config_option（15 秒）        │   仅当配置了 MAJIWARI_ACP_MODEL
+  │─────────────────────────────────────────▶│
+  │ session/prompt（无超时，可跑数分钟）         │
+  │─────────────────────────────────────────▶│
+  │ ◀── session/update: agent_message_chunk ──│   → TextDelta → 进度合并/累积
+  │ ◀── session/update: tool_call 的 title ───│   → Progress → task.updated 的 step
+  │ ◀── session/request_permission ───────────│   → 北向 permission.request → 用户
+  │ ◀── response {stopReason} ────────────────│   → TextDone + Completed
+```
+
+- 进程生命周期由 `run` 托管：`warmup` 在会话建立时后台启动进程并完成 `initialize`，把 1–2 秒冷启动藏进用户说第一句话的时间里；`run` 按 `demand` 信号托管 stdout/stderr 读取，stderr 必须排空否则管道写满卡死。
+- 通知按 `sessionId` 反查所属任务后分发；未知 session 的通知忽略，未知的 `sessionUpdate` 类型忽略——ACP 会加新类型，旧客户端必须继续工作。
+- 权限请求由 `permission_lock` 串行化：一次只显示一个对话框，第二个需要批准的任务排队等待，其余照常运行。回答按 decision 依次尝试 agent 提供的选项，没有匹配项回 `cancelled`，绝不默认批准。取消任务时，该任务未回答的权限请求按 ACP 要求回 `cancelled`。
+- 子进程意外退出不结束会话：在途请求全部以错误结束，下一个任务重新拉起新进程。会话关闭时取消所有 turn、1.5 秒宽限后强杀进程、关闭所有任务队列。
+- 定位与理由（为什么手写 JSON-RPC、MCP 立场、权限只翻译不决策）见 [backend.md](backend.md)。
+
+## 已知限制
+
+- 任务与状态只属于当前会话，重连不恢复；这是 [../contract/README.md](../contract/README.md) 的承诺而不是缺陷。
+- 打断排空会丢弃队列中的终态 `task.updated`（见工作流三），客户端界面可能停在 `running`。
+- 一个会话一个 agent 子进程，任务并发受默认参数限制（排队 4、同时执行 2）；并发上限与进度间隔都可用配置键调整。

@@ -87,8 +87,8 @@ pub fn to_server_event(
         ),
       )
     TurnComplete => None
-    // Tool calls are routed by the gateway in P2; until then they are dropped
-    // rather than leaked to clients as unknown events.
+    // Tool calls are routed by the gateway when a backend is configured; this
+    // fallback drops them rather than leaking them to clients as unknown events.
     FunctionCall(..) => None
     Error(code~, message~, retryable~) =>
       Some(@protocol.ServerEvent::Error(code~, message~, retryable~))
@@ -279,8 +279,8 @@ pub async fn DashScopeSession::open(
   match first {
     Some(
       @ports.RealtimeEvent::Forward(
-        event=@protocol.ServerEvent::Error(code~, message~, ..)
-      )
+        event=@protocol.ServerEvent::Error(code~, message~, ..),
+      ),
     ) => raise SessionRejected(code.to_code() + ": " + message)
     _ => ()
   }

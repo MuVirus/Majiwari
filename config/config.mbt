@@ -1,7 +1,7 @@
 ///|
 /// The product directory name used both in the working directory and in the
 /// user's home directory.
-pub let config_directory_name : String = ".media_pilot"
+pub let config_directory_name : String = ".majiwari"
 
 ///|
 /// The file a deployment is expected to edit inside the configuration root.
@@ -78,14 +78,14 @@ pub fn home_directory() -> String {
 }
 
 ///|
-/// Pick the configuration root. `MEDIAPILOT_CONFIG_DIR` wins; otherwise the
-/// working directory's `.media_pilot` wins when it exists, then the user's.
+/// Pick the configuration root. `MAJIWARI_CONFIG_DIR` wins; otherwise the
+/// working directory's `.majiwari` wins when it exists, then the user's.
 /// The working-directory path is the fallback when neither exists so the
 /// startup hint points at a writable, obvious location.
 ///
 /// There is deliberately no upward search for a project root: the working
 /// directory is the only local scope. Run the gateway from the directory whose
-/// `.media_pilot` it should read, or set `MEDIAPILOT_CONFIG_DIR`.
+/// `.majiwari` it should read, or set `MAJIWARI_CONFIG_DIR`.
 pub fn choose_root(
   cwd : String,
   home : String,
@@ -119,7 +119,7 @@ fn push_unique(paths : Array[String], path : String) -> Unit {
 ///|
 /// Configuration files in priority order, highest first.
 ///
-/// The local `.media_pilot/config.env` overrides the user-wide one for the same
+/// The local `.majiwari/config.env` overrides the user-wide one for the same
 /// key; missing keys fall back to the user-wide file. There is no `.env` or
 /// `.env.local` compatibility input.
 pub fn candidate_files(home : String, root : String) -> Array[String] {
@@ -243,6 +243,6 @@ pub async fn load_config() -> LoadedConfig {
     Some(directory) => directory
     None => "."
   }
-  let explicit = @env.get_env_var("MEDIAPILOT_CONFIG_DIR")
+  let explicit = @env.get_env_var("MAJIWARI_CONFIG_DIR")
   load_from(cwd, home_directory(), explicit)
 }

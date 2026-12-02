@@ -1,4 +1,4 @@
-// MediaPilot reference browser client.
+// Majiwari reference browser client.
 //
 // Responsibilities:
 // - capture the microphone at 16 kHz mono PCM16 and stream it to the gateway
@@ -288,7 +288,7 @@ function handleServerEvent(event) {
       showAgent();
       if (event.step) els.agentStep.textContent = event.step;
       if (event.text) els.agentText.textContent = event.text;
-      if (event.status === "running") {
+      if (event.status === "running" || event.status === "queued") {
         taskLine = event.step
           ? `代理处理中 ${event.text.length} 字 · ${event.step}`
           : `代理处理中 ${event.text.length} 字`;
@@ -739,7 +739,7 @@ initSettings();
 
 // Debug hook for the headless smoke test and for manual poking in devtools.
 // Not part of the gateway contract.
-window.mediapilot = {
+window.majiwari = {
   send,
   stopPlayback,
   dropSocket: () => {

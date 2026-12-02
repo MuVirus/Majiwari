@@ -1,0 +1,87 @@
+# ACP backend
+
+本页只回答一个问题：`backend/` 里的 ACP adapter 与 `opencode acp` 之间的 wire 行为是什么。设计理由（定位、传输模型、预热、权限翻译、MCP 立场、工作目录语义）在 [backend.md](backend.md)；配置键在 [../reference/configuration.md](../reference/configuration.md)；客户端可见的承诺在 [../contract/](../contract/)。
+
+验证环境：opencode `2.2.5`，ACP 协议版本 `1`，MoonBit `0.1.20261104`。
+
+## 启动与会话
+
+```text
+initialize        { protocolVersion: 1, clientCapabilities: { fs: {readTextFile:false, writeTextFile:false}, terminal:false } }   // 每个子进程一次
+session/new       { cwd: <会话选择的工作目录>, mcpServers: [] }    // 每个任务一次
+session/set_config_option  { sessionId, configId: "model", value: <模型> }   // 仅当配置了 MAJIWARI_ACP_MODEL，超时 15 秒
+session/prompt    { sessionId, prompt: [{ type: "text", text: instruction }] }
+session/cancel    { sessionId }                     // 通知，取消该任务的 turn
+```
+
+- `cwd` 来自本会话握手时选定的工作目录；子进程的启动目录与 `session/new` 的 `cwd` 始终是同一个值。
+- `initialize` 超时 20 秒，`session/new` 超时 30 秒，`session/set_config_option` 超时 15 秒，`session/prompt` 不设超时：长任务可以跑几分钟，由用户显式取消（`cancel_agent_task`）结束。
+- 模型由 `MAJIWARI_ACP_MODEL` 经 `session/set_config_option` 选择（为什么建议显式设置见 [../reference/configuration.md](../reference/configuration.md)）；未设置时跳过这一步，使用 agent 自身的默认模型。
+
+## 事件映射
+
+`session/update` 通知先按 `params.sessionId` 反查所属任务（session 归任务所有），再按 `update.sessionUpdate` 分发；未知 session 的通知直接忽略：
+
+| ACP update | 后端事件 | 说明 |
+| --- | --- | --- |
+| `agent_message_chunk`（`content.type = "text"`） | `TextDelta(task_id, text)` | 累积成本轮回答 |
+| `tool_call` / `tool_call_update` 的 `title` | `Progress(task_id, text)` | 网关转成 `task.updated.step`，只用于展示 |
+| `session_info_update` 的 `_meta["opencode/retry"]` | `Progress(task_id, text)` | 模型调用失败并重试时显示「正在重试第 N 次」，避免长时间没有输出 |
+| `agent_thought_chunk` | 忽略 | 思维链不进语音 |
+| `plan`、`usage_update`、`available_commands_update`、`current_mode_update` | 忽略 | 客户端不需要 |
+| 其他未知 `sessionUpdate` | 忽略 | ACP 会新增类型，旧客户端必须继续工作 |
+
+`agent_message_chunk` 的非文本内容（图片等）被忽略，不拼进回答。
+
+## 权限映射
+
+`session/request_permission` 到北向 `permission.request` 的映射。设计理由见 [backend.md](backend.md) 的「权限只翻译，不决策」。
+
+```text
+toolCall.kind  -> operation      (read/edit/execute/...，未知值按 other)
+toolCall.title -> description    (只展示，不参与判断)
+```
+
+回答时按 `decision` 依次尝试 agent 提供的选项：
+
+| 网关 decision | 依次尝试的 option kind |
+| --- | --- |
+| `allow_once` | `allow_once` |
+| `allow_task` | `allow_always` → `allow_once` |
+| `allow_session` | `allow_always` → `allow_once` |
+| `deny` | `reject_once` → `reject_always` |
+
+agent 没有提供匹配项时回 `{"outcome":{"outcome":"cancelled"}}`，绝不回「批准」。取消一个任务时，该任务 session 里未回答的权限请求都回 `cancelled`，这是 ACP 的要求；其他任务的提示不受影响。
+
+## 取消与关闭
+
+- `cancel_agent_task` → 网关调用 `BackendPort::cancel(task_id)` → 对该任务的 session 发 `session/cancel`，并把该 session 的待批权限回答为 `cancelled`。agent 用 `stopReason = "cancelled"` 结束 prompt。同一子进程里的其他任务不受影响。
+- 被取消的 turn 仍然发出 `TextDone` + `Completed`，否则网关的消费循环会永远等待。取消的任务不产生结果播报。
+- `session.interrupt`（用户插话）**不会**取消任务：它只打断语音回复并清空播放。要停任务必须显式说「把任务取消了」。
+- 子进程退出时，所有在途请求都以错误结束，网关不会挂死；下一次任务重新拉起子进程。
+
+## 命令解析
+
+`MAJIWARI_ACP_COMMAND` 在 Windows 上按 `PATH` + `PATHEXT` 解析：`.exe`/`.com` 直接启动；npm 的 `.cmd`/`.bat` 垫片经 `cmd /c` 启动；其他系统原样使用。因此 npm 安装的 `opencode`（`%APPDATA%\npm\opencode.cmd`）开箱即用，网关自己完成解析，不依赖 `CreateProcess` 对 `.cmd` 的支持。命令不在 `PATH` 或想固定版本时，把 `MAJIWARI_ACP_COMMAND` 指到具体文件，例如 `$env:APPDATA\npm\node_modules\@opencode\cli\bin\opencode.exe`。
+
+## 已知限制
+
+- 同一会话并发执行的任务数由 `MAJIWARI_TASK_MAX_RUNNING` 控制（默认 `2`，上限 `8`）；超出的任务保持 `queued`。排队上限由 `MAJIWARI_MAX_TASKS` 控制（默认 `4`），满了会立即返回错误结果。
+- 每个任务一个 ACP session，agent 内部不跨任务记忆；上一任务读过的文件、做过的决定不会自动带进下一任务，需要实时模型在指令里写清楚。
+- 运行中任务的进展按 1 Hz 合并推给客户端；周期性口播进展的间隔由 `MAJIWARI_TASK_PROGRESS_SECONDS` 控制（默认 60 秒，0 关闭）。
+- 经 `cmd /c` 启动 `.cmd`/`.bat` 垫片时，参数会经过 cmd 的二次解析；`MAJIWARI_ACP_MODE` 的值含空格或引号时不可靠。默认值 `acp` 不受影响。
+- 不支持 `session/load`、`session/resume`、客户端自带 MCP server、终端能力、文件系统能力。agent 自己配置的 MCP server 不受限制，立场见 [backend.md](backend.md) 的「MCP 立场」。
+- 只通过 `session/set_config_option` 设置模型；模式（mode）等其他配置选项不解析，使用 agent 自身的默认值。
+- 文本按 ACP 的 chunk 转发，可能一块包含多句，也可能一句分多块；客户端不能假设边界。
+
+## 测试
+
+| 行为 | 锁定位置 |
+| --- | --- |
+| 行协议、`initialize` 参数、update 映射、按 `sessionId` 路由到任务、权限请求解析、选项选择 | `backend/acp_wbtest.mbt` |
+| Windows 命令解析：`PATH`+`PATHEXT` 顺序、`.cmd` 垫片经 `cmd /c`、显式路径、不可执行扩展跳过 | `backend/acp_wbtest.mbt` |
+| 权限请求 → 批准/拒绝/会话授权/超时降级、受理回执与后台结果播报、`send_tool_result` 的 `continue_turn` | `gateway/integration_test.mbt` |
+| 并发任务、queued 状态、打断解耦、权限提示串行化、周期进展播报 | `gateway/integration_test.mbt` |
+| `permission.request` / `permission.resolved` 的 JSON 形状 | `protocol/codec_test.mbt` |
+| 工作目录路径解析、目录枚举、排序、百分号解码 | `gateway/server_wbtest.mbt` |
+| 握手选择目录、默认目录、`workspace_denied`、`GET /api/fs/*` 鉴权与错误码 | `gateway/integration_test.mbt` |

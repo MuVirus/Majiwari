@@ -130,6 +130,21 @@ test "task updated without step still decodes" {
 }
 
 ///|
+test "task updated queued round trip" {
+  let event = @protocol.ServerEvent::TaskUpdated(
+    session_id="s-1",
+    task_id="t-2",
+    status="queued",
+    text="",
+    step="",
+  )
+  let decoded = @protocol.decode_server_event(
+    @protocol.encode_server_event_string(event),
+  )
+  assert_eq(decoded, Some(event))
+}
+
+///|
 test "permission request round trip" {
   let event = @protocol.ServerEvent::PermissionRequest(
     session_id="s-1",

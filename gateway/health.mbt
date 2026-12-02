@@ -1,12 +1,28 @@
 ///|
 /// Default cap on concurrent client sessions. A deployment that expects more
-/// browsers must raise `MEDIAPILOT_MAX_SESSIONS` deliberately: every session
+/// browsers must raise `MAJIWARI_MAX_SESSIONS` deliberately: every session
 /// owns one upstream socket and, with ACP, one agent process.
 pub let default_max_sessions : Int32 = 16
 
 ///|
 /// Default cap on queued `delegate_task` jobs per session.
 pub let default_max_tasks_per_session : Int32 = 4
+
+///|
+/// Default cap on `delegate_task` jobs that run at the same time within one
+/// session. Additional accepted tasks stay queued until a runner is free.
+pub let default_max_running_tasks : Int32 = 2
+
+///|
+/// How often dirty running tasks are flushed as `task.updated`, in
+/// milliseconds. Coalescing keeps a chatty backend from flooding the same
+/// outbound queue the audio deltas use.
+pub let default_progress_flush_ms : Int32 = 1000
+
+///|
+/// How often a running task's latest progress is announced into the voice
+/// conversation, in milliseconds. Zero disables the announcements.
+pub let default_progress_announce_ms : Int32 = 60000
 
 ///|
 /// Process-wide admission control for client sessions.

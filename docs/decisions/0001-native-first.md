@@ -1,13 +1,12 @@
 # ADR 0001：Native-first，浏览器做音频前端
 
-- 状态：已接受
+- 状态：生效｜影响：../design/、../reference/configuration.md
 - 日期：2026-11-05
-- 相关：[architecture.md](../architecture.md)
+- 相关：[design/](../design/)
 
 ## 背景
 
-参考项目 `qwen-audio-agent` 是 Node.js 全栈，音频采集与播放靠浏览器/Electron 的
-WebAudio 完成，服务端只处理 PCM 流。MoonBit 侧的情况不同：
+参考项目 `qwen-audio-agent` 是 Node.js 全栈，音频采集与播放靠浏览器/Electron 的 WebAudio 完成，服务端只处理 PCM 流。MoonBit 侧的情况不同：
 
 - `moonbitlang/core/async`（核心库内置）提供 native WebSocket server/client，已在 Windows 验证可用。
 - `moonbit-community/moon_cpal` 能枚举输入/输出设备，已在 Windows 验证可用。
@@ -29,5 +28,4 @@ WebAudio 完成，服务端只处理 PCM 流。MoonBit 侧的情况不同：
 - 原生客户端暂时不是一等公民；这符合 P0/P1 的目标。
 - `moon.mod` 的 `preferred_target` 需要改为 `native`，否则默认构建会走错目标。
 - 若后续必须原生采集，先做 AEC  spike 并另写 ADR，不要在网关里塞 DSP。
-- 本决定只覆盖音频阶段。视频传输（WebRTC/WebCodecs/编码格式）另写 ADR，不在
-  P0–P3 预设。
+- 本决定只覆盖音频阶段。视频传输（WebRTC/WebCodecs/编码格式）另写 ADR，不在 P0–P3 预设。

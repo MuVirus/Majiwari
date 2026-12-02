@@ -31,8 +31,8 @@ let default_instructions : String = "You are a concise voice assistant. Answer i
 ///|
 /// Gateway entry point.
 ///
-/// Configuration is read from `.media_pilot/config.env` in the working
-/// directory, falling back to the user's `.media_pilot/config.env` for missing
+/// Configuration is read from `.majiwari/config.env` in the working
+/// directory, falling back to the user's `.majiwari/config.env` for missing
 /// keys. The process environment always wins. Secrets are never printed.
 async fn main {
   let loaded = @config.load_config()
@@ -63,39 +63,39 @@ async fn main {
   let config = @realtime.ProviderConfig::{
     api_key,
     model: loaded.get_or(
-      "MEDIAPILOT_REALTIME_MODEL", @realtime.dashscope_default_model,
+      "MAJIWARI_REALTIME_MODEL", @realtime.dashscope_default_model,
     ),
     endpoint: loaded.get_or(
-      "MEDIAPILOT_REALTIME_ENDPOINT", @realtime.dashscope_default_endpoint,
+      "MAJIWARI_REALTIME_ENDPOINT", @realtime.dashscope_default_endpoint,
     ),
-    voice: loaded.get_or("MEDIAPILOT_REALTIME_VOICE", "longanqian_v3.1"),
+    voice: loaded.get_or("MAJIWARI_REALTIME_VOICE", "longanqian_v3.1"),
   }
   let llm_config = @backend.LlmConfig::{
     base_url: loaded.get_or(
-      "MEDIAPILOT_LLM_BASE_URL", @backend.default_llm_base_url,
+      "MAJIWARI_LLM_BASE_URL", @backend.default_llm_base_url,
     ),
     api_key: config.api_key,
-    model: loaded.get_or("MEDIAPILOT_LLM_MODEL", "qwen-plus"),
+    model: loaded.get_or("MAJIWARI_LLM_MODEL", "qwen-plus"),
     system_prompt: loaded.get_or(
-      "MEDIAPILOT_LLM_SYSTEM", "You are a concise voice assistant. Answer in one short sentence.",
+      "MAJIWARI_LLM_SYSTEM", "You are a concise voice assistant. Answer in one short sentence.",
     ),
   }
-  let bind = loaded.get_or("MEDIAPILOT_BIND", "127.0.0.1:8787")
+  let bind = loaded.get_or("MAJIWARI_BIND", "127.0.0.1:8787")
   let _ = @socket.Addr::parse(bind) catch {
     _ => {
       println(
-        "[gateway] invalid MEDIAPILOT_BIND, expected host:port, got " + bind,
+        "[gateway] invalid MAJIWARI_BIND, expected host:port, got " + bind,
       )
       return
     }
   }
-  let max_sessions = match loaded.get("MEDIAPILOT_MAX_SESSIONS") {
+  let max_sessions = match loaded.get("MAJIWARI_MAX_SESSIONS") {
     Some(text) =>
       match @config.parse_positive_int(text) {
         Some(value) => value
         None => {
           println(
-            "[gateway] MEDIAPILOT_MAX_SESSIONS must be a positive integer, got " +
+            "[gateway] MAJIWARI_MAX_SESSIONS must be a positive integer, got " +
             text,
           )
           return
@@ -103,13 +103,13 @@ async fn main {
       }
     None => @gateway.default_max_sessions
   }
-  let max_tasks_per_session = match loaded.get("MEDIAPILOT_MAX_TASKS") {
+  let max_tasks_per_session = match loaded.get("MAJIWARI_MAX_TASKS") {
     Some(text) =>
       match @config.parse_positive_int(text) {
         Some(value) => value
         None => {
           println(
-            "[gateway] MEDIAPILOT_MAX_TASKS must be a positive integer, got " +
+            "[gateway] MAJIWARI_MAX_TASKS must be a positive integer, got " +
             text,
           )
           return
@@ -117,41 +117,81 @@ async fn main {
       }
     None => @gateway.default_max_tasks_per_session
   }
-  let auth_token = loaded.get_or("MEDIAPILOT_AUTH_TOKEN", "")
+  let max_running_tasks = match loaded.get("MAJIWARI_TASK_MAX_RUNNING") {
+    Some(text) =>
+      match @config.parse_positive_int(text) {
+        Some(value) =>
+          if value > 8 {
+            println(
+              "[gateway] MAJIWARI_TASK_MAX_RUNNING must be at most 8, got " +
+              text,
+            )
+            return
+          } else {
+            value
+          }
+        None => {
+          println(
+            "[gateway] MAJIWARI_TASK_MAX_RUNNING must be a positive integer, got " +
+            text,
+          )
+          return
+        }
+      }
+    None => @gateway.default_max_running_tasks
+  }
+  let progress_announce_ms = match
+    loaded.get("MAJIWARI_TASK_PROGRESS_SECONDS") {
+    // 0 explicitly disables the periodic announcements.
+    Some("0") => 0
+    Some(text) =>
+      match @config.parse_positive_int(text) {
+        Some(value) => value * 1000
+        None => {
+          println(
+            "[gateway] MAJIWARI_TASK_PROGRESS_SECONDS must be a non-negative integer of seconds, got " +
+            text,
+          )
+          return
+        }
+      }
+    None => @gateway.default_progress_announce_ms
+  }
+  let auth_token = loaded.get_or("MAJIWARI_AUTH_TOKEN", "")
   let instructions = loaded.get_or(
-    "MEDIAPILOT_INSTRUCTIONS", default_instructions,
+    "MAJIWARI_INSTRUCTIONS", default_instructions,
   )
-  let static_root = loaded.get_or("MEDIAPILOT_WEB_ROOT", "web")
+  let static_root = loaded.get_or("MAJIWARI_WEB_ROOT", "web")
   let web_exists = @fs.exists(static_root) catch { _ => false }
   if !web_exists {
     println(
-      "[gateway] MEDIAPILOT_WEB_ROOT does not exist: " +
+      "[gateway] MAJIWARI_WEB_ROOT does not exist: " +
       static_root +
       "; run from the repository root or set an absolute path",
     )
     return
   }
-  let backend_kind = loaded.get_or("MEDIAPILOT_BACKEND", "llm")
+  let backend_kind = loaded.get_or("MAJIWARI_BACKEND", "llm")
   if !["llm", "acp", "none"].contains(backend_kind) {
     println(
-      "[gateway] MEDIAPILOT_BACKEND must be llm, acp, or none, got " +
+      "[gateway] MAJIWARI_BACKEND must be llm, acp, or none, got " +
       backend_kind,
     )
     return
   }
-  let configured_cwd = match loaded.get("MEDIAPILOT_ACP_CWD") {
+  let configured_cwd = match loaded.get("MAJIWARI_ACP_CWD") {
     Some(value) if value != "" =>
       @config.expand_home(value, @config.home_directory())
     _ => @fs.realpath(".") catch { _ => "." }
   }
   let acp_cwd = if !@gateway.is_absolute_path(configured_cwd) {
     println(
-      "[gateway] MEDIAPILOT_ACP_CWD must be an absolute path, got " +
+      "[gateway] MAJIWARI_ACP_CWD must be an absolute path, got " +
       configured_cwd,
     )
     return
   } else if !(@fs.exists(configured_cwd) catch { _ => false }) {
-    println("[gateway] MEDIAPILOT_ACP_CWD does not exist: " + configured_cwd)
+    println("[gateway] MAJIWARI_ACP_CWD does not exist: " + configured_cwd)
     return
   } else {
     @fs.realpath(configured_cwd) catch {
@@ -162,19 +202,19 @@ async fn main {
   // catalog tells clients which ids exist and which need a directory.
   let workspaces = @gateway.Workspaces::new(acp_cwd)
   let acp_config : @backend.AcpConfig = {
-    command: loaded.get_or("MEDIAPILOT_ACP_COMMAND", "opencode"),
-    args: [loaded.get_or("MEDIAPILOT_ACP_MODE", "acp")],
+    command: loaded.get_or("MAJIWARI_ACP_COMMAND", "opencode"),
+    args: [loaded.get_or("MAJIWARI_ACP_MODE", "acp")],
     cwd: acp_cwd,
     inherit_env: true,
-    model: loaded.get_or("MEDIAPILOT_ACP_MODEL", ""),
+    model: loaded.get_or("MAJIWARI_ACP_MODEL", ""),
   }
   let acp_available = command_available(acp_config.command)
   if backend_kind == "acp" && !acp_available {
     println(
-      "[gateway] MEDIAPILOT_ACP_COMMAND was not found: " + acp_config.command,
+      "[gateway] MAJIWARI_ACP_COMMAND was not found: " + acp_config.command,
     )
     println(
-      "[gateway] install the agent CLI or set MEDIAPILOT_ACP_COMMAND to its full path",
+      "[gateway] install the agent CLI or set MAJIWARI_ACP_COMMAND to its full path",
     )
     return
   }
@@ -221,6 +261,14 @@ async fn main {
     max_sessions.to_string() +
     " max tasks/session=" +
     max_tasks_per_session.to_string() +
+    " max running=" +
+    max_running_tasks.to_string() +
+    " progress announce=" +
+    (if progress_announce_ms == 0 {
+      "off"
+    } else {
+      (progress_announce_ms / 1000).to_string() + "s"
+    }) +
     (if auth_token == "" { " auth=off" } else { " auth=on" }),
   )
   let open_provider : @gateway.ProviderFactory = async fn(session_id, tools) {
@@ -286,6 +334,8 @@ async fn main {
     static_root~,
     max_sessions~,
     max_tasks_per_session~,
+    max_running_tasks~,
+    progress_announce_ms~,
     auth_token~,
     workspaces~,
     backends~,

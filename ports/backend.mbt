@@ -1,35 +1,47 @@
 ///|
 /// What a backend produces while it works on a task.
 ///
-/// The gateway turns these into northbound events: `TextDelta`/`TextDone`
-/// become speech, `Progress` becomes the `step` field of `task.updated`,
-/// `PermissionRequest` becomes a northbound permission prompt.
+/// Every event names the task it belongs to, because one backend may run
+/// several tasks concurrently. The gateway turns these into northbound events:
+/// `TextDelta`/`TextDone` become speech, `Progress` becomes the `step` field of
+/// `task.updated`, `PermissionRequest` becomes a northbound permission prompt.
 #derive(Eq, Debug)
 pub(all) enum BackendEvent {
   /// Incremental assistant text.
-  TextDelta(text~ : String)
+  TextDelta(task_id~ : String, text~ : String)
   /// The complete assistant text for this task.
-  TextDone(text~ : String)
+  TextDone(task_id~ : String, text~ : String)
   /// A short human-readable step, such as "正在执行 `git status`". Not part of
   /// the answer; the gateway forwards it as progress only.
-  Progress(text~ : String)
+  Progress(task_id~ : String, text~ : String)
   /// The backend wants a tool executed. The gateway executes it and calls
   /// `respond_tool` with the result.
-  ToolCall(call_id~ : String, name~ : String, arguments~ : String)
+  ToolCall(
+    task_id~ : String,
+    call_id~ : String,
+    name~ : String,
+    arguments~ : String,
+  )
   /// The backend needs the user to approve an action before continuing.
   ///
   /// `operation` is a stable token (`read`, `edit`, `execute`, …); `description`
   /// is human-readable text authored by the backend and must not be used for
   /// decisions.
   PermissionRequest(
+    task_id~ : String,
     request_id~ : String,
     operation~ : String,
-    description~ : String
+    description~ : String,
   )
   /// The task failed. `retryable` follows the same rule as the wire contract.
-  Failed(code~ : @protocol.ErrorCode, message~ : String, retryable~ : Bool)
+  Failed(
+    task_id~ : String,
+    code~ : @protocol.ErrorCode,
+    message~ : String,
+    retryable~ : Bool,
+  )
   /// The task finished successfully. Always the last event of a submission.
-  Completed
+  Completed(task_id~ : String)
 }
 
 ///|
@@ -97,22 +109,31 @@ pub fn PermissionDecision::allows(self : PermissionDecision) -> Bool {
 ///|
 /// A task backend behind the gateway.
 ///
-/// Lifecycle: one instance per gateway session. `submit` runs one task and
-/// pushes events into an internal queue; the caller runs it concurrently with
-/// `next_event` when it wants to observe progress.
+/// Lifecycle: one instance per gateway session. Several tasks may run
+/// concurrently on one instance: every `submit` runs its own task to
+/// completion independently of the others. Events are tagged with the task id
+/// and delivered through per-task queues, so each task has one consumer.
 ///
-/// `submit` returns when the task finishes. `next_event` returns `None` only
-/// after `close`.
+/// `submit` returns when its task finishes. `next_event` blocks until the next
+/// event of that task and returns `None` only after `close`.
 pub(open) trait BackendPort {
   /// Prepare the backend before the first task, so the user does not pay the
   /// connection cost while waiting for an answer. Idempotent; safe to call
   /// concurrently with `submit`. Failures are reported when a task runs.
   async fn warmup(Self) -> Unit
 
-  /// Run one task to completion, emitting events as they occur.
+  /// Keep the backend's internal loops alive until `close` or until its
+  /// transport dies. The gateway spawns this once per session alongside its own
+  /// pumps and never awaits the result: it returns on its own when the backend
+  /// is closed or cannot continue. Backends without internal loops return
+  /// immediately.
+  async fn run(Self) -> Unit
+
+  /// Run one task to completion, emitting tagged events as they occur.
+  /// Safe to call concurrently; each task runs independently.
   async fn submit(Self, task_id : String, instruction : String) -> Unit
 
-  /// Ask the in-flight task to stop. Idempotent.
+  /// Ask the named task to stop. Idempotent; unknown task ids are ignored.
   async fn cancel(Self, task_id : String) -> Unit
 
   /// Answer a `ToolCall`.
@@ -125,8 +146,9 @@ pub(open) trait BackendPort {
     decision : PermissionDecision,
   ) -> Unit
 
-  /// Block until the next event. `None` means the backend is closed.
-  async fn next_event(Self) -> BackendEvent?
+  /// Block until the next event of `task_id`. `None` means the backend is
+  /// closed.
+  async fn next_event(Self, task_id : String) -> BackendEvent?
 
   /// Release resources. Idempotent.
   async fn close(Self) -> Unit

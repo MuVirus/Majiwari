@@ -1,127 +1,202 @@
-# MediaPilot
+<div align="center">
 
-MoonBit 原生的实时音视频网关，当前聚焦实时音频。浏览器负责麦克风与播放，网关负责会话、协议和
-可替换的实时音视频 provider。
+[中文](README_ZH.md) | **English**
 
-状态：P2 已完成，P3 进行中。实时音频 + agent backend 可以本地试用，尚不能用于生产。
-视频在 P4。
+# Majiwari
 
-当前能力：DashScope Realtime 音频往返、打断、浏览器客户端；`delegate_task` 异步
-委托给 LLM/ACP backend，受理时先语音确认，完成后另起一轮播报结果；后台权限请求
-可转交客户端批准。模型还能查询任务状态或取消任务。任务执行期间用户仍可继续说话
-或打断。网关支持可配置的并发会话上限和可选 token 鉴权。
+A MoonBit-native agent orchestration framework for realtime interaction
 
-## 读什么
+**Many realtime interaction forms, one orchestration core**
 
-- [文档索引](docs/README.md)
-- [网关契约](docs/contract.md) — 客户端唯一可以依赖的承诺
-- [架构](docs/architecture.md) — 分层、依赖方向、会话生命周期
-- [路线图](docs/roadmap.md) — P0–P4 与退出条件
-- [DashScope wire](docs/providers/dashscope.md) — 已验证的上游行为
+</div>
 
-## 快速开始
+## Contents
 
-需要 MoonBit `0.1.20261104` 或更新版本。
+- [Goals](#goals)
+- [Features](#features)
+- [Quick start](#quick-start)
+  - [Prerequisites](#prerequisites)
+  - [Run](#run)
+- [Usage](#usage)
+  - [Browser client](#browser-client)
+  - [Backends and permissions](#backends-and-permissions)
+  - [Smoke tools](#smoke-tools)
+- [Roadmap](#roadmap)
+- [Documentation](#documentation)
+- [Design source](#design-source)
+- [License](#license)
+
+---
+
+## Goals
+
+Majiwari is an agent orchestration framework written in MoonBit, shipped as
+one gateway process. The process exposes one provider-neutral protocol: client
+media and text become normalized events, clients negotiate by capability, and
+the gateway hands those events to swappable realtime providers and agent
+backends. Where media comes from and where it goes is the client's business.
+
+The goal is one orchestration core behind three ways to interact: voice,
+audio/video streaming, and sign language. Each has its own capabilities and
+events on the wire, and converges into one set of semantic events before the
+core. The core is designed as an orchestrator agent: it takes a goal, splits
+it into tasks, runs them through sub-agents — an LLM or an ACP agent — and
+tracks status and progress while the conversation continues. Only voice works
+today; the full shape is on the [roadmap](#roadmap).
+
+---
+
+## Features
+
+- **Realtime voice loop**: PCM16 16 kHz mono up, 24 kHz mono down, one
+  WebSocket; VAD and turn detection live in the gateway; barge-in clears
+  playback immediately
+- **Background agent tasks**: say a task and the realtime model delegates it
+  through `delegate_task` to an LLM or ACP backend; the gateway confirms aloud,
+  reports progress, and speaks the result in a later turn; the model can query
+  or cancel tasks by voice
+- **Permission forwarding**: backend operations that need approval surface as
+  client events with `allow_once` / `allow_task` / `allow_session` / `deny`
+  plus timeouts; decisions are audited
+- **Pluggable backends**: `llm`, `acp`, or voice-only `none` — chosen per
+  session from `GET /api/backends`, not from config alone
+- **Workspace selection**: browse the filesystem and pick the ACP agent's
+  working directory per session
+- **Operational guards**: session cap and per-session task queues, startup
+  self-checks that refuse invalid config instead of half-running, optional
+  bearer-token auth
+
+---
+
+## Quick start
+
+### Prerequisites
+
+- MoonBit `0.1.20261104` or newer; make sure `moon version` works
+- A DashScope API key — realtime audio and the LLM backend share it
+- Optional: an ACP agent CLI such as `opencode` on `PATH`; without it the
+  `acp` backend is simply absent
+
+### Run
+
+From a clone:
 
 ```sh
+git clone https://github.com/MuVirus/Majiwari.git
+cd Majiwari
 moon check --target native
 moon test --target native
-```
 
-### 运行网关与浏览器客户端
-
-```sh
-Copy-Item .media_pilot\config.example.env .media_pilot\config.env   # 填入 DASHSCOPE_API_KEY
+# Windows PowerShell: Copy-Item .majiwari\config.example.env .majiwari\config.env
+cp .majiwari/config.example.env .majiwari/config.env   # fill in DASHSCOPE_API_KEY
 moon run cmd/main --target native
 ```
 
-网关不需要先手工注入环境变量：启动时会从**当前工作目录**的 `.media_pilot` 读取
-`config.env`，没有本地文件时回退到用户目录的 `.media_pilot`。
+Then open <http://127.0.0.1:8787/>, click **开始** (Start), and grant
+microphone access. Browsers only grant the microphone on `https` or
+`127.0.0.1`.
 
-1. `MEDIAPILOT_CONFIG_DIR` 指定的目录
-2. 当前工作目录下的 `.media_pilot`
-3. 用户目录下的 `.media_pilot`（例如 `~/.media_pilot`）
+Every config key, its default, and the refuse-to-start conditions:
+[docs/reference/configuration.md](docs/reference/configuration.md).
 
-本地配置优先；同名 key 以本地为准，缺失的 key 再回退到用户级配置。进程环境变量
-始终最高。网关不会向上寻找项目根，所以应从希望读取其 `.media_pilot` 的目录启动。
-缺失 API key、非法 `MEDIAPILOT_BIND`、非法上限或找不到配置的 ACP 命令会在启动时
-报错退出，而不是带病运行。
+---
 
-然后打开 <http://127.0.0.1:8787/>，点“开始”授权麦克风即可对话。页面必须通过
-`127.0.0.1` 访问，否则浏览器不会授予麦克风权限。
+## Usage
 
-网关提供：
+### Browser client
 
-- `GET /api/health` — 协议版本、能力列表、当前会话数与上限
-- `GET /api/backends` — 可选后端与默认值（有 token 时需鉴权）
-- `GET /api/fs/roots` — 文件系统浏览起点和默认工作目录（有 token 时需鉴权）
-- `GET /api/fs/list?path=` — 列出某个目录下的一级子目录（有 token 时需鉴权）
-- `WS /api/realtime` — 实时音频会话
-- `GET /` — 参考浏览器客户端（`web/`）
+The page offers start/stop, a backend dropdown, a workspace browse dialog for
+ACP, an interrupt button, and a permission panel. It streams 16 kHz PCM from
+the microphone and plays 24 kHz PCM deltas in order. The reference client
+under `web/` is not part of the contract; it demonstrates every client
+behavior in [docs/guides/](docs/guides/).
 
-### 后端与目录
+### Backends and permissions
 
-网页顶部可以选后端：LLM、ACP 或无后台代理。配置里的 `MEDIAPILOT_BACKEND` 只是
-**默认值**，不限制客户端；实际可选列表由 `/api/backends` 返回，命令不可用的 ACP
-不会出现在列表里。每个会话在握手时固定一个后端，换后端就是重连。
+- `llm` delegates tasks to an OpenAI-compatible chat model; `acp` runs a real
+  agent process in the workspace you pick; `none` is voice-only.
+- Backend and workspace are per-session choices made at the handshake;
+  changing either means reconnecting.
+- Approval requests from the agent appear in the permission panel with four
+  decisions; unanswered requests are denied on timeout.
 
-- `llm`：委派任务交给 LLM，不需要工作目录。
-- `acp`：启动真实的 agent 进程，需要工作目录。
-- `none`：只要语音对话，不注册工具。
+Details: [docs/guides/client-tasks.md](docs/guides/client-tasks.md) and
+[docs/design/acp.md](docs/design/acp.md).
 
-`MEDIAPILOT_ACP_CWD` 是 ACP 的默认工作目录，与 MediaPilot 自身的启动目录无关；
-客户端可以浏览整个文件系统后选择别的目录。一个会话固定一个目录，换目录就是重连。
+### Smoke tools
 
-### 并发与鉴权
+Three commands verify one upstream path each. They read only process
+environment variables (not `config.env`) — inject the key first, then run:
 
-- `MEDIAPILOT_MAX_SESSIONS`（默认 `16`）限制并发会话。每个会话占用一个上游连接；
-  用 ACP backend 时还会占用一个 agent 进程。超限的连接在发送 `session.hello` 后会收到
-  `session_limit` 错误然后关闭，已有会话不受影响。
-- `MEDIAPILOT_MAX_TASKS`（默认 `4`）限制每个会话排队中的 `delegate_task` 数量。
-- 设置 `MEDIAPILOT_AUTH_TOKEN` 后，`WS /api/realtime` 要求
-  `Authorization: Bearer <token>` 或 `?token=<token>`；不匹配返回 HTTP `401`。
-  浏览器客户端从地址栏读取 `?token=`。`GET /api/health` 和静态资源不需要鉴权，
-  `GET /api/backends` 与 `GET /api/fs/*` 需要。
-- token 只用于准入，不是多租户身份。
-
-### 选择 ACP 工作目录
-
-选择 `ACP` 后端时，agent 在哪个目录里执行任务由客户端在握手时选择：
-
-- **agent 的工作目录与 MediaPilot 自身的启动目录是两件事。** 配置查找、
-  `MEDIAPILOT_WEB_ROOT` 仍以启动目录为基准；agent 只在 `MEDIAPILOT_ACP_CWD`
-  指定的目录里读写文件。把 agent 放在别的目录不需要移动 MediaPilot。
-- 默认目录是 `MEDIAPILOT_ACP_CWD`；只有未设置时才回退到网关进程启动目录。它必须
-  是绝对路径且启动时存在，否则网关拒绝启动。
-- 客户端通过 `GET /api/fs/roots` 获取起点（Windows 盘符或 `/`），用
-  `GET /api/fs/list?path=` 逐级浏览，最后把选中的绝对路径放进
-  `session.hello.workspace`。每个会话可以选不同目录，覆盖上面的默认值。
-- 浏览范围是整个文件系统，没有白名单；路径必须存在且是目录，否则收到
-  `workspace_denied` 并关闭连接。
-- 只有 `requiresWorkspace = true` 的后端使用这个目录；`llm` 和 `none` 会忽略它。
-- 一个会话固定一个目录，会话内不能切换；换目录就是重连，旧会话的任务随连接结束。
-- 浏览器客户端提供“浏览…”对话框，其他客户端可以复用同样两个端点。
-
-细节见 [docs/backends/acp.md](docs/backends/acp.md) 和
-[docs/contract.md](docs/contract.md)。
-
-### 真实连接 DashScope（无浏览器）
-
-```sh
+```powershell
+Set-Item Env:DASHSCOPE_API_KEY <your-key>
 moon run cmd/dashscope-smoke --target native
 ```
 
-`cmd/dashscope-smoke` 会连接 DashScope、发送 `session.update`、跑一次文本轮次、
-一次打断探测和一次音频轮次，只打印事件类型与转写文本，不打印 key 和音频内容。
-它目前只读进程环境变量：先从 `.media_pilot/config.env` 把值注入进程，例如在
-PowerShell 里 `Set-Item Env:DASHSCOPE_API_KEY ...`。
+| Command | Verifies |
+| --- | --- |
+| `cmd/dashscope-smoke` | TLS + auth connect, `session.update`, a text turn, interruption, audio up and down |
+| `cmd/dashscope-tools-probe` | The realtime model accepts `tools` and completes a function-call round trip |
+| `cmd/llm-smoke` | The LLM backend streams an answer from the OpenAI-compatible endpoint |
 
-## 设计来源
+They print event types and transcript text only; audio is counted, never
+printed, and the key is never printed.
 
-架构和协议设计参考 [`qwen-audio-agent`](https://github.com/QwenAudio/qwen-audio-agent)
-（Apache-2.0）。MediaPilot 是 MoonBit 重实现，不包含其源码；派生部分会保留
-`NOTICE` 与署名。
+---
+
+## Roadmap
+
+| Status | Direction | Item |
+| --- | --- | --- |
+| 🚧 | **Core engine** | Realtime voice conversation, task delegation, and the permission flow; the orchestrator agent splits a goal into dependent tasks and routes them to LLM or ACP sub-agents |
+| ⬜ | **Multimodal input** | Pictures, text, audio, and other modalities enter the session |
+| ⬜ | **Realtime video stream** | Picture and sound share one session; the model watches and listens at once |
+| ⬜ | **Sign language recognition** | Sign at the camera; it becomes timestamped text and joins the conversation like speech |
+| ⬜ | **Native audio preprocessing (AEC/NS/AGC)** | No howl and no false barge-in on speaker output |
+
+✅ Done (feature complete, still maintained)　🚧 In progress　⬜ Not started
+
+Full roadmap: [docs/plan/roadmap.md](docs/plan/roadmap.md).
+
+---
+
+## Documentation
+
+| Document | Description |
+| --- | --- |
+| [Docs index](docs/README.md) | Reading paths and doc map |
+| [Glossary](docs/reference/glossary.md) | Every term, in plain words |
+| [Gateway contract](docs/contract/) | The only promises a client can rely on |
+| [Getting started](docs/guides/getting-started.md) | From clone to first conversation |
+| [Voice client](docs/guides/client-voice.md) | Handshake, audio round trip, interruption |
+| [Tasks & permissions](docs/guides/client-tasks.md) | `task.updated` lifecycle and permission flow |
+| [ACP setup](docs/guides/opencode-acp.md) | Install opencode and run a real agent task |
+| [Configuration reference](docs/reference/configuration.md) | Every `MAJIWARI_*` key with its default |
+| [Design](docs/design/) | Why it is built this way |
+| [ACP wire](docs/design/acp.md) | Agent process, workspace, permissions |
+| [DashScope wire](docs/design/dashscope.md) | Verified upstream behavior |
+| [Plan](docs/plan/) | Feature roadmap and next steps |
+
+`moonx scripts/check-docs.mbtx` validates links, code fence languages,
+decision status lines, and the README pair; it runs in pre-commit and CI.
+
+> `docs/` is Chinese-primary. The root README is a bilingual pair:
+> `README.mbt.md` (English, authoritative) and `README_ZH.md` (中文); change
+> both in the same commit.
+
+---
+
+## Design source
+
+Architecture and protocol design reference
+[`qwen-audio-agent`](https://github.com/QwenAudio/qwen-audio-agent)
+(Apache-2.0). Majiwari is a clean-room MoonBit reimplementation and contains
+none of its source; derived parts keep `NOTICE` and attribution.
+
+---
 
 ## License
 
-Apache-2.0，见 [LICENSE](LICENSE)。
+Apache-2.0, see [LICENSE](LICENSE).
+
+Copyright © 2026 MuVirus.

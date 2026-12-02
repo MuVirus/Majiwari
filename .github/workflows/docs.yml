@@ -1,0 +1,42 @@
+name: docs
+
+on:
+  push:
+    paths:
+      - "docs/**"
+      - "README.mbt.md"
+      - "README_ZH.md"
+      - "AGENTS.md"
+      - "scripts/check-docs.mbtx"
+      - ".github/workflows/docs.yml"
+  pull_request:
+    paths:
+      - "docs/**"
+      - "README.mbt.md"
+      - "README_ZH.md"
+      - "AGENTS.md"
+      - "scripts/check-docs.mbtx"
+      - ".github/workflows/docs.yml"
+  workflow_dispatch:
+
+jobs:
+  check-docs:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v5
+
+      - name: Set up MoonBit
+        run: |
+          curl -fsSL https://cli.moonbitlang.com/install/unix.sh | bash
+          echo "$HOME/.moon/bin" >> $GITHUB_PATH
+
+      - name: Update MoonBit dependencies
+        run: |
+          moon version --all
+          moon update
+
+      - name: Check docs
+        run: moonx scripts/check-docs.mbtx

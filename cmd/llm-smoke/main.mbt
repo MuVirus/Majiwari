@@ -20,11 +20,11 @@ async fn main {
     }
   }
   let config = @backend.LlmConfig::{
-    base_url: env_or("MEDIAPILOT_LLM_BASE_URL", @backend.default_llm_base_url),
+    base_url: env_or("MAJIWARI_LLM_BASE_URL", @backend.default_llm_base_url),
     api_key,
-    model: env_or("MEDIAPILOT_LLM_MODEL", "qwen-plus"),
+    model: env_or("MAJIWARI_LLM_MODEL", "qwen-plus"),
     system_prompt: env_or(
-      "MEDIAPILOT_LLM_SYSTEM", "You are a concise voice assistant. Answer in one short sentence.",
+      "MAJIWARI_LLM_SYSTEM", "You are a concise voice assistant. Answer in one short sentence.",
     ),
   }
   println("[llm] base_url=" + config.base_url)
@@ -32,7 +32,7 @@ async fn main {
   let backend = @backend.LlmBackend::new(config)
   let port : &@ports.BackendPort = backend as &@ports.BackendPort
   let question = env_or(
-    "MEDIAPILOT_LLM_QUESTION", "用一句话介绍你自己。",
+    "MAJIWARI_LLM_QUESTION", "用一句话介绍你自己。",
   )
   println("[llm] question=" + question)
   let mut answer = ""
@@ -40,24 +40,24 @@ async fn main {
     group.spawn_bg(no_wait=true) <| () => { port.submit("t-1", question) }
     let mut deltas = 0
     for ;; {
-      match port.next_event() {
+      match port.next_event("t-1") {
         None => break
-        Some(@ports.BackendEvent::TextDelta(text~)) => {
+        Some(@ports.BackendEvent::TextDelta(text~, ..)) => {
           if deltas == 0 {
             println("[llm] first delta: " + text)
           }
           deltas = deltas + 1
           answer = answer + text
         }
-        Some(@ports.BackendEvent::TextDone(text~)) => {
+        Some(@ports.BackendEvent::TextDone(text~, ..)) => {
           println("[llm] text done, chars=" + text.length().to_string())
           answer = text
         }
-        Some(@ports.BackendEvent::Completed) => {
+        Some(@ports.BackendEvent::Completed(..)) => {
           println("[llm] completed with " + deltas.to_string() + " deltas")
           break
         }
-        Some(@ports.BackendEvent::Failed(code~, message~, retryable~)) => {
+        Some(@ports.BackendEvent::Failed(code~, message~, retryable~, ..)) => {
           println(
             "[llm] failed code=" +
             code.to_code() +
