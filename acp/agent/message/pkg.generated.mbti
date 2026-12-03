@@ -1,0 +1,63 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "MuVirus/acp/agent/message"
+
+import {
+  "MuVirus/acp/jsonrpc",
+  "MuVirus/acp/protocol",
+  "MuVirus/acp/protocol/session",
+  "moonbitlang/core/debug",
+  "moonbitlang/core/json",
+}
+
+// Values
+pub fn decode_agent_notification(String, @json.Json?) -> AgentNotification raise AgentMessageError
+
+pub fn decode_agent_request(String, @json.Json?) -> AgentRequest raise AgentMessageError
+
+// Errors
+#derive(Eq, @debug.Debug)
+pub(all) suberror AgentMessageError {
+  InvalidParams(method_name~ : String, cause~ : @protocol.ProtocolDecodeError)
+  UnknownMethod(method_name~ : String)
+  WrongDirection(method_name~ : String)
+  WrongKind(method_name~ : String)
+}
+pub fn AgentMessageError::equal(Self, Self) -> Bool
+pub fn AgentMessageError::not_equal(Self, Self) -> Bool
+pub fn AgentMessageError::to_repr(Self) -> @debug.Repr
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) enum AgentNotification {
+  SessionCancel(@session.CancelParams)
+  CancelRequest(@jsonrpc.RequestId)
+}
+pub fn AgentNotification::equal(Self, Self) -> Bool
+pub fn AgentNotification::method_name(Self) -> String
+pub fn AgentNotification::not_equal(Self, Self) -> Bool
+pub fn AgentNotification::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) enum AgentRequest {
+  Initialize(@protocol.InitializeParams)
+  Authenticate(@protocol.AuthenticateParams)
+  Logout(@protocol.LogoutParams)
+  SessionNew(@session.NewSessionParams)
+  SessionLoad(@session.LoadSessionParams)
+  SessionResume(@session.ResumeSessionParams)
+  SessionFork(@session.ForkSessionParams)
+  SessionList(@session.ListSessionsParams)
+  SessionDelete(@session.DeleteSessionParams)
+  SessionClose(@session.CloseSessionParams)
+  SessionSetMode(@session.SetSessionModeParams)
+  SessionSetConfigOption(@session.SetSessionConfigOptionParams)
+  SessionPrompt(@session.PromptParams)
+}
+pub fn AgentRequest::equal(Self, Self) -> Bool
+pub fn AgentRequest::method_name(Self) -> String
+pub fn AgentRequest::not_equal(Self, Self) -> Bool
+pub fn AgentRequest::to_repr(Self) -> @debug.Repr
+
+// Type aliases
+
+// Traits

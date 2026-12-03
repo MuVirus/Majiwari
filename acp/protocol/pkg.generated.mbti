@@ -1,0 +1,1487 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "MuVirus/acp/protocol"
+
+import {
+  "MuVirus/acp/jsonrpc",
+  "moonbitlang/core/debug",
+  "moonbitlang/core/json",
+}
+
+// Values
+pub const ACP_PROTOCOL_VERSION : Int32 = 1
+
+pub fn agent_auth_capabilities_from_json(@json.Json, path? : String) -> AgentAuthCapabilities raise ProtocolDecodeError
+
+pub fn agent_auth_capabilities_to_json(AgentAuthCapabilities) -> @json.Json raise ProtocolDecodeError
+
+pub fn agent_capabilities_from_json(@json.Json, path? : String) -> AgentCapabilities raise ProtocolDecodeError
+
+pub fn agent_capabilities_to_json(AgentCapabilities) -> @json.Json raise ProtocolDecodeError
+
+pub fn agent_mcp_capabilities_from_json(@json.Json, path? : String) -> AgentMcpCapabilities raise ProtocolDecodeError
+
+pub fn agent_mcp_capabilities_to_json(AgentMcpCapabilities) -> @json.Json raise ProtocolDecodeError
+
+pub fn agent_prompt_capabilities_from_json(@json.Json, path? : String) -> AgentPromptCapabilities raise ProtocolDecodeError
+
+pub fn agent_prompt_capabilities_to_json(AgentPromptCapabilities) -> @json.Json raise ProtocolDecodeError
+
+pub fn agent_session_capabilities_from_json(@json.Json, path? : String) -> AgentSessionCapabilities raise ProtocolDecodeError
+
+pub fn agent_session_capabilities_to_json(AgentSessionCapabilities) -> @json.Json raise ProtocolDecodeError
+
+pub fn annotations_from_json(@json.Json, path? : String) -> Annotations raise ProtocolDecodeError
+
+pub fn annotations_to_json(Annotations) -> @json.Json raise ProtocolDecodeError
+
+pub fn audio_content_from_json(@json.Json, path? : String) -> AudioContent raise ProtocolDecodeError
+
+pub fn audio_content_to_json(AudioContent) -> @json.Json raise ProtocolDecodeError
+
+pub fn auth_method_from_json(@json.Json, path? : String) -> AuthMethod raise ProtocolDecodeError
+
+pub fn auth_method_to_json(AuthMethod) -> @json.Json raise ProtocolDecodeError
+
+pub fn authenticate_params_from_json(@json.Json, path? : String) -> AuthenticateParams raise ProtocolDecodeError
+
+pub fn authenticate_params_to_json(AuthenticateParams) -> @json.Json raise ProtocolDecodeError
+
+pub fn authenticate_result_from_json(@json.Json, path? : String) -> AuthenticateResult raise ProtocolDecodeError
+
+pub fn authenticate_result_to_json(AuthenticateResult) -> @json.Json raise ProtocolDecodeError
+
+pub fn available_command_input_from_json(@json.Json, path? : String) -> AvailableCommandInput raise ProtocolDecodeError
+
+pub fn available_command_input_to_json(AvailableCommandInput) -> @json.Json raise ProtocolDecodeError
+
+pub fn available_commands_update_from_json(@json.Json, path? : String) -> AvailableCommandsUpdate raise ProtocolDecodeError
+
+pub fn available_commands_update_to_json(AvailableCommandsUpdate) -> @json.Json raise ProtocolDecodeError
+
+pub fn blob_resource_contents_from_json(@json.Json, path? : String) -> BlobResourceContents raise ProtocolDecodeError
+
+pub fn blob_resource_contents_to_json(BlobResourceContents) -> @json.Json raise ProtocolDecodeError
+
+pub fn capability_marker_from_json(@json.Json, path? : String) -> CapabilityMarker raise ProtocolDecodeError
+
+pub fn capability_marker_to_json(CapabilityMarker) -> @json.Json raise ProtocolDecodeError
+
+pub fn client_auth_capabilities_from_json(@json.Json, path? : String) -> ClientAuthCapabilities raise ProtocolDecodeError
+
+pub fn client_auth_capabilities_to_json(ClientAuthCapabilities) -> @json.Json raise ProtocolDecodeError
+
+pub fn client_capabilities_from_json(@json.Json, path? : String) -> ClientCapabilities raise ProtocolDecodeError
+
+pub fn client_capabilities_to_json(ClientCapabilities) -> @json.Json raise ProtocolDecodeError
+
+pub fn client_config_option_capabilities_from_json(@json.Json, path? : String) -> ClientConfigOptionCapabilities raise ProtocolDecodeError
+
+pub fn client_config_option_capabilities_to_json(ClientConfigOptionCapabilities) -> @json.Json raise ProtocolDecodeError
+
+pub fn client_elicitation_capabilities_from_json(@json.Json, path? : String) -> ClientElicitationCapabilities raise ProtocolDecodeError
+
+pub fn client_elicitation_capabilities_to_json(ClientElicitationCapabilities) -> @json.Json raise ProtocolDecodeError
+
+pub fn client_file_system_capabilities_from_json(@json.Json, path? : String) -> ClientFileSystemCapabilities raise ProtocolDecodeError
+
+pub fn client_file_system_capabilities_to_json(ClientFileSystemCapabilities) -> @json.Json raise ProtocolDecodeError
+
+pub fn client_session_capabilities_from_json(@json.Json, path? : String) -> ClientSessionCapabilities raise ProtocolDecodeError
+
+pub fn client_session_capabilities_to_json(ClientSessionCapabilities) -> @json.Json raise ProtocolDecodeError
+
+pub fn config_option_update_from_json(@json.Json, path? : String) -> ConfigOptionUpdate raise ProtocolDecodeError
+
+pub fn config_option_update_to_json(ConfigOptionUpdate) -> @json.Json raise ProtocolDecodeError
+
+pub fn content_block_from_json(@json.Json, path? : String) -> ContentBlock raise ProtocolDecodeError
+
+pub fn content_block_to_json(ContentBlock) -> @json.Json raise ProtocolDecodeError
+
+pub fn content_chunk_from_json(@json.Json, path? : String) -> ContentChunk raise ProtocolDecodeError
+
+pub fn content_chunk_to_json(ContentChunk) -> @json.Json raise ProtocolDecodeError
+
+pub fn content_from_json(@json.Json, path? : String) -> Content raise ProtocolDecodeError
+
+pub fn content_to_json(Content) -> @json.Json raise ProtocolDecodeError
+
+pub fn cost_from_json(@json.Json, path? : String) -> Cost raise ProtocolDecodeError
+
+pub fn cost_to_json(Cost) -> @json.Json raise ProtocolDecodeError
+
+pub fn current_mode_update_from_json(@json.Json, path? : String) -> CurrentModeUpdate raise ProtocolDecodeError
+
+pub fn current_mode_update_to_json(CurrentModeUpdate) -> @json.Json raise ProtocolDecodeError
+
+pub fn diff_from_json(@json.Json, path? : String) -> Diff raise ProtocolDecodeError
+
+pub fn diff_to_json(Diff) -> @json.Json raise ProtocolDecodeError
+
+pub fn elicitation_complete_params_from_json(@json.Json, path? : String) -> ElicitationCompleteParams raise ProtocolDecodeError
+
+pub fn elicitation_complete_params_to_json(ElicitationCompleteParams) -> @json.Json raise ProtocolDecodeError
+
+pub fn elicitation_create_params_from_json(@json.Json, path? : String) -> ElicitationCreateParams raise ProtocolDecodeError
+
+pub fn elicitation_create_params_to_json(ElicitationCreateParams) -> @json.Json raise ProtocolDecodeError
+
+pub fn elicitation_create_result_from_json(@json.Json, path? : String) -> ElicitationCreateResult raise ProtocolDecodeError
+
+pub fn elicitation_create_result_to_json(ElicitationCreateResult) -> @json.Json raise ProtocolDecodeError
+
+pub fn embedded_resource_from_json(@json.Json, path? : String) -> EmbeddedResource raise ProtocolDecodeError
+
+pub fn embedded_resource_resource_from_json(@json.Json, path? : String) -> EmbeddedResourceResource raise ProtocolDecodeError
+
+pub fn embedded_resource_resource_to_json(EmbeddedResourceResource) -> @json.Json raise ProtocolDecodeError
+
+pub fn embedded_resource_to_json(EmbeddedResource) -> @json.Json raise ProtocolDecodeError
+
+pub fn image_content_from_json(@json.Json, path? : String) -> ImageContent raise ProtocolDecodeError
+
+pub fn image_content_to_json(ImageContent) -> @json.Json raise ProtocolDecodeError
+
+pub fn implementation_from_json(@json.Json, path? : String) -> Implementation raise ProtocolDecodeError
+
+pub fn implementation_to_json(Implementation) -> @json.Json raise ProtocolDecodeError
+
+pub fn initialize_params_from_json(@json.Json, path? : String) -> InitializeParams raise ProtocolDecodeError
+
+pub fn initialize_params_to_json(InitializeParams) -> @json.Json raise ProtocolDecodeError
+
+pub fn initialize_result_from_json(@json.Json, path? : String) -> InitializeResult raise ProtocolDecodeError
+
+pub fn initialize_result_to_json(InitializeResult) -> @json.Json raise ProtocolDecodeError
+
+pub fn logout_params_from_json(@json.Json, path? : String) -> LogoutParams raise ProtocolDecodeError
+
+pub fn logout_params_to_json(LogoutParams) -> @json.Json raise ProtocolDecodeError
+
+pub fn logout_result_from_json(@json.Json, path? : String) -> LogoutResult raise ProtocolDecodeError
+
+pub fn logout_result_to_json(LogoutResult) -> @json.Json raise ProtocolDecodeError
+
+pub fn mcp_server_from_json(@json.Json, path? : String) -> McpServer raise ProtocolDecodeError
+
+pub fn mcp_server_to_json(McpServer) -> @json.Json raise ProtocolDecodeError
+
+pub fn permission_option_from_json(@json.Json, path? : String) -> PermissionOption raise ProtocolDecodeError
+
+pub fn permission_option_to_json(PermissionOption) -> @json.Json raise ProtocolDecodeError
+
+pub fn plan_entry_from_json(@json.Json, path? : String) -> PlanEntry raise ProtocolDecodeError
+
+pub fn plan_entry_to_json(PlanEntry) -> @json.Json raise ProtocolDecodeError
+
+pub fn plan_from_json(@json.Json, path? : String) -> Plan raise ProtocolDecodeError
+
+pub fn plan_to_json(Plan) -> @json.Json raise ProtocolDecodeError
+
+pub fn protocol_decode_boolean(@json.Json, path~ : String) -> Bool raise ProtocolDecodeError
+
+pub fn protocol_decode_string(@json.Json, path~ : String) -> String raise ProtocolDecodeError
+
+pub fn protocol_field(Map[String, @json.Json], String) -> ProtocolNullable[@json.Json]
+
+pub fn protocol_meta(Map[String, @json.Json], path~ : String) -> ProtocolNullable[@json.Json] raise ProtocolDecodeError
+
+pub fn protocol_nullable_string(Map[String, @json.Json], String, path~ : String) -> ProtocolNullable[String] raise ProtocolDecodeError
+
+pub fn protocol_parse_json(String) -> @json.Json raise ProtocolDecodeError
+
+pub fn protocol_put_meta(Map[String, @json.Json], ProtocolNullable[@json.Json]) -> Unit raise ProtocolDecodeError
+
+pub fn[T] protocol_put_nullable(Map[String, @json.Json], String, ProtocolNullable[T], (T) -> @json.Json) -> Unit
+
+pub fn protocol_reject_unknown(Map[String, @json.Json], ArrayView[String], prefix~ : String) -> Unit raise ProtocolDecodeError
+
+pub fn protocol_require_array(@json.Json, path~ : String) -> Array[@json.Json] raise ProtocolDecodeError
+
+pub fn protocol_require_object(@json.Json, path~ : String) -> Map[String, @json.Json] raise ProtocolDecodeError
+
+pub fn protocol_required(Map[String, @json.Json], String, path~ : String) -> @json.Json raise ProtocolDecodeError
+
+pub fn protocol_required_string(Map[String, @json.Json], String, path~ : String) -> String raise ProtocolDecodeError
+
+pub fn protocol_stringify_json(@json.Json) -> String
+
+pub fn protocol_validate_absolute_path(String, field_path~ : String) -> String raise ProtocolDecodeError
+
+pub fn read_text_file_params_from_json(@json.Json, path? : String) -> ReadTextFileParams raise ProtocolDecodeError
+
+pub fn read_text_file_params_to_json(ReadTextFileParams) -> @json.Json raise ProtocolDecodeError
+
+pub fn read_text_file_result_from_json(@json.Json, path? : String) -> ReadTextFileResult raise ProtocolDecodeError
+
+pub fn read_text_file_result_to_json(ReadTextFileResult) -> @json.Json raise ProtocolDecodeError
+
+pub fn request_permission_outcome_from_json(@json.Json, path? : String) -> RequestPermissionOutcome raise ProtocolDecodeError
+
+pub fn request_permission_outcome_to_json(RequestPermissionOutcome) -> @json.Json raise ProtocolDecodeError
+
+pub fn request_permission_request_from_json(@json.Json, path? : String) -> RequestPermissionRequest raise ProtocolDecodeError
+
+pub fn request_permission_request_to_json(RequestPermissionRequest) -> @json.Json raise ProtocolDecodeError
+
+pub fn request_permission_response_from_json(@json.Json, path? : String) -> RequestPermissionResponse raise ProtocolDecodeError
+
+pub fn request_permission_response_to_json(RequestPermissionResponse) -> @json.Json raise ProtocolDecodeError
+
+pub fn resource_link_from_json(@json.Json, path? : String) -> ResourceLink raise ProtocolDecodeError
+
+pub fn resource_link_to_json(ResourceLink) -> @json.Json raise ProtocolDecodeError
+
+pub fn selected_permission_outcome_from_json(@json.Json, path? : String) -> SelectedPermissionOutcome raise ProtocolDecodeError
+
+pub fn selected_permission_outcome_to_json(SelectedPermissionOutcome) -> @json.Json raise ProtocolDecodeError
+
+pub fn session_config_option_category_from_json(@json.Json, path? : String) -> SessionConfigOptionCategory raise ProtocolDecodeError
+
+pub fn session_config_option_category_to_json(SessionConfigOptionCategory) -> @json.Json
+
+pub fn session_config_option_from_json(@json.Json, path? : String) -> SessionConfigOption raise ProtocolDecodeError
+
+pub fn session_config_option_to_json(SessionConfigOption) -> @json.Json raise ProtocolDecodeError
+
+pub fn session_config_select_group_from_json(@json.Json, path? : String) -> SessionConfigSelectGroup raise ProtocolDecodeError
+
+pub fn session_config_select_group_to_json(SessionConfigSelectGroup) -> @json.Json raise ProtocolDecodeError
+
+pub fn session_config_select_option_from_json(@json.Json, path? : String) -> SessionConfigSelectOption raise ProtocolDecodeError
+
+pub fn session_config_select_option_to_json(SessionConfigSelectOption) -> @json.Json raise ProtocolDecodeError
+
+pub fn session_config_select_options_from_json(@json.Json, path? : String) -> SessionConfigSelectOptions raise ProtocolDecodeError
+
+pub fn session_config_select_options_to_json(SessionConfigSelectOptions) -> @json.Json raise ProtocolDecodeError
+
+pub fn session_info_from_json(@json.Json, path? : String) -> SessionInfo raise ProtocolDecodeError
+
+pub fn session_info_to_json(SessionInfo) -> @json.Json raise ProtocolDecodeError
+
+pub fn session_info_update_from_json(@json.Json, path? : String) -> SessionInfoUpdate raise ProtocolDecodeError
+
+pub fn session_info_update_to_json(SessionInfoUpdate) -> @json.Json raise ProtocolDecodeError
+
+pub fn session_update_apply(SessionUpdateFold, SessionUpdate) -> Result[SessionUpdateFold, SessionUpdateFoldError]
+
+pub fn session_update_fold(known_modes~ : Array[String]) -> SessionUpdateFold
+
+pub fn session_update_from_json(@json.Json, path? : String) -> SessionUpdate raise ProtocolDecodeError
+
+pub fn session_update_to_json(SessionUpdate) -> @json.Json raise ProtocolDecodeError
+
+pub fn terminal_create_params_from_json(@json.Json, path? : String) -> TerminalCreateParams raise ProtocolDecodeError
+
+pub fn terminal_create_params_to_json(TerminalCreateParams) -> @json.Json raise ProtocolDecodeError
+
+pub fn terminal_create_result_from_json(@json.Json, path? : String) -> TerminalCreateResult raise ProtocolDecodeError
+
+pub fn terminal_create_result_to_json(TerminalCreateResult) -> @json.Json raise ProtocolDecodeError
+
+pub fn terminal_from_json(@json.Json, path? : String) -> Terminal raise ProtocolDecodeError
+
+pub fn terminal_kill_params_from_json(@json.Json, path? : String) -> TerminalKillParams raise ProtocolDecodeError
+
+pub fn terminal_kill_params_to_json(TerminalKillParams) -> @json.Json raise ProtocolDecodeError
+
+pub fn terminal_kill_result_from_json(@json.Json, path? : String) -> TerminalKillResult raise ProtocolDecodeError
+
+pub fn terminal_kill_result_to_json(TerminalKillResult) -> @json.Json raise ProtocolDecodeError
+
+pub fn terminal_output_params_from_json(@json.Json, path? : String) -> TerminalOutputParams raise ProtocolDecodeError
+
+pub fn terminal_output_params_to_json(TerminalOutputParams) -> @json.Json raise ProtocolDecodeError
+
+pub fn terminal_output_result_from_json(@json.Json, path? : String) -> TerminalOutputResult raise ProtocolDecodeError
+
+pub fn terminal_output_result_to_json(TerminalOutputResult) -> @json.Json raise ProtocolDecodeError
+
+pub fn terminal_release_params_from_json(@json.Json, path? : String) -> TerminalReleaseParams raise ProtocolDecodeError
+
+pub fn terminal_release_params_to_json(TerminalReleaseParams) -> @json.Json raise ProtocolDecodeError
+
+pub fn terminal_release_result_from_json(@json.Json, path? : String) -> TerminalReleaseResult raise ProtocolDecodeError
+
+pub fn terminal_release_result_to_json(TerminalReleaseResult) -> @json.Json raise ProtocolDecodeError
+
+pub fn terminal_to_json(Terminal) -> @json.Json raise ProtocolDecodeError
+
+pub fn terminal_wait_for_exit_params_from_json(@json.Json, path? : String) -> TerminalWaitForExitParams raise ProtocolDecodeError
+
+pub fn terminal_wait_for_exit_params_to_json(TerminalWaitForExitParams) -> @json.Json raise ProtocolDecodeError
+
+pub fn terminal_wait_for_exit_result_from_json(@json.Json, path? : String) -> TerminalWaitForExitResult raise ProtocolDecodeError
+
+pub fn terminal_wait_for_exit_result_to_json(TerminalWaitForExitResult) -> @json.Json raise ProtocolDecodeError
+
+pub fn text_content_from_json(@json.Json, path? : String) -> TextContent raise ProtocolDecodeError
+
+pub fn text_content_to_json(TextContent) -> @json.Json raise ProtocolDecodeError
+
+pub fn text_resource_contents_from_json(@json.Json, path? : String) -> TextResourceContents raise ProtocolDecodeError
+
+pub fn text_resource_contents_to_json(TextResourceContents) -> @json.Json raise ProtocolDecodeError
+
+pub fn tool_call_content_from_json(@json.Json, path? : String) -> ToolCallContent raise ProtocolDecodeError
+
+pub fn tool_call_content_to_json(ToolCallContent) -> @json.Json raise ProtocolDecodeError
+
+pub fn tool_call_from_json(@json.Json, path? : String) -> ToolCall raise ProtocolDecodeError
+
+pub fn tool_call_location_from_json(@json.Json, path? : String) -> ToolCallLocation raise ProtocolDecodeError
+
+pub fn tool_call_location_to_json(ToolCallLocation) -> @json.Json raise ProtocolDecodeError
+
+pub fn tool_call_to_json(ToolCall) -> @json.Json raise ProtocolDecodeError
+
+pub fn tool_call_update_from_json(@json.Json, path? : String) -> ToolCallUpdate raise ProtocolDecodeError
+
+pub fn tool_call_update_to_json(ToolCallUpdate) -> @json.Json raise ProtocolDecodeError
+
+pub fn unstructured_command_input_from_json(@json.Json, path? : String) -> UnstructuredCommandInput raise ProtocolDecodeError
+
+pub fn unstructured_command_input_to_json(UnstructuredCommandInput) -> @json.Json raise ProtocolDecodeError
+
+pub fn usage_update_from_json(@json.Json, path? : String) -> UsageUpdate raise ProtocolDecodeError
+
+pub fn usage_update_to_json(UsageUpdate) -> @json.Json raise ProtocolDecodeError
+
+pub fn write_text_file_params_from_json(@json.Json, path? : String) -> WriteTextFileParams raise ProtocolDecodeError
+
+pub fn write_text_file_params_to_json(WriteTextFileParams) -> @json.Json raise ProtocolDecodeError
+
+pub fn write_text_file_result_from_json(@json.Json, path? : String) -> WriteTextFileResult raise ProtocolDecodeError
+
+pub fn write_text_file_result_to_json(WriteTextFileResult) -> @json.Json raise ProtocolDecodeError
+
+// Errors
+#derive(Eq, @debug.Debug)
+pub(all) suberror ProtocolDecodeError {
+  JsonParse(message~ : String)
+  ExpectedObject(path~ : String)
+  ExpectedArray(path~ : String)
+  ExpectedString(path~ : String)
+  ExpectedBoolean(path~ : String)
+  ExpectedNumber(path~ : String)
+  MissingField(path~ : String)
+  UnknownField(path~ : String)
+  InvalidField(path~ : String, reason~ : String)
+  InvalidDiscriminator(path~ : String, value~ : String)
+  InvalidPath(path~ : String, value~ : String)
+  InvalidBase64(path~ : String)
+}
+pub fn ProtocolDecodeError::equal(Self, Self) -> Bool
+pub fn ProtocolDecodeError::not_equal(Self, Self) -> Bool
+pub fn ProtocolDecodeError::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) suberror SessionUpdateFoldError {
+  DuplicateToolCall(tool_call_id~ : String)
+  UnknownToolCall(tool_call_id~ : String)
+  UnknownMode(mode_id~ : String)
+  InvalidTimestamp(field~ : String, value~ : String)
+}
+pub fn SessionUpdateFoldError::equal(Self, Self) -> Bool
+pub fn SessionUpdateFoldError::not_equal(Self, Self) -> Bool
+pub fn SessionUpdateFoldError::to_repr(Self) -> @debug.Repr
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) struct AgentAuthCapabilities {
+  logout : ProtocolNullable[CapabilityMarker]
+  meta : ProtocolNullable[@json.Json]
+}
+pub fn AgentAuthCapabilities::equal(Self, Self) -> Bool
+pub fn AgentAuthCapabilities::not_equal(Self, Self) -> Bool
+pub fn AgentAuthCapabilities::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) struct AgentCapabilities {
+  load_session : ProtocolNullable[Bool]
+  prompt_capabilities : ProtocolNullable[AgentPromptCapabilities]
+  mcp_capabilities : ProtocolNullable[AgentMcpCapabilities]
+  auth : ProtocolNullable[AgentAuthCapabilities]
+  session_capabilities : ProtocolNullable[AgentSessionCapabilities]
+  meta : ProtocolNullable[@json.Json]
+}
+pub fn AgentCapabilities::equal(Self, Self) -> Bool
+pub fn AgentCapabilities::not_equal(Self, Self) -> Bool
+pub fn AgentCapabilities::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) struct AgentMcpCapabilities {
+  http : ProtocolNullable[Bool]
+  sse : ProtocolNullable[Bool]
+  meta : ProtocolNullable[@json.Json]
+}
+pub fn AgentMcpCapabilities::equal(Self, Self) -> Bool
+pub fn AgentMcpCapabilities::not_equal(Self, Self) -> Bool
+pub fn AgentMcpCapabilities::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) struct AgentPromptCapabilities {
+  image : ProtocolNullable[Bool]
+  audio : ProtocolNullable[Bool]
+  embedded_context : ProtocolNullable[Bool]
+  meta : ProtocolNullable[@json.Json]
+}
+pub fn AgentPromptCapabilities::equal(Self, Self) -> Bool
+pub fn AgentPromptCapabilities::not_equal(Self, Self) -> Bool
+pub fn AgentPromptCapabilities::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) struct AgentSessionCapabilities {
+  list : ProtocolNullable[CapabilityMarker]
+  delete : ProtocolNullable[CapabilityMarker]
+  resume_capability : ProtocolNullable[CapabilityMarker]
+  close : ProtocolNullable[CapabilityMarker]
+  additional_directories : ProtocolNullable[CapabilityMarker]
+  fork : ProtocolNullable[CapabilityMarker]
+  meta : ProtocolNullable[@json.Json]
+}
+pub fn AgentSessionCapabilities::equal(Self, Self) -> Bool
+pub fn AgentSessionCapabilities::not_equal(Self, Self) -> Bool
+pub fn AgentSessionCapabilities::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Annotations {
+  audience : ProtocolNullable[Array[Role]]
+  last_modified : ProtocolNullable[String]
+  priority : ProtocolNullable[Double]
+  meta : ProtocolNullable[@json.Json]
+}
+pub fn Annotations::equal(Self, Self) -> Bool
+pub fn Annotations::not_equal(Self, Self) -> Bool
+pub fn Annotations::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) struct AudioContent {
+  annotations : ProtocolNullable[Annotations]
+  data : String
+  mime_type : String
+  meta : ProtocolNullable[@json.Json]
+}
+pub fn AudioContent::equal(Self, Self) -> Bool
+pub fn AudioContent::not_equal(Self, Self) -> Bool
+pub fn AudioContent::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) struct AuthMethod {
+  id : String
+  name : String
+  description : ProtocolNullable[String]
+  meta : ProtocolNullable[@json.Json]
+}
+pub fn AuthMethod::equal(Self, Self) -> Bool
+pub fn AuthMethod::not_equal(Self, Self) -> Bool
+pub fn AuthMethod::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) struct AuthenticateParams {
+  method_id : String
+  meta : ProtocolNullable[@json.Json]
+}
+pub fn AuthenticateParams::equal(Self, Self) -> Bool
+pub fn AuthenticateParams::not_equal(Self, Self) -> Bool
+pub fn AuthenticateParams::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) struct AuthenticateResult {
+  meta : ProtocolNullable[@json.Json]
+}
+pub fn AuthenticateResult::equal(Self, Self) -> Bool
+pub fn AuthenticateResult::not_equal(Self, Self) -> Bool
+pub fn AuthenticateResult::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) struct AvailableCommand {
+  name : String
+  description : String
+  input : ProtocolNullable[AvailableCommandInput]
+  meta : ProtocolNullable[@json.Json]
+}
+pub fn AvailableCommand::equal(Self, Self) -> Bool
+pub fn AvailableCommand::not_equal(Self, Self) -> Bool
+pub fn AvailableCommand::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) enum AvailableCommandInput {
+  Unstructured(UnstructuredCommandInput)
+}
+pub fn AvailableCommandInput::equal(Self, Self) -> Bool
+pub fn AvailableCommandInput::not_equal(Self, Self) -> Bool
+pub fn AvailableCommandInput::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) struct AvailableCommandsUpdate {
+  available_commands : Array[AvailableCommand]
+  meta : ProtocolNullable[@json.Json]
+}
+pub fn AvailableCommandsUpdate::equal(Self, Self) -> Bool
+pub fn AvailableCommandsUpdate::not_equal(Self, Self) -> Bool
+pub fn AvailableCommandsUpdate::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) struct BlobResourceContents {
+  blob : String
+  mime_type : ProtocolNullable[String]
+  uri : String
+  meta : ProtocolNullable[@json.Json]
+}
+pub fn BlobResourceContents::equal(Self, Self) -> Bool
+pub fn BlobResourceContents::not_equal(Self, Self) -> Bool
+pub fn BlobResourceContents::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) struct CapabilityMarker {
+  meta : ProtocolNullable[@json.Json]
+}
+pub fn CapabilityMarker::equal(Self, Self) -> Bool
+pub fn CapabilityMarker::not_equal(Self, Self) -> Bool
+pub fn CapabilityMarker::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) struct ClientAuthCapabilities {
+  terminal : ProtocolNullable[Bool]
+  meta : ProtocolNullable[@json.Json]
+}
+pub fn ClientAuthCapabilities::equal(Self, Self) -> Bool
+pub fn ClientAuthCapabilities::not_equal(Self, Self) -> Bool
+pub fn ClientAuthCapabilities::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) struct ClientCapabilities {
+  fs : ProtocolNullable[ClientFileSystemCapabilities]
+  terminal : ProtocolNullable[Bool]
+  elicitation : ProtocolNullable[ClientElicitationCapabilities]
+  session : ProtocolNullable[ClientSessionCapabilities]
+  plan : ProtocolNullable[CapabilityMarker]
+  auth : ProtocolNullable[ClientAuthCapabilities]
+  meta : ProtocolNullable[@json.Json]
+}
+pub fn ClientCapabilities::equal(Self, Self) -> Bool
+pub fn ClientCapabilities::not_equal(Self, Self) -> Bool
+pub fn ClientCapabilities::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) struct ClientConfigOptionCapabilities {
+  boolean : ProtocolNullable[CapabilityMarker]
+  meta : ProtocolNullable[@json.Json]
+}
+pub fn ClientConfigOptionCapabilities::equal(Self, Self) -> Bool
+pub fn ClientConfigOptionCapabilities::not_equal(Self, Self) -> Bool
+pub fn ClientConfigOptionCapabilities::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) struct ClientElicitationCapabilities {
+  form : ProtocolNullable[CapabilityMarker]
+  url : ProtocolNullable[CapabilityMarker]
+  meta : ProtocolNullable[@json.Json]
+}
+pub fn ClientElicitationCapabilities::equal(Self, Self) -> Bool
+pub fn ClientElicitationCapabilities::not_equal(Self, Self) -> Bool
+pub fn ClientElicitationCapabilities::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) struct ClientFileSystemCapabilities {
+  read_text_file : ProtocolNullable[Bool]
+  write_text_file : ProtocolNullable[Bool]
+  meta : ProtocolNullable[@json.Json]
+}
+pub fn ClientFileSystemCapabilities::equal(Self, Self) -> Bool
+pub fn ClientFileSystemCapabilities::not_equal(Self, Self) -> Bool
+pub fn ClientFileSystemCapabilities::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) struct ClientSessionCapabilities {
+  config_options : ProtocolNullable[ClientConfigOptionCapabilities]
+  meta : ProtocolNullable[@json.Json]
+}
+pub fn ClientSessionCapabilities::equal(Self, Self) -> Bool
+pub fn ClientSessionCapabilities::not_equal(Self, Self) -> Bool
+pub fn ClientSessionCapabilities::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) struct ConfigOptionUpdate {
+  config_options : Array[SessionConfigOption]
+  meta : ProtocolNullable[@json.Json]
+}
+pub fn ConfigOptionUpdate::equal(Self, Self) -> Bool
+pub fn ConfigOptionUpdate::not_equal(Self, Self) -> Bool
+pub fn ConfigOptionUpdate::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Content {
+  content : ContentBlock
+  meta : ProtocolNullable[@json.Json]
+}
+pub fn Content::equal(Self, Self) -> Bool
+pub fn Content::not_equal(Self, Self) -> Bool
+pub fn Content::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) enum ContentBlock {
+  Text(TextContent)
+  Image(ImageContent)
+  Audio(AudioContent)
+  ResourceLink(ResourceLink)
+  Resource(EmbeddedResource)
+}
+pub fn ContentBlock::equal(Self, Self) -> Bool
+pub fn ContentBlock::not_equal(Self, Self) -> Bool
+pub fn ContentBlock::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) struct ContentChunk {
+  content : ContentBlock
+  message_id : ProtocolNullable[String]
+  meta : ProtocolNullable[@json.Json]
+}
+pub fn ContentChunk::equal(Self, Self) -> Bool
+pub fn ContentChunk::not_equal(Self, Self) -> Bool
+pub fn ContentChunk::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Cost {
+  amount : Double
+  currency : String
+  meta : ProtocolNullable[@json.Json]
+}
+pub fn Cost::equal(Self, Self) -> Bool
+pub fn Cost::not_equal(Self, Self) -> Bool
+pub fn Cost::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) struct CurrentModeUpdate {
+  current_mode_id : String
+  meta : ProtocolNullable[@json.Json]
+}
+pub fn CurrentModeUpdate::equal(Self, Self) -> Bool
+pub fn CurrentModeUpdate::not_equal(Self, Self) -> Bool
+pub fn CurrentModeUpdate::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Diff {
+  path : String
+  old_text : ProtocolNullable[String]
+  new_text : String
+  meta : ProtocolNullable[@json.Json]
+}
+pub fn Diff::equal(Self, Self) -> Bool
+pub fn Diff::not_equal(Self, Self) -> Bool
+pub fn Diff::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) enum ElicitationAction {
+  Accept
+  Decline
+  Cancel
+}
+pub fn ElicitationAction::equal(Self, Self) -> Bool
+pub fn ElicitationAction::not_equal(Self, Self) -> Bool
+pub fn ElicitationAction::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) struct ElicitationCompleteParams {
+  elicitation_id : String
+  meta : ProtocolNullable[@json.Json]
+}
+pub fn ElicitationCompleteParams::equal(Self, Self) -> Bool
+pub fn ElicitationCompleteParams::not_equal(Self, Self) -> Bool
+pub fn ElicitationCompleteParams::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) enum ElicitationCreateParams {
+  Form(ElicitationFormParams)
+  Url(ElicitationUrlParams)
+}
+pub fn ElicitationCreateParams::equal(Self, Self) -> Bool
+pub fn ElicitationCreateParams::not_equal(Self, Self) -> Bool
+pub fn ElicitationCreateParams::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) struct ElicitationCreateResult {
+  action : ElicitationAction
+  content : ProtocolNullable[@json.Json]
+  meta : ProtocolNullable[@json.Json]
+}
+pub fn ElicitationCreateResult::equal(Self, Self) -> Bool
+pub fn ElicitationCreateResult::not_equal(Self, Self) -> Bool
+pub fn ElicitationCreateResult::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) struct ElicitationFormParams {
+  scope : ElicitationScope
+  message : String
+  requested_schema : @json.Json
+  meta : ProtocolNullable[@json.Json]
+}
+pub fn ElicitationFormParams::equal(Self, Self) -> Bool
+pub fn ElicitationFormParams::not_equal(Self, Self) -> Bool
+pub fn ElicitationFormParams::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) enum ElicitationScope {
+  Request(@jsonrpc.RequestId)
+  Session(session_id~ : String, tool_call_id~ : ProtocolNullable[String])
+}
+pub fn ElicitationScope::equal(Self, Self) -> Bool
+pub fn ElicitationScope::not_equal(Self, Self) -> Bool
+pub fn ElicitationScope::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) struct ElicitationUrlParams {
+  scope : ElicitationScope
+  elicitation_id : String
+  message : String
+  url : String
+  meta : ProtocolNullable[@json.Json]
+}
+pub fn ElicitationUrlParams::equal(Self, Self) -> Bool
+pub fn ElicitationUrlParams::not_equal(Self, Self) -> Bool
+pub fn ElicitationUrlParams::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) struct EmbeddedResource {
+  annotations : ProtocolNullable[Annotations]
+  resource : EmbeddedResourceResource
+  meta : ProtocolNullable[@json.Json]
+}
+pub fn EmbeddedResource::equal(Self, Self) -> Bool
+pub fn EmbeddedResource::not_equal(Self, Self) -> Bool
+pub fn EmbeddedResource::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) enum EmbeddedResourceResource {
+  Text(TextResourceContents)
+  Blob(BlobResourceContents)
+}
+pub fn EmbeddedResourceResource::equal(Self, Self) -> Bool
+pub fn EmbeddedResourceResource::not_equal(Self, Self) -> Bool
+pub fn EmbeddedResourceResource::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) struct ImageContent {
+  annotations : ProtocolNullable[Annotations]
+  data : String
+  mime_type : String
+  uri : ProtocolNullable[String]
+  meta : ProtocolNullable[@json.Json]
+}
+pub fn ImageContent::equal(Self, Self) -> Bool
+pub fn ImageContent::not_equal(Self, Self) -> Bool
+pub fn ImageContent::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Implementation {
+  name : String
+  title : ProtocolNullable[String]
+  version : String
+  meta : ProtocolNullable[@json.Json]
+}
+pub fn Implementation::equal(Self, Self) -> Bool
+pub fn Implementation::not_equal(Self, Self) -> Bool
+pub fn Implementation::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) struct InitializeParams {
+  protocol_version : Int32
+  client_capabilities : ProtocolNullable[ClientCapabilities]
+  client_info : ProtocolNullable[Implementation]
+  meta : ProtocolNullable[@json.Json]
+}
+pub fn InitializeParams::equal(Self, Self) -> Bool
+pub fn InitializeParams::not_equal(Self, Self) -> Bool
+pub fn InitializeParams::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) struct InitializeResult {
+  protocol_version : Int32
+  agent_capabilities : ProtocolNullable[AgentCapabilities]
+  auth_methods : ProtocolNullable[Array[AuthMethod]]
+  agent_info : ProtocolNullable[Implementation]
+  meta : ProtocolNullable[@json.Json]
+}
+pub fn InitializeResult::equal(Self, Self) -> Bool
+pub fn InitializeResult::not_equal(Self, Self) -> Bool
+pub fn InitializeResult::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) struct LogoutParams {
+  meta : ProtocolNullable[@json.Json]
+}
+pub fn LogoutParams::equal(Self, Self) -> Bool
+pub fn LogoutParams::not_equal(Self, Self) -> Bool
+pub fn LogoutParams::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) struct LogoutResult {
+  meta : ProtocolNullable[@json.Json]
+}
+pub fn LogoutResult::equal(Self, Self) -> Bool
+pub fn LogoutResult::not_equal(Self, Self) -> Bool
+pub fn LogoutResult::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) struct McpEnvVariable {
+  name : String
+  value : String
+  meta : ProtocolNullable[@json.Json]
+}
+pub fn McpEnvVariable::equal(Self, Self) -> Bool
+pub fn McpEnvVariable::not_equal(Self, Self) -> Bool
+pub fn McpEnvVariable::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) struct McpHttpHeader {
+  name : String
+  value : String
+  meta : ProtocolNullable[@json.Json]
+}
+pub fn McpHttpHeader::equal(Self, Self) -> Bool
+pub fn McpHttpHeader::not_equal(Self, Self) -> Bool
+pub fn McpHttpHeader::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) enum McpServer {
+  Stdio(McpServerStdio)
+  Http(McpServerHttp)
+  Sse(McpServerSse)
+}
+pub fn McpServer::equal(Self, Self) -> Bool
+pub fn McpServer::not_equal(Self, Self) -> Bool
+pub fn McpServer::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) struct McpServerHttp {
+  name : String
+  url : String
+  headers : Array[McpHttpHeader]
+  meta : ProtocolNullable[@json.Json]
+}
+pub fn McpServerHttp::equal(Self, Self) -> Bool
+pub fn McpServerHttp::not_equal(Self, Self) -> Bool
+pub fn McpServerHttp::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) struct McpServerSse {
+  name : String
+  url : String
+  headers : Array[McpHttpHeader]
+  meta : ProtocolNullable[@json.Json]
+}
+pub fn McpServerSse::equal(Self, Self) -> Bool
+pub fn McpServerSse::not_equal(Self, Self) -> Bool
+pub fn McpServerSse::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) struct McpServerStdio {
+  name : String
+  command : String
+  args : Array[String]
+  env : Array[McpEnvVariable]
+  meta : ProtocolNullable[@json.Json]
+}
+pub fn McpServerStdio::equal(Self, Self) -> Bool
+pub fn McpServerStdio::not_equal(Self, Self) -> Bool
+pub fn McpServerStdio::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) struct PermissionOption {
+  option_id : String
+  name : String
+  kind : PermissionOptionKind
+  meta : ProtocolNullable[@json.Json]
+}
+pub fn PermissionOption::equal(Self, Self) -> Bool
+pub fn PermissionOption::not_equal(Self, Self) -> Bool
+pub fn PermissionOption::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) enum PermissionOptionKind {
+  AllowOnce
+  AllowAlways
+  RejectOnce
+  RejectAlways
+}
+pub fn PermissionOptionKind::equal(Self, Self) -> Bool
+pub fn PermissionOptionKind::not_equal(Self, Self) -> Bool
+pub fn PermissionOptionKind::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Plan {
+  entries : Array[PlanEntry]
+  meta : ProtocolNullable[@json.Json]
+}
+pub fn Plan::equal(Self, Self) -> Bool
+pub fn Plan::not_equal(Self, Self) -> Bool
+pub fn Plan::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) struct PlanEntry {
+  content : String
+  priority : PlanEntryPriority
+  status : PlanEntryStatus
+  meta : ProtocolNullable[@json.Json]
+}
+pub fn PlanEntry::equal(Self, Self) -> Bool
+pub fn PlanEntry::not_equal(Self, Self) -> Bool
+pub fn PlanEntry::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) enum PlanEntryPriority {
+  High
+  Medium
+  Low
+}
+pub fn PlanEntryPriority::equal(Self, Self) -> Bool
+pub fn PlanEntryPriority::not_equal(Self, Self) -> Bool
+pub fn PlanEntryPriority::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) enum PlanEntryStatus {
+  Pending
+  InProgress
+  Completed
+}
+pub fn PlanEntryStatus::equal(Self, Self) -> Bool
+pub fn PlanEntryStatus::not_equal(Self, Self) -> Bool
+pub fn PlanEntryStatus::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) enum ProtocolNullable[T] {
+  Omitted
+  Null
+  Value(T)
+}
+pub fn[T : Eq] ProtocolNullable::equal(Self[T], Self[T]) -> Bool
+pub fn[T : Eq] ProtocolNullable::not_equal(Self[T], Self[T]) -> Bool
+pub fn[T : @debug.Debug] ProtocolNullable::to_repr(Self[T]) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) struct ReadTextFileParams {
+  session_id : String
+  path : String
+  line : ProtocolNullable[UInt64]
+  limit : ProtocolNullable[UInt64]
+  meta : ProtocolNullable[@json.Json]
+}
+pub fn ReadTextFileParams::equal(Self, Self) -> Bool
+pub fn ReadTextFileParams::not_equal(Self, Self) -> Bool
+pub fn ReadTextFileParams::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) struct ReadTextFileResult {
+  content : String
+  meta : ProtocolNullable[@json.Json]
+}
+pub fn ReadTextFileResult::equal(Self, Self) -> Bool
+pub fn ReadTextFileResult::not_equal(Self, Self) -> Bool
+pub fn ReadTextFileResult::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) enum RequestPermissionOutcome {
+  Cancelled
+  Selected(SelectedPermissionOutcome)
+}
+pub fn RequestPermissionOutcome::equal(Self, Self) -> Bool
+pub fn RequestPermissionOutcome::not_equal(Self, Self) -> Bool
+pub fn RequestPermissionOutcome::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) struct RequestPermissionRequest {
+  session_id : String
+  tool_call : ToolCallUpdate
+  options : Array[PermissionOption]
+  meta : ProtocolNullable[@json.Json]
+}
+pub fn RequestPermissionRequest::equal(Self, Self) -> Bool
+pub fn RequestPermissionRequest::not_equal(Self, Self) -> Bool
+pub fn RequestPermissionRequest::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) struct RequestPermissionResponse {
+  outcome : RequestPermissionOutcome
+  meta : ProtocolNullable[@json.Json]
+}
+pub fn RequestPermissionResponse::equal(Self, Self) -> Bool
+pub fn RequestPermissionResponse::not_equal(Self, Self) -> Bool
+pub fn RequestPermissionResponse::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) struct ResourceLink {
+  annotations : ProtocolNullable[Annotations]
+  description : ProtocolNullable[String]
+  mime_type : ProtocolNullable[String]
+  name : String
+  size : ProtocolNullable[Int64]
+  title : ProtocolNullable[String]
+  uri : String
+  meta : ProtocolNullable[@json.Json]
+}
+pub fn ResourceLink::equal(Self, Self) -> Bool
+pub fn ResourceLink::not_equal(Self, Self) -> Bool
+pub fn ResourceLink::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Role {
+  User
+  Assistant
+}
+pub fn Role::equal(Self, Self) -> Bool
+pub fn Role::not_equal(Self, Self) -> Bool
+pub fn Role::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) struct SelectedPermissionOutcome {
+  option_id : String
+  meta : ProtocolNullable[@json.Json]
+}
+pub fn SelectedPermissionOutcome::equal(Self, Self) -> Bool
+pub fn SelectedPermissionOutcome::not_equal(Self, Self) -> Bool
+pub fn SelectedPermissionOutcome::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) struct SessionConfigBoolean {
+  current_value : Bool
+}
+pub fn SessionConfigBoolean::equal(Self, Self) -> Bool
+pub fn SessionConfigBoolean::not_equal(Self, Self) -> Bool
+pub fn SessionConfigBoolean::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) struct SessionConfigOption {
+  id : String
+  name : String
+  description : ProtocolNullable[String]
+  category : ProtocolNullable[SessionConfigOptionCategory]
+  kind : SessionConfigOptionKind
+  meta : ProtocolNullable[@json.Json]
+}
+pub fn SessionConfigOption::equal(Self, Self) -> Bool
+pub fn SessionConfigOption::not_equal(Self, Self) -> Bool
+pub fn SessionConfigOption::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) enum SessionConfigOptionCategory {
+  Mode
+  Model
+  ModelConfig
+  ThoughtLevel
+  Other(String)
+}
+pub fn SessionConfigOptionCategory::equal(Self, Self) -> Bool
+pub fn SessionConfigOptionCategory::not_equal(Self, Self) -> Bool
+pub fn SessionConfigOptionCategory::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) enum SessionConfigOptionKind {
+  Select(SessionConfigSelect)
+  Boolean(SessionConfigBoolean)
+}
+pub fn SessionConfigOptionKind::equal(Self, Self) -> Bool
+pub fn SessionConfigOptionKind::not_equal(Self, Self) -> Bool
+pub fn SessionConfigOptionKind::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) struct SessionConfigSelect {
+  current_value : String
+  options : SessionConfigSelectOptions
+}
+pub fn SessionConfigSelect::equal(Self, Self) -> Bool
+pub fn SessionConfigSelect::not_equal(Self, Self) -> Bool
+pub fn SessionConfigSelect::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) struct SessionConfigSelectGroup {
+  group : String
+  name : String
+  options : Array[SessionConfigSelectOption]
+  meta : ProtocolNullable[@json.Json]
+}
+pub fn SessionConfigSelectGroup::equal(Self, Self) -> Bool
+pub fn SessionConfigSelectGroup::not_equal(Self, Self) -> Bool
+pub fn SessionConfigSelectGroup::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) struct SessionConfigSelectOption {
+  value : String
+  name : String
+  description : ProtocolNullable[String]
+  meta : ProtocolNullable[@json.Json]
+}
+pub fn SessionConfigSelectOption::equal(Self, Self) -> Bool
+pub fn SessionConfigSelectOption::not_equal(Self, Self) -> Bool
+pub fn SessionConfigSelectOption::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) enum SessionConfigSelectOptions {
+  Ungrouped(Array[SessionConfigSelectOption])
+  Grouped(Array[SessionConfigSelectGroup])
+}
+pub fn SessionConfigSelectOptions::equal(Self, Self) -> Bool
+pub fn SessionConfigSelectOptions::not_equal(Self, Self) -> Bool
+pub fn SessionConfigSelectOptions::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) struct SessionInfo {
+  session_id : String
+  cwd : String
+  additional_directories : ProtocolNullable[Array[String]]
+  title : ProtocolNullable[String]
+  updated_at : ProtocolNullable[String]
+  meta : ProtocolNullable[@json.Json]
+}
+pub fn SessionInfo::equal(Self, Self) -> Bool
+pub fn SessionInfo::not_equal(Self, Self) -> Bool
+pub fn SessionInfo::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) struct SessionInfoUpdate {
+  title : ProtocolNullable[String]
+  updated_at : ProtocolNullable[String]
+  meta : ProtocolNullable[@json.Json]
+}
+pub fn SessionInfoUpdate::equal(Self, Self) -> Bool
+pub fn SessionInfoUpdate::not_equal(Self, Self) -> Bool
+pub fn SessionInfoUpdate::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) enum SessionUpdate {
+  UserMessageChunk(ContentChunk)
+  AgentMessageChunk(ContentChunk)
+  AgentThoughtChunk(ContentChunk)
+  ToolCall(ToolCall)
+  ToolCallUpdate(ToolCallUpdate)
+  Plan(Plan)
+  AvailableCommandsUpdate(AvailableCommandsUpdate)
+  CurrentModeUpdate(CurrentModeUpdate)
+  ConfigOptionUpdate(ConfigOptionUpdate)
+  SessionInfoUpdate(SessionInfoUpdate)
+  UsageUpdate(UsageUpdate)
+}
+pub fn SessionUpdate::equal(Self, Self) -> Bool
+pub fn SessionUpdate::not_equal(Self, Self) -> Bool
+pub fn SessionUpdate::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) struct SessionUpdateFold {
+  known_modes : Array[String]
+  user_messages : Array[SessionUpdateMessage]
+  agent_messages : Array[SessionUpdateMessage]
+  agent_thoughts : Array[SessionUpdateMessage]
+  tool_calls : Array[ToolCall]
+  plan : Plan?
+  available_commands : Array[AvailableCommand]
+  current_mode_id : String?
+  config_options : Array[SessionConfigOption]
+  session_title : ProtocolNullable[String]
+  session_updated_at : ProtocolNullable[String]
+  usage : UsageUpdate?
+}
+pub fn SessionUpdateFold::equal(Self, Self) -> Bool
+pub fn SessionUpdateFold::not_equal(Self, Self) -> Bool
+pub fn SessionUpdateFold::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) struct SessionUpdateMessage {
+  message_id : ProtocolNullable[String]
+  blocks : Array[ContentBlock]
+}
+pub fn SessionUpdateMessage::equal(Self, Self) -> Bool
+pub fn SessionUpdateMessage::not_equal(Self, Self) -> Bool
+pub fn SessionUpdateMessage::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Terminal {
+  terminal_id : String
+  meta : ProtocolNullable[@json.Json]
+}
+pub fn Terminal::equal(Self, Self) -> Bool
+pub fn Terminal::not_equal(Self, Self) -> Bool
+pub fn Terminal::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) struct TerminalCreateParams {
+  session_id : String
+  command : String
+  args : ProtocolNullable[Array[String]]
+  env : ProtocolNullable[Array[TerminalEnvVariable]]
+  cwd : ProtocolNullable[String]
+  output_byte_limit : ProtocolNullable[UInt64]
+  meta : ProtocolNullable[@json.Json]
+}
+pub fn TerminalCreateParams::equal(Self, Self) -> Bool
+pub fn TerminalCreateParams::not_equal(Self, Self) -> Bool
+pub fn TerminalCreateParams::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) struct TerminalCreateResult {
+  terminal_id : String
+  meta : ProtocolNullable[@json.Json]
+}
+pub fn TerminalCreateResult::equal(Self, Self) -> Bool
+pub fn TerminalCreateResult::not_equal(Self, Self) -> Bool
+pub fn TerminalCreateResult::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) struct TerminalEnvVariable {
+  name : String
+  value : String
+  meta : ProtocolNullable[@json.Json]
+}
+pub fn TerminalEnvVariable::equal(Self, Self) -> Bool
+pub fn TerminalEnvVariable::not_equal(Self, Self) -> Bool
+pub fn TerminalEnvVariable::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) struct TerminalExitStatus {
+  exit_code : ProtocolNullable[UInt64]
+  signal : ProtocolNullable[String]
+  meta : ProtocolNullable[@json.Json]
+}
+pub fn TerminalExitStatus::equal(Self, Self) -> Bool
+pub fn TerminalExitStatus::not_equal(Self, Self) -> Bool
+pub fn TerminalExitStatus::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) struct TerminalKillParams {
+  session_id : String
+  terminal_id : String
+  meta : ProtocolNullable[@json.Json]
+}
+pub fn TerminalKillParams::equal(Self, Self) -> Bool
+pub fn TerminalKillParams::not_equal(Self, Self) -> Bool
+pub fn TerminalKillParams::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) struct TerminalKillResult {
+  meta : ProtocolNullable[@json.Json]
+}
+pub fn TerminalKillResult::equal(Self, Self) -> Bool
+pub fn TerminalKillResult::not_equal(Self, Self) -> Bool
+pub fn TerminalKillResult::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) struct TerminalOutputParams {
+  session_id : String
+  terminal_id : String
+  meta : ProtocolNullable[@json.Json]
+}
+pub fn TerminalOutputParams::equal(Self, Self) -> Bool
+pub fn TerminalOutputParams::not_equal(Self, Self) -> Bool
+pub fn TerminalOutputParams::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) struct TerminalOutputResult {
+  output : String
+  truncated : Bool
+  exit_status : ProtocolNullable[TerminalExitStatus]
+  meta : ProtocolNullable[@json.Json]
+}
+pub fn TerminalOutputResult::equal(Self, Self) -> Bool
+pub fn TerminalOutputResult::not_equal(Self, Self) -> Bool
+pub fn TerminalOutputResult::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) struct TerminalReleaseParams {
+  session_id : String
+  terminal_id : String
+  meta : ProtocolNullable[@json.Json]
+}
+pub fn TerminalReleaseParams::equal(Self, Self) -> Bool
+pub fn TerminalReleaseParams::not_equal(Self, Self) -> Bool
+pub fn TerminalReleaseParams::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) struct TerminalReleaseResult {
+  meta : ProtocolNullable[@json.Json]
+}
+pub fn TerminalReleaseResult::equal(Self, Self) -> Bool
+pub fn TerminalReleaseResult::not_equal(Self, Self) -> Bool
+pub fn TerminalReleaseResult::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) struct TerminalWaitForExitParams {
+  session_id : String
+  terminal_id : String
+  meta : ProtocolNullable[@json.Json]
+}
+pub fn TerminalWaitForExitParams::equal(Self, Self) -> Bool
+pub fn TerminalWaitForExitParams::not_equal(Self, Self) -> Bool
+pub fn TerminalWaitForExitParams::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) struct TerminalWaitForExitResult {
+  exit_code : ProtocolNullable[UInt64]
+  signal : ProtocolNullable[String]
+  meta : ProtocolNullable[@json.Json]
+}
+pub fn TerminalWaitForExitResult::equal(Self, Self) -> Bool
+pub fn TerminalWaitForExitResult::not_equal(Self, Self) -> Bool
+pub fn TerminalWaitForExitResult::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) struct TextContent {
+  annotations : ProtocolNullable[Annotations]
+  text : String
+  meta : ProtocolNullable[@json.Json]
+}
+pub fn TextContent::equal(Self, Self) -> Bool
+pub fn TextContent::not_equal(Self, Self) -> Bool
+pub fn TextContent::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) struct TextResourceContents {
+  mime_type : ProtocolNullable[String]
+  text : String
+  uri : String
+  meta : ProtocolNullable[@json.Json]
+}
+pub fn TextResourceContents::equal(Self, Self) -> Bool
+pub fn TextResourceContents::not_equal(Self, Self) -> Bool
+pub fn TextResourceContents::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) struct ToolCall {
+  tool_call_id : String
+  title : String
+  kind : ProtocolNullable[ToolKind]
+  status : ProtocolNullable[ToolCallStatus]
+  content : ProtocolNullable[Array[ToolCallContent]]
+  locations : ProtocolNullable[Array[ToolCallLocation]]
+  raw_input : ProtocolNullable[@json.Json]
+  raw_output : ProtocolNullable[@json.Json]
+  meta : ProtocolNullable[@json.Json]
+}
+pub fn ToolCall::equal(Self, Self) -> Bool
+pub fn ToolCall::not_equal(Self, Self) -> Bool
+pub fn ToolCall::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) enum ToolCallContent {
+  Content(Content)
+  Diff(Diff)
+  Terminal(Terminal)
+}
+pub fn ToolCallContent::equal(Self, Self) -> Bool
+pub fn ToolCallContent::not_equal(Self, Self) -> Bool
+pub fn ToolCallContent::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) struct ToolCallLocation {
+  path : String
+  line : ProtocolNullable[UInt64]
+  meta : ProtocolNullable[@json.Json]
+}
+pub fn ToolCallLocation::equal(Self, Self) -> Bool
+pub fn ToolCallLocation::not_equal(Self, Self) -> Bool
+pub fn ToolCallLocation::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) enum ToolCallStatus {
+  Pending
+  InProgress
+  Completed
+  Failed
+}
+pub fn ToolCallStatus::equal(Self, Self) -> Bool
+pub fn ToolCallStatus::not_equal(Self, Self) -> Bool
+pub fn ToolCallStatus::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) struct ToolCallUpdate {
+  tool_call_id : String
+  kind : ProtocolNullable[ToolKind]
+  status : ProtocolNullable[ToolCallStatus]
+  title : ProtocolNullable[String]
+  content : ProtocolNullable[Array[ToolCallContent]]
+  locations : ProtocolNullable[Array[ToolCallLocation]]
+  raw_input : ProtocolNullable[@json.Json]
+  raw_output : ProtocolNullable[@json.Json]
+  meta : ProtocolNullable[@json.Json]
+}
+pub fn ToolCallUpdate::equal(Self, Self) -> Bool
+pub fn ToolCallUpdate::not_equal(Self, Self) -> Bool
+pub fn ToolCallUpdate::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) enum ToolKind {
+  Read
+  Edit
+  Delete
+  Move
+  Search
+  Execute
+  Think
+  Fetch
+  SwitchMode
+  Other
+}
+pub fn ToolKind::equal(Self, Self) -> Bool
+pub fn ToolKind::not_equal(Self, Self) -> Bool
+pub fn ToolKind::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) struct UnstructuredCommandInput {
+  hint : String
+  meta : ProtocolNullable[@json.Json]
+}
+pub fn UnstructuredCommandInput::equal(Self, Self) -> Bool
+pub fn UnstructuredCommandInput::not_equal(Self, Self) -> Bool
+pub fn UnstructuredCommandInput::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) struct UsageUpdate {
+  used : UInt64
+  size : UInt64
+  cost : ProtocolNullable[Cost]
+  meta : ProtocolNullable[@json.Json]
+}
+pub fn UsageUpdate::equal(Self, Self) -> Bool
+pub fn UsageUpdate::not_equal(Self, Self) -> Bool
+pub fn UsageUpdate::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) struct WriteTextFileParams {
+  session_id : String
+  path : String
+  content : String
+  meta : ProtocolNullable[@json.Json]
+}
+pub fn WriteTextFileParams::equal(Self, Self) -> Bool
+pub fn WriteTextFileParams::not_equal(Self, Self) -> Bool
+pub fn WriteTextFileParams::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) struct WriteTextFileResult {
+  meta : ProtocolNullable[@json.Json]
+}
+pub fn WriteTextFileResult::equal(Self, Self) -> Bool
+pub fn WriteTextFileResult::not_equal(Self, Self) -> Bool
+pub fn WriteTextFileResult::to_repr(Self) -> @debug.Repr
+
+// Type aliases
+pub type ElicitationId = String
+
+pub type MessageId = String
+
+pub type PermissionOptionId = String
+
+pub type SessionConfigGroupId = String
+
+pub type SessionConfigId = String
+
+pub type SessionConfigValueId = String
+
+pub type SessionId = String
+
+pub type SessionModeId = String
+
+pub type TerminalId = String
+
+pub type ToolCallId = String
+
+// Traits

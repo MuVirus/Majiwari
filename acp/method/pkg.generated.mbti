@@ -1,0 +1,47 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "MuVirus/acp/method"
+
+import {
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub fn acp_v1_method_manifest() -> Array[AcpV1Method]
+
+pub fn acp_v1_unstable_method_manifest() -> Array[AcpV1Method]
+
+// Errors
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) struct AcpV1Method {
+  method_name : String
+  direction : AcpV1MethodDirection
+  kind : AcpV1MethodKind
+}
+pub fn AcpV1Method::equal(Self, Self) -> Bool
+pub fn AcpV1Method::not_equal(Self, Self) -> Bool
+pub fn AcpV1Method::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) enum AcpV1MethodDirection {
+  ClientToAgent
+  AgentToClient
+  Bidirectional
+}
+pub fn AcpV1MethodDirection::equal(Self, Self) -> Bool
+pub fn AcpV1MethodDirection::not_equal(Self, Self) -> Bool
+pub fn AcpV1MethodDirection::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) enum AcpV1MethodKind {
+  Request
+  Notification
+}
+pub fn AcpV1MethodKind::equal(Self, Self) -> Bool
+pub fn AcpV1MethodKind::not_equal(Self, Self) -> Bool
+pub fn AcpV1MethodKind::to_repr(Self) -> @debug.Repr
+
+// Type aliases
+
+// Traits

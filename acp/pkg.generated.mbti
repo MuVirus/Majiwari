@@ -1,0 +1,1021 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "MuVirus/acp"
+
+import {
+  "MuVirus/acp/agent",
+  "MuVirus/acp/client",
+  "MuVirus/acp/connection",
+  "MuVirus/acp/error",
+  "MuVirus/acp/jsonrpc",
+  "MuVirus/acp/method",
+  "MuVirus/acp/protocol/session",
+  "MuVirus/acp/runtime",
+  "MuVirus/acp/transport",
+  "colmugx/reader",
+  "moonbitlang/async",
+  "moonbitlang/core/json",
+}
+
+// Values
+pub const JSON_RPC_VERSION : String = "2.0"
+
+pub fn acp_v1_method_manifest() -> Array[@method.AcpV1Method]
+
+pub fn acp_v1_unstable_method_manifest() -> Array[@method.AcpV1Method]
+
+pub fn agent_adapter_state_new(protocol~ : @MuVirus/acp/agent/protocol.AgentProtocolState) -> @agent.AgentAdapterState
+
+pub fn agent_auth_capabilities_from_json(@json.Json, path? : String) -> @MuVirus/acp/protocol.AgentAuthCapabilities raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn agent_auth_capabilities_to_json(@MuVirus/acp/protocol.AgentAuthCapabilities) -> @json.Json raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn agent_auth_service(methods~ : Array[@MuVirus/acp/protocol.AuthMethod], authenticate~ : async (@agent.AgentContext, @MuVirus/acp/protocol.AuthenticateParams) -> @MuVirus/acp/protocol.AuthenticateResult, logout? : async (@agent.AgentContext, @MuVirus/acp/protocol.LogoutParams) -> @MuVirus/acp/protocol.LogoutResult) -> @agent.AgentAuthService raise @error.AgentCompositionError
+
+pub fn agent_capabilities_from_json(@json.Json, path? : String) -> @MuVirus/acp/protocol.AgentCapabilities raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn agent_capabilities_to_json(@MuVirus/acp/protocol.AgentCapabilities) -> @json.Json raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn agent_context(request_broker~ : async (@MuVirus/acp/client/message.ClientRequest) -> Result[@agent.AgentOutboundReply, @agent.AgentContextError], notification_broker~ : async (@MuVirus/acp/client/message.ClientNotification) -> Result[Unit, @agent.AgentContextError], client_info? : () -> @MuVirus/acp/protocol.ProtocolNullable[@MuVirus/acp/protocol.Implementation]) -> @agent.AgentContext
+
+pub fn[C] agent_context_over_channel(channel~ : @connection.RuntimeOutboundChannel[C]) -> @agent.AgentContext
+
+pub fn agent_endpoint_from_spec(@agent.AgentSpec) -> @agent.AgentEndpoint
+
+pub fn agent_mcp_capabilities_from_json(@json.Json, path? : String) -> @MuVirus/acp/protocol.AgentMcpCapabilities raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn agent_mcp_capabilities_to_json(@MuVirus/acp/protocol.AgentMcpCapabilities) -> @json.Json raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn[Env] agent_program(@reader.Reader[Env, Result[@agent.AgentSpec, @error.AgentCompositionError]]) -> @reader.Reader[Env, Result[@agent.AgentEndpoint, @error.AgentCompositionError]]
+
+pub fn[Env] agent_program_from((Env) -> Result[@agent.AgentSpec, @error.AgentCompositionError]) -> @reader.Reader[Env, Result[@agent.AgentEndpoint, @error.AgentCompositionError]]
+
+pub fn agent_prompt_capabilities_from_json(@json.Json, path? : String) -> @MuVirus/acp/protocol.AgentPromptCapabilities raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn agent_prompt_capabilities_to_json(@MuVirus/acp/protocol.AgentPromptCapabilities) -> @json.Json raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn agent_protocol_state_new(config~ : @MuVirus/acp/agent/protocol.AgentProtocolConfig) -> @MuVirus/acp/agent/protocol.AgentProtocolState
+
+pub fn agent_runtime_owner_port(endpoint~ : @agent.AgentEndpoint, context~ : @agent.AgentContext, initial_state~ : @agent.AgentAdapterState) -> @connection.RuntimeOwnerPort[@agent.AgentAdapterState, @agent.AgentAdapterInvocation, @agent.AgentAdapterCompletion, @agent.AgentAdapterCommand]
+
+pub async fn agent_runtime_run(endpoint~ : @agent.AgentEndpoint, context~ : @agent.AgentContext, initial_state~ : @agent.AgentAdapterState, ports~ : @runtime.RuntimePorts, options~ : @runtime.RuntimeOptions) -> Unit
+
+pub async fn agent_serve_stdio(endpoint~ : @agent.AgentEndpoint, context~ : @agent.AgentContext, initial_state~ : @agent.AgentAdapterState, options? : @runtime.RuntimeOptions, trace? : (@runtime.RuntimeTraceEvent) -> Unit) -> Unit
+
+pub async fn agent_serve_stdio_with_outbound(endpoint~ : @agent.AgentEndpoint, context_factory~ : (@connection.RuntimeOutboundChannel[@agent.AgentAdapterCompletion]) -> @agent.AgentContext, initial_state~ : @agent.AgentAdapterState, options? : @runtime.RuntimeOptions, trace? : (@runtime.RuntimeTraceEvent) -> Unit) -> Unit
+
+pub fn agent_session_capabilities_from_json(@json.Json, path? : String) -> @MuVirus/acp/protocol.AgentSessionCapabilities raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn agent_session_capabilities_to_json(@MuVirus/acp/protocol.AgentSessionCapabilities) -> @json.Json raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn agent_session_service(new_session~ : async (@agent.AgentContext, @session.NewSessionParams) -> @session.NewSessionResult, prompt~ : async (@agent.AgentContext, @session.PromptParams) -> @session.PromptResult, cancel~ : async (@agent.AgentContext, @session.CancelParams) -> Unit, load? : async (@agent.AgentContext, @session.LoadSessionParams) -> @session.LoadSessionResult, resume_session? : async (@agent.AgentContext, @session.ResumeSessionParams) -> @session.ResumeSessionResult, fork_session? : async (@agent.AgentContext, @session.ForkSessionParams) -> @session.ForkSessionResult, list? : async (@agent.AgentContext, @session.ListSessionsParams) -> @session.ListSessionsResult, delete? : async (@agent.AgentContext, @session.DeleteSessionParams) -> @session.DeleteSessionResult, close? : async (@agent.AgentContext, @session.CloseSessionParams) -> @session.CloseSessionResult, set_mode? : async (@agent.AgentContext, @session.SetSessionModeParams) -> @session.SetSessionModeResult, set_config_option? : async (@agent.AgentContext, @session.SetSessionConfigOptionParams) -> @session.SetSessionConfigOptionResult) -> @agent.AgentSessionService
+
+pub fn agent_spec(info~ : @MuVirus/acp/protocol.Implementation, sessions~ : @agent.AgentSessionService, support~ : @agent.AgentSupport, auth? : @agent.AgentAuthService) -> Result[@agent.AgentSpec, @error.AgentCompositionError]
+
+pub fn agent_support(prompt_image? : Bool, prompt_audio? : Bool, prompt_embedded_context? : Bool, mcp_http? : Bool, mcp_sse? : Bool, additional_directories? : Bool) -> @agent.AgentSupport
+
+pub fn annotations_from_json(@json.Json, path? : String) -> @MuVirus/acp/protocol.Annotations raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn annotations_to_json(@MuVirus/acp/protocol.Annotations) -> @json.Json raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn audio_content_from_json(@json.Json, path? : String) -> @MuVirus/acp/protocol.AudioContent raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn audio_content_to_json(@MuVirus/acp/protocol.AudioContent) -> @json.Json raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn auth_method_from_json(@json.Json, path? : String) -> @MuVirus/acp/protocol.AuthMethod raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn auth_method_to_json(@MuVirus/acp/protocol.AuthMethod) -> @json.Json raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn authenticate_params_from_json(@json.Json, path? : String) -> @MuVirus/acp/protocol.AuthenticateParams raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn authenticate_params_to_json(@MuVirus/acp/protocol.AuthenticateParams) -> @json.Json raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn authenticate_result_from_json(@json.Json, path? : String) -> @MuVirus/acp/protocol.AuthenticateResult raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn authenticate_result_to_json(@MuVirus/acp/protocol.AuthenticateResult) -> @json.Json raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn available_command_input_from_json(@json.Json, path? : String) -> @MuVirus/acp/protocol.AvailableCommandInput raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn available_command_input_to_json(@MuVirus/acp/protocol.AvailableCommandInput) -> @json.Json raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn available_commands_update_from_json(@json.Json, path? : String) -> @MuVirus/acp/protocol.AvailableCommandsUpdate raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn available_commands_update_to_json(@MuVirus/acp/protocol.AvailableCommandsUpdate) -> @json.Json raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn blob_resource_contents_from_json(@json.Json, path? : String) -> @MuVirus/acp/protocol.BlobResourceContents raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn blob_resource_contents_to_json(@MuVirus/acp/protocol.BlobResourceContents) -> @json.Json raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn cancel_params_from_json(@json.Json, path? : String) -> @session.CancelParams raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn cancel_params_to_json(@session.CancelParams) -> @json.Json raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn capability_marker_from_json(@json.Json, path? : String) -> @MuVirus/acp/protocol.CapabilityMarker raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn capability_marker_to_json(@MuVirus/acp/protocol.CapabilityMarker) -> @json.Json raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn client_adapter_state_new(protocol~ : @MuVirus/acp/client/protocol.ClientProtocolState) -> @client.ClientAdapterState
+
+pub fn client_capabilities_from_json(@json.Json, path? : String) -> @MuVirus/acp/protocol.ClientCapabilities raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn client_capabilities_to_json(@MuVirus/acp/protocol.ClientCapabilities) -> @json.Json raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn client_config_option_capabilities_from_json(@json.Json, path? : String) -> @MuVirus/acp/protocol.ClientConfigOptionCapabilities raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn client_config_option_capabilities_to_json(@MuVirus/acp/protocol.ClientConfigOptionCapabilities) -> @json.Json raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub async fn client_connect_process(endpoint_factory~ : (@connection.RuntimeOutboundChannel[@client.ClientAdapterCompletion]) -> @client.ClientEndpoint, initial_state~ : @client.ClientAdapterState, handlers~ : @runtime.RuntimeHandlerPort, command~ : String, args? : Array[String], extra_env? : Map[String, String], inherit_env? : Bool, cwd? : StringView, spawned? : (@runtime.RuntimeProcessPorts) -> Unit, options? : @runtime.RuntimeOptions, trace? : (@runtime.RuntimeTraceEvent) -> Unit) -> Unit
+
+pub fn client_connection(request_broker~ : async (@MuVirus/acp/agent/message.AgentRequest) -> Result[@client.ClientReply, @client.ClientConnectionError], notification_broker~ : (@MuVirus/acp/agent/message.AgentNotification) -> Result[Unit, @client.ClientConnectionError]) -> @client.ClientConnection
+
+pub fn[C] client_connection_over_channel(channel~ : @connection.RuntimeOutboundChannel[C]) -> @client.ClientConnection
+
+pub fn client_elicitation_capabilities_from_json(@json.Json, path? : String) -> @MuVirus/acp/protocol.ClientElicitationCapabilities raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn client_elicitation_capabilities_to_json(@MuVirus/acp/protocol.ClientElicitationCapabilities) -> @json.Json raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn client_elicitation_service(form? : async (@MuVirus/acp/protocol.ElicitationFormParams) -> @MuVirus/acp/protocol.ElicitationCreateResult, url? : async (@MuVirus/acp/protocol.ElicitationUrlParams) -> @MuVirus/acp/protocol.ElicitationCreateResult, complete? : async (@MuVirus/acp/protocol.ElicitationCompleteParams) -> Unit) -> @client.ClientElicitationService raise @error.ClientCompositionError
+
+pub fn client_file_system_capabilities_from_json(@json.Json, path? : String) -> @MuVirus/acp/protocol.ClientFileSystemCapabilities raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn client_file_system_capabilities_to_json(@MuVirus/acp/protocol.ClientFileSystemCapabilities) -> @json.Json raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn client_file_system_service(read? : async (@MuVirus/acp/protocol.ReadTextFileParams) -> @MuVirus/acp/protocol.ReadTextFileResult, write? : async (@MuVirus/acp/protocol.WriteTextFileParams) -> @MuVirus/acp/protocol.WriteTextFileResult) -> @client.ClientFileSystemService raise @error.ClientCompositionError
+
+pub fn[Env] client_program(@reader.Reader[Env, Result[@client.ClientSpec, @error.ClientCompositionError]]) -> @reader.Reader[Env, Result[@client.ClientEndpoint, @error.ClientCompositionError]]
+
+pub fn[Env] client_program_from((Env) -> Result[@client.ClientSpec, @error.ClientCompositionError]) -> @reader.Reader[Env, Result[@client.ClientEndpoint, @error.ClientCompositionError]]
+
+pub fn client_protocol_state_new(capabilities~ : @MuVirus/acp/protocol.ProtocolNullable[@MuVirus/acp/protocol.ClientCapabilities]) -> @MuVirus/acp/client/protocol.ClientProtocolState
+
+pub fn client_protocol_state_ready(capabilities~ : @MuVirus/acp/protocol.ProtocolNullable[@MuVirus/acp/protocol.ClientCapabilities]) -> @MuVirus/acp/client/protocol.ClientProtocolState
+
+pub fn client_runtime_owner_port(endpoint~ : @client.ClientEndpoint, initial_state~ : @client.ClientAdapterState) -> @connection.RuntimeOwnerPort[@client.ClientAdapterState, @client.ClientAdapterInvocation, @client.ClientAdapterCompletion, @client.ClientAdapterCommand]
+
+pub async fn client_runtime_run(endpoint~ : @client.ClientEndpoint, initial_state~ : @client.ClientAdapterState, ports~ : @runtime.RuntimePorts, options~ : @runtime.RuntimeOptions) -> Unit
+
+pub fn client_session_capabilities_from_json(@json.Json, path? : String) -> @MuVirus/acp/protocol.ClientSessionCapabilities raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn client_session_capabilities_to_json(@MuVirus/acp/protocol.ClientSessionCapabilities) -> @json.Json raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn client_session_service(session_update~ : async (@session.SessionUpdateParams) -> Unit, request_permission~ : async (@MuVirus/acp/protocol.RequestPermissionRequest) -> @MuVirus/acp/protocol.RequestPermissionResponse) -> @client.ClientSessionService
+
+pub fn client_session_service_with_request_id(session_update~ : async (@session.SessionUpdateParams) -> Unit, request_permission~ : async (@jsonrpc.RequestId, @MuVirus/acp/protocol.RequestPermissionRequest) -> @MuVirus/acp/protocol.RequestPermissionResponse) -> @client.ClientSessionService
+
+pub fn client_spec(info~ : @MuVirus/acp/protocol.Implementation, session~ : @client.ClientSessionService, file_system? : @client.ClientFileSystemService, terminal? : @client.ClientTerminalService, elicitation? : @client.ClientElicitationService) -> Result[@client.ClientSpec, @error.ClientCompositionError]
+
+pub fn client_terminal_service(create~ : async (@MuVirus/acp/protocol.TerminalCreateParams) -> @MuVirus/acp/protocol.TerminalCreateResult, output~ : async (@MuVirus/acp/protocol.TerminalOutputParams) -> @MuVirus/acp/protocol.TerminalOutputResult, wait_for_exit~ : async (@MuVirus/acp/protocol.TerminalWaitForExitParams) -> @MuVirus/acp/protocol.TerminalWaitForExitResult, kill~ : async (@MuVirus/acp/protocol.TerminalKillParams) -> @MuVirus/acp/protocol.TerminalKillResult, release~ : async (@MuVirus/acp/protocol.TerminalReleaseParams) -> @MuVirus/acp/protocol.TerminalReleaseResult) -> @client.ClientTerminalService
+
+pub fn close_session_params_from_json(@json.Json, path? : String) -> @session.CloseSessionParams raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn close_session_params_to_json(@session.CloseSessionParams) -> @json.Json raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn close_session_result_from_json(@json.Json, path? : String) -> @session.CloseSessionResult raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn close_session_result_to_json(@session.CloseSessionResult) -> @json.Json raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn config_option_update_from_json(@json.Json, path? : String) -> @MuVirus/acp/protocol.ConfigOptionUpdate raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn config_option_update_to_json(@MuVirus/acp/protocol.ConfigOptionUpdate) -> @json.Json raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub async fn[S, I, C, E] connection_runtime_run_owner(@runtime.RuntimePorts, @runtime.RuntimeOptions, @connection.RuntimeOwnerPort[S, I, C, E]) -> Unit
+
+pub async fn[S, I, C, E] connection_runtime_run_owner_with_outbound(@runtime.RuntimePorts, @runtime.RuntimeOptions, (@connection.RuntimeOutboundChannel[C]) -> @connection.RuntimeOwnerPort[S, I, C, E]) -> Unit
+
+pub fn content_block_from_json(@json.Json, path? : String) -> @MuVirus/acp/protocol.ContentBlock raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn content_block_to_json(@MuVirus/acp/protocol.ContentBlock) -> @json.Json raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn content_chunk_from_json(@json.Json, path? : String) -> @MuVirus/acp/protocol.ContentChunk raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn content_chunk_to_json(@MuVirus/acp/protocol.ContentChunk) -> @json.Json raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn content_from_json(@json.Json, path? : String) -> @MuVirus/acp/protocol.Content raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn content_to_json(@MuVirus/acp/protocol.Content) -> @json.Json raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn cost_from_json(@json.Json, path? : String) -> @MuVirus/acp/protocol.Cost raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn cost_to_json(@MuVirus/acp/protocol.Cost) -> @json.Json raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn current_mode_update_from_json(@json.Json, path? : String) -> @MuVirus/acp/protocol.CurrentModeUpdate raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn current_mode_update_to_json(@MuVirus/acp/protocol.CurrentModeUpdate) -> @json.Json raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn decode_agent_notification(String, @json.Json?) -> @MuVirus/acp/agent/message.AgentNotification raise @MuVirus/acp/agent/message.AgentMessageError
+
+pub fn decode_agent_request(String, @json.Json?) -> @MuVirus/acp/agent/message.AgentRequest raise @MuVirus/acp/agent/message.AgentMessageError
+
+pub fn decode_client_notification(String, @json.Json?) -> @MuVirus/acp/client/message.ClientNotification raise @MuVirus/acp/client/message.ClientMessageError
+
+pub fn decode_client_request(String, @json.Json?) -> @MuVirus/acp/client/message.ClientRequest raise @MuVirus/acp/client/message.ClientMessageError
+
+pub fn delete_session_params_from_json(@json.Json, path? : String) -> @session.DeleteSessionParams raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn delete_session_params_to_json(@session.DeleteSessionParams) -> @json.Json raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn delete_session_result_from_json(@json.Json, path? : String) -> @session.DeleteSessionResult raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn delete_session_result_to_json(@session.DeleteSessionResult) -> @json.Json raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn diff_from_json(@json.Json, path? : String) -> @MuVirus/acp/protocol.Diff raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn diff_to_json(@MuVirus/acp/protocol.Diff) -> @json.Json raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn elicitation_complete_params_from_json(@json.Json, path? : String) -> @MuVirus/acp/protocol.ElicitationCompleteParams raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn elicitation_complete_params_to_json(@MuVirus/acp/protocol.ElicitationCompleteParams) -> @json.Json raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn elicitation_create_params_from_json(@json.Json, path? : String) -> @MuVirus/acp/protocol.ElicitationCreateParams raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn elicitation_create_params_to_json(@MuVirus/acp/protocol.ElicitationCreateParams) -> @json.Json raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn elicitation_create_result_from_json(@json.Json, path? : String) -> @MuVirus/acp/protocol.ElicitationCreateResult raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn elicitation_create_result_to_json(@MuVirus/acp/protocol.ElicitationCreateResult) -> @json.Json raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn embedded_resource_from_json(@json.Json, path? : String) -> @MuVirus/acp/protocol.EmbeddedResource raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn embedded_resource_resource_from_json(@json.Json, path? : String) -> @MuVirus/acp/protocol.EmbeddedResourceResource raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn embedded_resource_resource_to_json(@MuVirus/acp/protocol.EmbeddedResourceResource) -> @json.Json raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn embedded_resource_to_json(@MuVirus/acp/protocol.EmbeddedResource) -> @json.Json raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn fork_session_params_from_json(@json.Json, path? : String) -> @session.ForkSessionParams raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn fork_session_params_to_json(@session.ForkSessionParams) -> @json.Json raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn fork_session_result_from_json(@json.Json, path? : String) -> @session.ForkSessionResult raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn fork_session_result_to_json(@session.ForkSessionResult) -> @json.Json raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn framing_feed(@transport.FramingState, Bytes) -> @transport.FramingStep raise @transport.FramingError
+
+pub fn framing_finish(@transport.FramingState) -> @transport.FramingStep raise @transport.FramingError
+
+pub fn framing_state(max_frame_bytes~ : Int32) -> @transport.FramingState raise @transport.FramingError
+
+pub fn image_content_from_json(@json.Json, path? : String) -> @MuVirus/acp/protocol.ImageContent raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn image_content_to_json(@MuVirus/acp/protocol.ImageContent) -> @json.Json raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn implementation_from_json(@json.Json, path? : String) -> @MuVirus/acp/protocol.Implementation raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn implementation_to_json(@MuVirus/acp/protocol.Implementation) -> @json.Json raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn initialize_params_from_json(@json.Json, path? : String) -> @MuVirus/acp/protocol.InitializeParams raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn initialize_params_to_json(@MuVirus/acp/protocol.InitializeParams) -> @json.Json raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn initialize_result_from_json(@json.Json, path? : String) -> @MuVirus/acp/protocol.InitializeResult raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn initialize_result_to_json(@MuVirus/acp/protocol.InitializeResult) -> @json.Json raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn jsonrpc_decode(String) -> @jsonrpc.JsonRpcMessage raise @jsonrpc.JsonRpcCodecError
+
+pub fn jsonrpc_decode_int64(Double, String?, path~ : String) -> Int64 raise @jsonrpc.JsonRpcCodecError
+
+pub fn jsonrpc_decode_json(@json.Json) -> @jsonrpc.JsonRpcMessage raise @jsonrpc.JsonRpcCodecError
+
+pub fn jsonrpc_encode(@jsonrpc.JsonRpcMessage) -> String raise @jsonrpc.JsonRpcCodecError
+
+pub fn jsonrpc_to_json(@jsonrpc.JsonRpcMessage) -> @json.Json raise @jsonrpc.JsonRpcCodecError
+
+pub fn list_sessions_params_from_json(@json.Json, path? : String) -> @session.ListSessionsParams raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn list_sessions_params_to_json(@session.ListSessionsParams) -> @json.Json raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn list_sessions_result_from_json(@json.Json, path? : String) -> @session.ListSessionsResult raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn list_sessions_result_to_json(@session.ListSessionsResult) -> @json.Json raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn load_session_params_from_json(@json.Json, path? : String) -> @session.LoadSessionParams raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn load_session_params_to_json(@session.LoadSessionParams) -> @json.Json raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn load_session_result_from_json(@json.Json, path? : String) -> @session.LoadSessionResult raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn load_session_result_to_json(@session.LoadSessionResult) -> @json.Json raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn logout_params_from_json(@json.Json, path? : String) -> @MuVirus/acp/protocol.LogoutParams raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn logout_params_to_json(@MuVirus/acp/protocol.LogoutParams) -> @json.Json raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn logout_result_from_json(@json.Json, path? : String) -> @MuVirus/acp/protocol.LogoutResult raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn logout_result_to_json(@MuVirus/acp/protocol.LogoutResult) -> @json.Json raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn mcp_server_from_json(@json.Json, path? : String) -> @MuVirus/acp/protocol.McpServer raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn mcp_server_to_json(@MuVirus/acp/protocol.McpServer) -> @json.Json raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn new_session_params_from_json(@json.Json, path? : String) -> @session.NewSessionParams raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn new_session_params_to_json(@session.NewSessionParams) -> @json.Json raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn new_session_result_from_json(@json.Json, path? : String) -> @session.NewSessionResult raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn new_session_result_to_json(@session.NewSessionResult) -> @json.Json raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn permission_option_from_json(@json.Json, path? : String) -> @MuVirus/acp/protocol.PermissionOption raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn permission_option_to_json(@MuVirus/acp/protocol.PermissionOption) -> @json.Json raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn plan_entry_from_json(@json.Json, path? : String) -> @MuVirus/acp/protocol.PlanEntry raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn plan_entry_to_json(@MuVirus/acp/protocol.PlanEntry) -> @json.Json raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn plan_from_json(@json.Json, path? : String) -> @MuVirus/acp/protocol.Plan raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn plan_to_json(@MuVirus/acp/protocol.Plan) -> @json.Json raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn prompt_params_from_json(@json.Json, path? : String) -> @session.PromptParams raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn prompt_params_to_json(@session.PromptParams) -> @json.Json raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn prompt_result_from_json(@json.Json, path? : String) -> @session.PromptResult raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn prompt_result_to_json(@session.PromptResult) -> @json.Json raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn read_text_file_params_from_json(@json.Json, path? : String) -> @MuVirus/acp/protocol.ReadTextFileParams raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn read_text_file_params_to_json(@MuVirus/acp/protocol.ReadTextFileParams) -> @json.Json raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn read_text_file_result_from_json(@json.Json, path? : String) -> @MuVirus/acp/protocol.ReadTextFileResult raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn read_text_file_result_to_json(@MuVirus/acp/protocol.ReadTextFileResult) -> @json.Json raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn request_permission_outcome_from_json(@json.Json, path? : String) -> @MuVirus/acp/protocol.RequestPermissionOutcome raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn request_permission_outcome_to_json(@MuVirus/acp/protocol.RequestPermissionOutcome) -> @json.Json raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn request_permission_request_from_json(@json.Json, path? : String) -> @MuVirus/acp/protocol.RequestPermissionRequest raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn request_permission_request_to_json(@MuVirus/acp/protocol.RequestPermissionRequest) -> @json.Json raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn request_permission_response_from_json(@json.Json, path? : String) -> @MuVirus/acp/protocol.RequestPermissionResponse raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn request_permission_response_to_json(@MuVirus/acp/protocol.RequestPermissionResponse) -> @json.Json raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn resource_link_from_json(@json.Json, path? : String) -> @MuVirus/acp/protocol.ResourceLink raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn resource_link_to_json(@MuVirus/acp/protocol.ResourceLink) -> @json.Json raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn resume_session_params_from_json(@json.Json, path? : String) -> @session.ResumeSessionParams raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn resume_session_params_to_json(@session.ResumeSessionParams) -> @json.Json raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn resume_session_result_from_json(@json.Json, path? : String) -> @session.ResumeSessionResult raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn resume_session_result_to_json(@session.ResumeSessionResult) -> @json.Json raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn runtime_default_options() -> @runtime.RuntimeOptions
+
+pub async fn[G] runtime_process_ports(@async.TaskGroup[G], handlers~ : @runtime.RuntimeHandlerPort, command~ : String, args? : Array[String], extra_env? : Map[String, String], inherit_env? : Bool, cwd? : StringView, cancel_outbound? : (async (@jsonrpc.RequestId) -> Unit)?, trace? : (@runtime.RuntimeTraceEvent) -> Unit) -> @runtime.RuntimeProcessPorts raise @runtime.RuntimeError
+
+pub fn runtime_request_id_text(@jsonrpc.RequestId) -> String
+
+pub fn runtime_stderr_trace(@runtime.RuntimeTraceEvent) -> Unit
+
+pub fn runtime_stdio_ports(trace? : (@runtime.RuntimeTraceEvent) -> Unit) -> @runtime.RuntimePorts
+
+pub fn runtime_trace_event(String, String, String, String, String) -> @runtime.RuntimeTraceEvent
+
+pub fn runtime_validate_options(@runtime.RuntimeOptions) -> Unit raise @runtime.RuntimeError
+
+pub fn selected_permission_outcome_from_json(@json.Json, path? : String) -> @MuVirus/acp/protocol.SelectedPermissionOutcome raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn selected_permission_outcome_to_json(@MuVirus/acp/protocol.SelectedPermissionOutcome) -> @json.Json raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn session_config_option_category_from_json(@json.Json, path? : String) -> @MuVirus/acp/protocol.SessionConfigOptionCategory raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn session_config_option_category_to_json(@MuVirus/acp/protocol.SessionConfigOptionCategory) -> @json.Json
+
+pub fn session_config_option_from_json(@json.Json, path? : String) -> @MuVirus/acp/protocol.SessionConfigOption raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn session_config_option_to_json(@MuVirus/acp/protocol.SessionConfigOption) -> @json.Json raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn session_config_select_group_from_json(@json.Json, path? : String) -> @MuVirus/acp/protocol.SessionConfigSelectGroup raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn session_config_select_group_to_json(@MuVirus/acp/protocol.SessionConfigSelectGroup) -> @json.Json raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn session_config_select_option_from_json(@json.Json, path? : String) -> @MuVirus/acp/protocol.SessionConfigSelectOption raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn session_config_select_option_to_json(@MuVirus/acp/protocol.SessionConfigSelectOption) -> @json.Json raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn session_config_select_options_from_json(@json.Json, path? : String) -> @MuVirus/acp/protocol.SessionConfigSelectOptions raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn session_config_select_options_to_json(@MuVirus/acp/protocol.SessionConfigSelectOptions) -> @json.Json raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn session_info_from_json(@json.Json, path? : String) -> @MuVirus/acp/protocol.SessionInfo raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn session_info_to_json(@MuVirus/acp/protocol.SessionInfo) -> @json.Json raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn session_info_update_from_json(@json.Json, path? : String) -> @MuVirus/acp/protocol.SessionInfoUpdate raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn session_info_update_to_json(@MuVirus/acp/protocol.SessionInfoUpdate) -> @json.Json raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn session_mode_from_json(@json.Json, path? : String) -> @session.SessionMode raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn session_mode_state_from_json(@json.Json, path? : String) -> @session.SessionModeState raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn session_mode_state_to_json(@session.SessionModeState) -> @json.Json raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn session_mode_to_json(@session.SessionMode) -> @json.Json raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn session_update_fold(known_modes~ : Array[String]) -> @MuVirus/acp/protocol.SessionUpdateFold
+
+pub fn session_update_from_json(@json.Json, path? : String) -> @MuVirus/acp/protocol.SessionUpdate raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn session_update_params_from_json(@json.Json, path? : String) -> @session.SessionUpdateParams raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn session_update_params_to_json(@session.SessionUpdateParams) -> @json.Json raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn session_update_to_json(@MuVirus/acp/protocol.SessionUpdate) -> @json.Json raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn set_session_config_option_params_from_json(@json.Json, path? : String) -> @session.SetSessionConfigOptionParams raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn set_session_config_option_params_to_json(@session.SetSessionConfigOptionParams) -> @json.Json raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn set_session_config_option_result_from_json(@json.Json, path? : String) -> @session.SetSessionConfigOptionResult raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn set_session_config_option_result_to_json(@session.SetSessionConfigOptionResult) -> @json.Json raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn set_session_mode_params_from_json(@json.Json, path? : String) -> @session.SetSessionModeParams raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn set_session_mode_params_to_json(@session.SetSessionModeParams) -> @json.Json raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn set_session_mode_result_from_json(@json.Json, path? : String) -> @session.SetSessionModeResult raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn set_session_mode_result_to_json(@session.SetSessionModeResult) -> @json.Json raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn terminal_create_params_from_json(@json.Json, path? : String) -> @MuVirus/acp/protocol.TerminalCreateParams raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn terminal_create_params_to_json(@MuVirus/acp/protocol.TerminalCreateParams) -> @json.Json raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn terminal_create_result_from_json(@json.Json, path? : String) -> @MuVirus/acp/protocol.TerminalCreateResult raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn terminal_create_result_to_json(@MuVirus/acp/protocol.TerminalCreateResult) -> @json.Json raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn terminal_from_json(@json.Json, path? : String) -> @MuVirus/acp/protocol.Terminal raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn terminal_kill_params_from_json(@json.Json, path? : String) -> @MuVirus/acp/protocol.TerminalKillParams raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn terminal_kill_params_to_json(@MuVirus/acp/protocol.TerminalKillParams) -> @json.Json raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn terminal_kill_result_from_json(@json.Json, path? : String) -> @MuVirus/acp/protocol.TerminalKillResult raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn terminal_kill_result_to_json(@MuVirus/acp/protocol.TerminalKillResult) -> @json.Json raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn terminal_output_params_from_json(@json.Json, path? : String) -> @MuVirus/acp/protocol.TerminalOutputParams raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn terminal_output_params_to_json(@MuVirus/acp/protocol.TerminalOutputParams) -> @json.Json raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn terminal_output_result_from_json(@json.Json, path? : String) -> @MuVirus/acp/protocol.TerminalOutputResult raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn terminal_output_result_to_json(@MuVirus/acp/protocol.TerminalOutputResult) -> @json.Json raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn terminal_release_params_from_json(@json.Json, path? : String) -> @MuVirus/acp/protocol.TerminalReleaseParams raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn terminal_release_params_to_json(@MuVirus/acp/protocol.TerminalReleaseParams) -> @json.Json raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn terminal_release_result_from_json(@json.Json, path? : String) -> @MuVirus/acp/protocol.TerminalReleaseResult raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn terminal_release_result_to_json(@MuVirus/acp/protocol.TerminalReleaseResult) -> @json.Json raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn terminal_to_json(@MuVirus/acp/protocol.Terminal) -> @json.Json raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn terminal_wait_for_exit_params_from_json(@json.Json, path? : String) -> @MuVirus/acp/protocol.TerminalWaitForExitParams raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn terminal_wait_for_exit_params_to_json(@MuVirus/acp/protocol.TerminalWaitForExitParams) -> @json.Json raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn terminal_wait_for_exit_result_from_json(@json.Json, path? : String) -> @MuVirus/acp/protocol.TerminalWaitForExitResult raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn terminal_wait_for_exit_result_to_json(@MuVirus/acp/protocol.TerminalWaitForExitResult) -> @json.Json raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn text_content_from_json(@json.Json, path? : String) -> @MuVirus/acp/protocol.TextContent raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn text_content_to_json(@MuVirus/acp/protocol.TextContent) -> @json.Json raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn text_resource_contents_from_json(@json.Json, path? : String) -> @MuVirus/acp/protocol.TextResourceContents raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn text_resource_contents_to_json(@MuVirus/acp/protocol.TextResourceContents) -> @json.Json raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn tool_call_content_from_json(@json.Json, path? : String) -> @MuVirus/acp/protocol.ToolCallContent raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn tool_call_content_to_json(@MuVirus/acp/protocol.ToolCallContent) -> @json.Json raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn tool_call_from_json(@json.Json, path? : String) -> @MuVirus/acp/protocol.ToolCall raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn tool_call_location_from_json(@json.Json, path? : String) -> @MuVirus/acp/protocol.ToolCallLocation raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn tool_call_location_to_json(@MuVirus/acp/protocol.ToolCallLocation) -> @json.Json raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn tool_call_to_json(@MuVirus/acp/protocol.ToolCall) -> @json.Json raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn tool_call_update_from_json(@json.Json, path? : String) -> @MuVirus/acp/protocol.ToolCallUpdate raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn tool_call_update_to_json(@MuVirus/acp/protocol.ToolCallUpdate) -> @json.Json raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn unstructured_command_input_from_json(@json.Json, path? : String) -> @MuVirus/acp/protocol.UnstructuredCommandInput raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn unstructured_command_input_to_json(@MuVirus/acp/protocol.UnstructuredCommandInput) -> @json.Json raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn usage_update_from_json(@json.Json, path? : String) -> @MuVirus/acp/protocol.UsageUpdate raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn usage_update_to_json(@MuVirus/acp/protocol.UsageUpdate) -> @json.Json raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn write_text_file_params_from_json(@json.Json, path? : String) -> @MuVirus/acp/protocol.WriteTextFileParams raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn write_text_file_params_to_json(@MuVirus/acp/protocol.WriteTextFileParams) -> @json.Json raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn write_text_file_result_from_json(@json.Json, path? : String) -> @MuVirus/acp/protocol.WriteTextFileResult raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+pub fn write_text_file_result_to_json(@MuVirus/acp/protocol.WriteTextFileResult) -> @json.Json raise @MuVirus/acp/protocol.ProtocolDecodeError
+
+// Errors
+
+// Types and methods
+
+// Type aliases
+pub using @method {type AcpV1Method}
+
+pub using @method {type AcpV1MethodDirection}
+
+pub using @method {type AcpV1MethodKind}
+
+pub using @agent {type AgentAdapterState}
+
+pub using @MuVirus/acp/protocol {type AgentAuthCapabilities}
+
+pub using @agent {type AgentAuthService}
+
+pub type AgentAuthenticateHandler = async (@agent.AgentContext, @MuVirus/acp/protocol.AuthenticateParams) -> @MuVirus/acp/protocol.AuthenticateResult
+
+pub type AgentCancelHandler = async (@agent.AgentContext, @session.CancelParams) -> Unit
+
+pub using @MuVirus/acp/protocol {type AgentCapabilities}
+
+pub type AgentCloseSessionHandler = async (@agent.AgentContext, @session.CloseSessionParams) -> @session.CloseSessionResult
+
+pub using @error {type AgentCompositionError}
+
+pub using @agent {type AgentContext}
+
+pub using @agent {type AgentContextError}
+
+pub type AgentContextNotificationBroker = async (@MuVirus/acp/client/message.ClientNotification) -> Result[Unit, @agent.AgentContextError]
+
+pub type AgentContextRequestBroker = async (@MuVirus/acp/client/message.ClientRequest) -> Result[@agent.AgentOutboundReply, @agent.AgentContextError]
+
+pub type AgentDeleteSessionHandler = async (@agent.AgentContext, @session.DeleteSessionParams) -> @session.DeleteSessionResult
+
+pub using @agent {type AgentEndpoint}
+
+pub type AgentForkSessionHandler = async (@agent.AgentContext, @session.ForkSessionParams) -> @session.ForkSessionResult
+
+pub type AgentListSessionsHandler = async (@agent.AgentContext, @session.ListSessionsParams) -> @session.ListSessionsResult
+
+pub type AgentLoadSessionHandler = async (@agent.AgentContext, @session.LoadSessionParams) -> @session.LoadSessionResult
+
+pub type AgentLogoutHandler = async (@agent.AgentContext, @MuVirus/acp/protocol.LogoutParams) -> @MuVirus/acp/protocol.LogoutResult
+
+pub using @MuVirus/acp/protocol {type AgentMcpCapabilities}
+
+pub using @MuVirus/acp/agent/message {type AgentMessageError}
+
+pub type AgentNewSessionHandler = async (@agent.AgentContext, @session.NewSessionParams) -> @session.NewSessionResult
+
+pub using @MuVirus/acp/agent/message {type AgentNotification}
+
+pub using @agent {type AgentOutboundReply}
+
+pub type AgentProgram[Env] = @reader.Reader[Env, Result[@agent.AgentEndpoint, @error.AgentCompositionError]]
+
+pub using @MuVirus/acp/protocol {type AgentPromptCapabilities}
+
+pub type AgentPromptHandler = async (@agent.AgentContext, @session.PromptParams) -> @session.PromptResult
+
+pub using @MuVirus/acp/agent/protocol {type AgentProtocolConfig}
+
+pub using @MuVirus/acp/agent/protocol {type AgentProtocolState}
+
+pub using @MuVirus/acp/agent/message {type AgentRequest}
+
+pub type AgentResumeSessionHandler = async (@agent.AgentContext, @session.ResumeSessionParams) -> @session.ResumeSessionResult
+
+pub using @MuVirus/acp/protocol {type AgentSessionCapabilities}
+
+pub using @agent {type AgentSessionService}
+
+pub type AgentSetConfigOptionHandler = async (@agent.AgentContext, @session.SetSessionConfigOptionParams) -> @session.SetSessionConfigOptionResult
+
+pub type AgentSetModeHandler = async (@agent.AgentContext, @session.SetSessionModeParams) -> @session.SetSessionModeResult
+
+pub using @agent {type AgentSpec}
+
+pub using @agent {type AgentSupport}
+
+pub using @MuVirus/acp/protocol {type Annotations}
+
+pub using @MuVirus/acp/protocol {type AudioContent}
+
+pub using @MuVirus/acp/protocol {type AuthMethod}
+
+pub using @MuVirus/acp/protocol {type AuthenticateParams}
+
+pub using @MuVirus/acp/protocol {type AuthenticateResult}
+
+pub using @MuVirus/acp/protocol {type AvailableCommand}
+
+pub using @MuVirus/acp/protocol {type AvailableCommandInput}
+
+pub using @MuVirus/acp/protocol {type AvailableCommandsUpdate}
+
+pub using @MuVirus/acp/protocol {type BlobResourceContents}
+
+pub using @session {type CancelParams}
+
+pub using @MuVirus/acp/protocol {type CapabilityMarker}
+
+pub using @client {type ClientAdapterState}
+
+pub using @MuVirus/acp/protocol {type ClientAuthCapabilities}
+
+pub using @MuVirus/acp/protocol {type ClientCapabilities}
+
+pub using @error {type ClientCompositionError}
+
+pub using @MuVirus/acp/protocol {type ClientConfigOptionCapabilities}
+
+pub using @client {type ClientConnection}
+
+pub using @client {type ClientConnectionError}
+
+pub using @MuVirus/acp/protocol {type ClientElicitationCapabilities}
+
+pub type ClientElicitationCompleteHandler = async (@MuVirus/acp/protocol.ElicitationCompleteParams) -> Unit
+
+pub type ClientElicitationFormHandler = async (@MuVirus/acp/protocol.ElicitationFormParams) -> @MuVirus/acp/protocol.ElicitationCreateResult
+
+pub using @client {type ClientElicitationService}
+
+pub type ClientElicitationUrlHandler = async (@MuVirus/acp/protocol.ElicitationUrlParams) -> @MuVirus/acp/protocol.ElicitationCreateResult
+
+pub using @client {type ClientEndpoint}
+
+pub using @MuVirus/acp/protocol {type ClientFileSystemCapabilities}
+
+pub using @client {type ClientFileSystemService}
+
+pub using @MuVirus/acp/client/message {type ClientMessageError}
+
+pub using @MuVirus/acp/client/message {type ClientNotification}
+
+pub type ClientNotificationBroker = (@MuVirus/acp/agent/message.AgentNotification) -> Result[Unit, @client.ClientConnectionError]
+
+pub type ClientProgram[Env] = @reader.Reader[Env, Result[@client.ClientEndpoint, @error.ClientCompositionError]]
+
+pub using @MuVirus/acp/client/protocol {type ClientProtocolState}
+
+pub type ClientReadTextFileHandler = async (@MuVirus/acp/protocol.ReadTextFileParams) -> @MuVirus/acp/protocol.ReadTextFileResult
+
+pub using @client {type ClientReply}
+
+pub using @MuVirus/acp/client/message {type ClientRequest}
+
+pub type ClientRequestBroker = async (@MuVirus/acp/agent/message.AgentRequest) -> Result[@client.ClientReply, @client.ClientConnectionError]
+
+pub type ClientRequestPermissionHandler = async (@MuVirus/acp/protocol.RequestPermissionRequest) -> @MuVirus/acp/protocol.RequestPermissionResponse
+
+pub type ClientRequestPermissionIdHandler = async (@jsonrpc.RequestId, @MuVirus/acp/protocol.RequestPermissionRequest) -> @MuVirus/acp/protocol.RequestPermissionResponse
+
+pub using @MuVirus/acp/protocol {type ClientSessionCapabilities}
+
+pub using @client {type ClientSessionService}
+
+pub type ClientSessionUpdateHandler = async (@session.SessionUpdateParams) -> Unit
+
+pub using @client {type ClientSpec}
+
+pub type ClientTerminalCreateHandler = async (@MuVirus/acp/protocol.TerminalCreateParams) -> @MuVirus/acp/protocol.TerminalCreateResult
+
+pub type ClientTerminalKillHandler = async (@MuVirus/acp/protocol.TerminalKillParams) -> @MuVirus/acp/protocol.TerminalKillResult
+
+pub type ClientTerminalOutputHandler = async (@MuVirus/acp/protocol.TerminalOutputParams) -> @MuVirus/acp/protocol.TerminalOutputResult
+
+pub type ClientTerminalReleaseHandler = async (@MuVirus/acp/protocol.TerminalReleaseParams) -> @MuVirus/acp/protocol.TerminalReleaseResult
+
+pub using @client {type ClientTerminalService}
+
+pub type ClientTerminalWaitForExitHandler = async (@MuVirus/acp/protocol.TerminalWaitForExitParams) -> @MuVirus/acp/protocol.TerminalWaitForExitResult
+
+pub type ClientWriteTextFileHandler = async (@MuVirus/acp/protocol.WriteTextFileParams) -> @MuVirus/acp/protocol.WriteTextFileResult
+
+pub using @session {type CloseSessionParams}
+
+pub using @session {type CloseSessionResult}
+
+pub using @MuVirus/acp/protocol {type ConfigOptionUpdate}
+
+pub using @MuVirus/acp/protocol {type Content}
+
+pub using @MuVirus/acp/protocol {type ContentBlock}
+
+pub using @MuVirus/acp/protocol {type ContentChunk}
+
+pub using @MuVirus/acp/protocol {type Cost}
+
+pub using @MuVirus/acp/protocol {type CurrentModeUpdate}
+
+pub using @session {type DeleteSessionParams}
+
+pub using @session {type DeleteSessionResult}
+
+pub using @MuVirus/acp/protocol {type Diff}
+
+pub using @MuVirus/acp/protocol {type ElicitationAction}
+
+pub using @MuVirus/acp/protocol {type ElicitationCompleteParams}
+
+pub using @MuVirus/acp/protocol {type ElicitationCreateParams}
+
+pub using @MuVirus/acp/protocol {type ElicitationCreateResult}
+
+pub using @MuVirus/acp/protocol {type ElicitationFormParams}
+
+pub type ElicitationId = String
+
+pub using @MuVirus/acp/protocol {type ElicitationScope}
+
+pub using @MuVirus/acp/protocol {type ElicitationUrlParams}
+
+pub using @MuVirus/acp/protocol {type EmbeddedResource}
+
+pub using @MuVirus/acp/protocol {type EmbeddedResourceResource}
+
+pub using @session {type ForkSessionParams}
+
+pub using @session {type ForkSessionResult}
+
+pub using @transport {type FramingError}
+
+pub using @transport {type FramingState}
+
+pub using @transport {type FramingStep}
+
+pub using @error {type HandlerError}
+
+pub using @MuVirus/acp/protocol {type ImageContent}
+
+pub using @MuVirus/acp/protocol {type Implementation}
+
+pub using @MuVirus/acp/protocol {type InitializeParams}
+
+pub using @MuVirus/acp/protocol {type InitializeResult}
+
+pub using @jsonrpc {type JsonRpcCodecError}
+
+pub using @jsonrpc {type JsonRpcError}
+
+pub using @jsonrpc {type JsonRpcErrorCode}
+
+pub using @jsonrpc {type JsonRpcFailure}
+
+pub using @jsonrpc {type JsonRpcId}
+
+pub using @jsonrpc {type JsonRpcMessage}
+
+pub using @jsonrpc {type JsonRpcNotification}
+
+pub using @jsonrpc {type JsonRpcRequest}
+
+pub using @jsonrpc {type JsonRpcResponse}
+
+pub using @jsonrpc {type JsonRpcSuccess}
+
+pub using @session {type ListSessionsParams}
+
+pub using @session {type ListSessionsResult}
+
+pub using @session {type LoadSessionParams}
+
+pub using @session {type LoadSessionResult}
+
+pub using @MuVirus/acp/protocol {type LogoutParams}
+
+pub using @MuVirus/acp/protocol {type LogoutResult}
+
+pub using @MuVirus/acp/protocol {type McpEnvVariable}
+
+pub using @MuVirus/acp/protocol {type McpHttpHeader}
+
+pub using @MuVirus/acp/protocol {type McpServer}
+
+pub using @MuVirus/acp/protocol {type McpServerHttp}
+
+pub using @MuVirus/acp/protocol {type McpServerSse}
+
+pub using @MuVirus/acp/protocol {type McpServerStdio}
+
+pub type MessageId = String
+
+pub using @session {type NewSessionParams}
+
+pub using @session {type NewSessionResult}
+
+pub using @MuVirus/acp/protocol {type PermissionOption}
+
+pub type PermissionOptionId = String
+
+pub using @MuVirus/acp/protocol {type PermissionOptionKind}
+
+pub using @MuVirus/acp/protocol {type Plan}
+
+pub using @MuVirus/acp/protocol {type PlanEntry}
+
+pub using @MuVirus/acp/protocol {type PlanEntryPriority}
+
+pub using @MuVirus/acp/protocol {type PlanEntryStatus}
+
+pub using @session {type PromptParams}
+
+pub using @session {type PromptResult}
+
+pub using @MuVirus/acp/protocol {type ProtocolDecodeError}
+
+pub using @MuVirus/acp/protocol {type ProtocolNullable}
+
+pub using @MuVirus/acp/protocol {type ReadTextFileParams}
+
+pub using @MuVirus/acp/protocol {type ReadTextFileResult}
+
+pub using @jsonrpc {type RequestId}
+
+pub using @MuVirus/acp/protocol {type RequestPermissionOutcome}
+
+pub using @MuVirus/acp/protocol {type RequestPermissionRequest}
+
+pub using @MuVirus/acp/protocol {type RequestPermissionResponse}
+
+pub using @MuVirus/acp/protocol {type ResourceLink}
+
+pub using @jsonrpc {type JsonRpcId as ResponseId}
+
+pub using @session {type ResumeSessionParams}
+
+pub using @session {type ResumeSessionResult}
+
+pub using @MuVirus/acp/protocol {type Role}
+
+pub using @runtime {type RuntimeError}
+
+pub using @runtime {type RuntimeHandlerPort}
+
+pub using @runtime {type RuntimeHandlerResult}
+
+pub using @runtime {type RuntimeOptions}
+
+pub using @connection {type RuntimeOutboundChannel}
+
+pub using @connection {type RuntimeOwnerCommand}
+
+pub using @connection {type RuntimeOwnerEffect}
+
+pub using @connection {type RuntimeOwnerLocalPlan}
+
+pub using @connection {type RuntimeOwnerNotificationAdmission}
+
+pub using @connection {type RuntimeOwnerNotificationCompletion}
+
+pub using @connection {type RuntimeOwnerPort}
+
+pub using @connection {type RuntimeOwnerRequestAdmission}
+
+pub using @connection {type RuntimeOwnerRequestCompletion}
+
+pub using @connection {type RuntimeOwnerTask}
+
+pub using @runtime {type RuntimePorts}
+
+pub using @runtime {type RuntimeProcessPorts}
+
+pub using @runtime {type RuntimeReaderPort}
+
+pub using @runtime {type RuntimeTraceEvent}
+
+pub using @runtime {type RuntimeWriterPort}
+
+pub using @MuVirus/acp/protocol {type SelectedPermissionOutcome}
+
+pub using @MuVirus/acp/protocol {type SessionConfigBoolean}
+
+pub type SessionConfigGroupId = String
+
+pub type SessionConfigId = String
+
+pub using @MuVirus/acp/protocol {type SessionConfigOption}
+
+pub using @MuVirus/acp/protocol {type SessionConfigOptionCategory}
+
+pub using @MuVirus/acp/protocol {type SessionConfigOptionKind}
+
+pub using @MuVirus/acp/protocol {type SessionConfigSelect}
+
+pub using @MuVirus/acp/protocol {type SessionConfigSelectGroup}
+
+pub using @MuVirus/acp/protocol {type SessionConfigSelectOption}
+
+pub using @MuVirus/acp/protocol {type SessionConfigSelectOptions}
+
+pub using @session {type SessionConfigValue}
+
+pub type SessionConfigValueId = String
+
+pub type SessionId = String
+
+pub using @MuVirus/acp/protocol {type SessionInfo}
+
+pub using @MuVirus/acp/protocol {type SessionInfoUpdate}
+
+pub using @session {type SessionMode}
+
+pub type SessionModeId = String
+
+pub using @session {type SessionModeState}
+
+pub using @MuVirus/acp/protocol {type SessionUpdate}
+
+pub using @MuVirus/acp/protocol {type SessionUpdateFold}
+
+pub using @MuVirus/acp/protocol {type SessionUpdateFoldError}
+
+pub using @MuVirus/acp/protocol {type SessionUpdateMessage}
+
+pub using @session {type SessionUpdateParams}
+
+pub using @session {type SetSessionConfigOptionParams}
+
+pub using @session {type SetSessionConfigOptionResult}
+
+pub using @session {type SetSessionModeParams}
+
+pub using @session {type SetSessionModeResult}
+
+pub using @session {type StopReason}
+
+pub using @MuVirus/acp/protocol {type Terminal}
+
+pub using @MuVirus/acp/protocol {type TerminalCreateParams}
+
+pub using @MuVirus/acp/protocol {type TerminalCreateResult}
+
+pub using @MuVirus/acp/protocol {type TerminalEnvVariable}
+
+pub using @MuVirus/acp/protocol {type TerminalExitStatus}
+
+pub type TerminalId = String
+
+pub using @MuVirus/acp/protocol {type TerminalKillParams}
+
+pub using @MuVirus/acp/protocol {type TerminalKillResult}
+
+pub using @MuVirus/acp/protocol {type TerminalOutputParams}
+
+pub using @MuVirus/acp/protocol {type TerminalOutputResult}
+
+pub using @MuVirus/acp/protocol {type TerminalReleaseParams}
+
+pub using @MuVirus/acp/protocol {type TerminalReleaseResult}
+
+pub using @MuVirus/acp/protocol {type TerminalWaitForExitParams}
+
+pub using @MuVirus/acp/protocol {type TerminalWaitForExitResult}
+
+pub using @MuVirus/acp/protocol {type TextContent}
+
+pub using @MuVirus/acp/protocol {type TextResourceContents}
+
+pub using @MuVirus/acp/protocol {type ToolCall}
+
+pub using @MuVirus/acp/protocol {type ToolCallContent}
+
+pub type ToolCallId = String
+
+pub using @MuVirus/acp/protocol {type ToolCallLocation}
+
+pub using @MuVirus/acp/protocol {type ToolCallStatus}
+
+pub using @MuVirus/acp/protocol {type ToolCallUpdate}
+
+pub using @MuVirus/acp/protocol {type ToolKind}
+
+pub using @MuVirus/acp/protocol {type UnstructuredCommandInput}
+
+pub using @MuVirus/acp/protocol {type UsageUpdate}
+
+pub using @MuVirus/acp/protocol {type WriteTextFileParams}
+
+pub using @MuVirus/acp/protocol {type WriteTextFileResult}
+
+// Traits

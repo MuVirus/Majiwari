@@ -1,0 +1,20 @@
+import {
+  "MuVirus/acp/connection",
+  "MuVirus/acp/jsonrpc",
+  "MuVirus/acp/runtime",
+  "MuVirus/acp/transport",
+  "moonbitlang/async",
+  "moonbitlang/core/debug",
+  "moonbitlang/core/encoding/base64",
+  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/json",
+}
+
+import {
+  "moonbitlang/async",
+  "moonbitlang/async/aqueue",
+  "moonbitlang/async/fs",
+  "moonbitlang/core/encoding/utf8",
+} for "test"
+
+supported_targets = "native"

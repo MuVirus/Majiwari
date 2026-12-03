@@ -1,0 +1,13 @@
+import {
+  "MuVirus/acp/agent",
+  "MuVirus/acp/agent/protocol" @agent_protocol,
+  "MuVirus/acp/connection/broker",
+  "MuVirus/acp/protocol" @protocol_data,
+  "MuVirus/acp/protocol/session" @session_protocol,
+  "moonbitlang/async",
+  "moonbitlang/core/env",
+}
+
+supported_targets = "native"
+
+pkgtype(kind: "executable")

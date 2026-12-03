@@ -1,0 +1,8 @@
+import {
+  "MuVirus/acp/client/message",
+  "MuVirus/acp/jsonrpc",
+  "MuVirus/acp/protocol" @protocol_data,
+  "moonbitlang/core/debug",
+}
+
+supported_targets = "native"

@@ -1,0 +1,47 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "MuVirus/acp/error"
+
+import {
+  "moonbitlang/core/debug",
+}
+
+// Values
+
+// Errors
+#derive(Eq, @debug.Debug)
+pub(all) suberror AgentCompositionError {
+  InvalidImplementation(reason~ : String)
+  MissingRequiredService(service_name~ : String)
+  InvalidAuthMethods(reason~ : String)
+  ConflictingSupport(reason~ : String)
+}
+pub fn AgentCompositionError::equal(Self, Self) -> Bool
+pub fn AgentCompositionError::not_equal(Self, Self) -> Bool
+pub fn AgentCompositionError::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) suberror ClientCompositionError {
+  InvalidImplementation(reason~ : String)
+  MissingRequiredService(service_name~ : String)
+  ConflictingSupport(reason~ : String)
+}
+pub fn ClientCompositionError::equal(Self, Self) -> Bool
+pub fn ClientCompositionError::not_equal(Self, Self) -> Bool
+pub fn ClientCompositionError::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) suberror HandlerError {
+  Application(message~ : String)
+  InvalidParams(message~ : String)
+  Cancelled
+  UnavailableOperation(method_name~ : String)
+}
+pub fn HandlerError::equal(Self, Self) -> Bool
+pub fn HandlerError::not_equal(Self, Self) -> Bool
+pub fn HandlerError::to_repr(Self) -> @debug.Repr
+
+// Types and methods
+
+// Type aliases
+
+// Traits

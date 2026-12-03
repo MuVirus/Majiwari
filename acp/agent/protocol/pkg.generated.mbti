@@ -1,0 +1,111 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "MuVirus/acp/agent/protocol"
+
+import {
+  "MuVirus/acp/agent/message",
+  "MuVirus/acp/jsonrpc",
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub fn agent_protocol_reduce(AgentProtocolState, AgentProtocolEvent) -> AgentProtocolStep raise AgentProtocolError
+
+pub fn agent_protocol_state_new(config~ : AgentProtocolConfig) -> AgentProtocolState
+
+// Errors
+#derive(Eq, @debug.Debug)
+pub(all) suberror AgentProtocolError {
+  NotInitialized(method_name~ : String)
+  AlreadyInitialized
+  CapabilityDenied(method_name~ : String, capability~ : String)
+  AuthenticationRequired(method_name~ : String)
+  AuthenticationMethodNotAdvertised(method_id~ : String)
+  AuthenticationNotRequired
+  AlreadyAuthenticated
+  NotAuthenticated
+  InvalidEvent(reason~ : String)
+}
+pub fn AgentProtocolError::equal(Self, Self) -> Bool
+pub fn AgentProtocolError::not_equal(Self, Self) -> Bool
+pub fn AgentProtocolError::to_repr(Self) -> @debug.Repr
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) enum AgentAuthenticationState {
+  NotRequired
+  AwaitingAuthentication
+  Authenticated
+}
+pub fn AgentAuthenticationState::equal(Self, Self) -> Bool
+pub fn AgentAuthenticationState::not_equal(Self, Self) -> Bool
+pub fn AgentAuthenticationState::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) enum AgentProtocolCommand {
+  SendInitialize(result~ : @MuVirus/acp/protocol.InitializeResult, accepted~ : Bool)
+  DispatchRequest(@message.AgentRequest)
+  DispatchNotification(@message.AgentNotification)
+  Authenticate(method_id~ : String)
+  Logout
+  CancelSession(session_id~ : String)
+  CancelRequest(request_id~ : @jsonrpc.RequestId)
+}
+pub fn AgentProtocolCommand::equal(Self, Self) -> Bool
+pub fn AgentProtocolCommand::not_equal(Self, Self) -> Bool
+pub fn AgentProtocolCommand::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) struct AgentProtocolConfig {
+  agent_capabilities : @MuVirus/acp/protocol.ProtocolNullable[@MuVirus/acp/protocol.AgentCapabilities]
+  auth_methods : @MuVirus/acp/protocol.ProtocolNullable[Array[@MuVirus/acp/protocol.AuthMethod]]
+  agent_info : @MuVirus/acp/protocol.ProtocolNullable[@MuVirus/acp/protocol.Implementation]
+}
+pub fn AgentProtocolConfig::equal(Self, Self) -> Bool
+pub fn AgentProtocolConfig::not_equal(Self, Self) -> Bool
+pub fn AgentProtocolConfig::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) enum AgentProtocolEvent {
+  Request(@message.AgentRequest)
+  Notification(@message.AgentNotification)
+  AuthenticationSucceeded(method_id~ : String)
+  LoggedOut
+}
+pub fn AgentProtocolEvent::equal(Self, Self) -> Bool
+pub fn AgentProtocolEvent::not_equal(Self, Self) -> Bool
+pub fn AgentProtocolEvent::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) enum AgentProtocolPhase {
+  AwaitingInitialize
+  Initialized
+}
+pub fn AgentProtocolPhase::equal(Self, Self) -> Bool
+pub fn AgentProtocolPhase::not_equal(Self, Self) -> Bool
+pub fn AgentProtocolPhase::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) struct AgentProtocolState {
+  phase : AgentProtocolPhase
+  protocol_version : @MuVirus/acp/protocol.ProtocolNullable[Int32]
+  client_capabilities : @MuVirus/acp/protocol.ProtocolNullable[@MuVirus/acp/protocol.ClientCapabilities]
+  client_info : @MuVirus/acp/protocol.ProtocolNullable[@MuVirus/acp/protocol.Implementation]
+  authentication : AgentAuthenticationState
+  config : AgentProtocolConfig
+}
+pub fn AgentProtocolState::equal(Self, Self) -> Bool
+pub fn AgentProtocolState::not_equal(Self, Self) -> Bool
+pub fn AgentProtocolState::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) struct AgentProtocolStep {
+  state : AgentProtocolState
+  commands : Array[AgentProtocolCommand]
+}
+pub fn AgentProtocolStep::equal(Self, Self) -> Bool
+pub fn AgentProtocolStep::not_equal(Self, Self) -> Bool
+pub fn AgentProtocolStep::to_repr(Self) -> @debug.Repr
+
+// Type aliases
+
+// Traits

@@ -52,7 +52,8 @@ compile error, not a convention.
 | `MuVirus/ports` (`ports/`) | Traits that connect `gateway/` to providers and backends | `MuVirus/protocol` |
 | `MuVirus/gateway` (`gateway/`) | HTTP/WS server, session lifecycle, event routing | `MuVirus/protocol`, `MuVirus/ports` |
 | `MuVirus/realtime` (`realtime/`) | Provider adapters (DashScope, OpenAI, Gemini, …) | `MuVirus/protocol`, `MuVirus/ports` |
-| `MuVirus/backend` (`backend/`) | Agent backends behind `BackendPort` (LLM, ACP, MCP) | `MuVirus/protocol`, `MuVirus/ports` |
+| `MuVirus/acp` (`acp/`) | ACP client fork: framing, methods, permissions, spawn | core + `moonbitlang/async`; only `MuVirus/backend` may depend on it |
+| `MuVirus/backend` (`backend/`) | Agent backends behind `BackendPort` (LLM, ACP, MCP) | `MuVirus/protocol`, `MuVirus/ports`, `MuVirus/acp` |
 | `audio/` (planned, no module) | Capture, playback, resampling | core only |
 | `MuVirus/config` (`config/`) | Config directory discovery, dotenv parsing, limit parsing | core only |
 | `MuVirus/web` (`web/`) | Browser client compiled from MoonBit to generated JS | `moonbit-community/rabbita` |
@@ -62,6 +63,8 @@ Dependencies point downward. `protocol/` must not import a transport, a
 provider, or a backend. `gateway/` and `realtime/` are siblings: they never
 import each other, only `ports/`. `cmd/` contains wiring only; no business
 logic.
+
+Async: use core `async` by default. `moonbitlang/async` is allowed only inside `acp/` (the ACP client fork) and only when unavoidable; its types and scheduling must not cross that module's boundary, and neither runtime may nest the other's task groups. See [0007](docs/decisions/0007-acp-client-fork.md).
 
 Audio and video share one session and event model. There is no `video/` package;
 do not add one or pull in a codec dependency before the video ADR is accepted.

@@ -1,0 +1,24 @@
+import {
+  "MuVirus/acp/agent",
+  "MuVirus/acp/error" @acp_error,
+  "MuVirus/acp/agent/message" @agent_message,
+  "MuVirus/acp/agent/protocol" @agent_protocol,
+  "MuVirus/acp/client",
+  "MuVirus/acp/client/message" @client_message,
+  "MuVirus/acp/client/protocol" @client_protocol,
+  "MuVirus/acp/connection",
+  "MuVirus/acp/connection/broker",
+  "MuVirus/acp/jsonrpc",
+  "MuVirus/acp/method",
+  "MuVirus/acp/protocol",
+  "MuVirus/acp/protocol/session",
+  "MuVirus/acp/runtime",
+  "MuVirus/acp/transport",
+  "colmugx/reader",
+}
+
+supported_targets = "native"
+
+import {
+  "moonbitlang/async",
+} for "test"

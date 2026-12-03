@@ -1,0 +1,78 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "MuVirus/acp/client/protocol"
+
+import {
+  "MuVirus/acp/client/message",
+  "MuVirus/acp/jsonrpc",
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub fn client_protocol_reduce(ClientProtocolState, ClientProtocolEvent) -> ClientProtocolStep raise ClientProtocolError
+
+pub fn client_protocol_state_new(capabilities~ : @MuVirus/acp/protocol.ProtocolNullable[@MuVirus/acp/protocol.ClientCapabilities]) -> ClientProtocolState
+
+pub fn client_protocol_state_ready(capabilities~ : @MuVirus/acp/protocol.ProtocolNullable[@MuVirus/acp/protocol.ClientCapabilities]) -> ClientProtocolState
+
+// Errors
+#derive(Eq, @debug.Debug)
+pub(all) suberror ClientProtocolError {
+  NotReady(method_name~ : String)
+  AlreadyReady
+  CapabilityDenied(method_name~ : String, capability~ : String)
+}
+pub fn ClientProtocolError::equal(Self, Self) -> Bool
+pub fn ClientProtocolError::not_equal(Self, Self) -> Bool
+pub fn ClientProtocolError::to_repr(Self) -> @debug.Repr
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) enum ClientProtocolCommand {
+  DispatchRequest(@message.ClientRequest)
+  DispatchNotification(@message.ClientNotification)
+  CancelRequest(request_id~ : @jsonrpc.RequestId)
+}
+pub fn ClientProtocolCommand::equal(Self, Self) -> Bool
+pub fn ClientProtocolCommand::not_equal(Self, Self) -> Bool
+pub fn ClientProtocolCommand::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) enum ClientProtocolEvent {
+  Ready
+  Request(@message.ClientRequest)
+  Notification(@message.ClientNotification)
+}
+pub fn ClientProtocolEvent::equal(Self, Self) -> Bool
+pub fn ClientProtocolEvent::not_equal(Self, Self) -> Bool
+pub fn ClientProtocolEvent::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) enum ClientProtocolPhase {
+  AwaitingReady
+  Ready
+}
+pub fn ClientProtocolPhase::equal(Self, Self) -> Bool
+pub fn ClientProtocolPhase::not_equal(Self, Self) -> Bool
+pub fn ClientProtocolPhase::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) struct ClientProtocolState {
+  phase : ClientProtocolPhase
+  capabilities : @MuVirus/acp/protocol.ProtocolNullable[@MuVirus/acp/protocol.ClientCapabilities]
+}
+pub fn ClientProtocolState::equal(Self, Self) -> Bool
+pub fn ClientProtocolState::not_equal(Self, Self) -> Bool
+pub fn ClientProtocolState::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) struct ClientProtocolStep {
+  state : ClientProtocolState
+  commands : Array[ClientProtocolCommand]
+}
+pub fn ClientProtocolStep::equal(Self, Self) -> Bool
+pub fn ClientProtocolStep::not_equal(Self, Self) -> Bool
+pub fn ClientProtocolStep::to_repr(Self) -> @debug.Repr
+
+// Type aliases
+
+// Traits

@@ -1,0 +1,373 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "MuVirus/acp/protocol/session"
+
+import {
+  "MuVirus/acp/protocol",
+  "moonbitlang/core/debug",
+  "moonbitlang/core/json",
+}
+
+// Values
+pub fn cancel_params_from_json(@json.Json, path? : String) -> CancelParams raise @protocol.ProtocolDecodeError
+
+pub fn cancel_params_to_json(CancelParams) -> @json.Json raise @protocol.ProtocolDecodeError
+
+pub fn close_session_params_from_json(@json.Json, path? : String) -> CloseSessionParams raise @protocol.ProtocolDecodeError
+
+pub fn close_session_params_to_json(CloseSessionParams) -> @json.Json raise @protocol.ProtocolDecodeError
+
+pub fn close_session_result_from_json(@json.Json, path? : String) -> CloseSessionResult raise @protocol.ProtocolDecodeError
+
+pub fn close_session_result_to_json(CloseSessionResult) -> @json.Json raise @protocol.ProtocolDecodeError
+
+pub fn delete_session_params_from_json(@json.Json, path? : String) -> DeleteSessionParams raise @protocol.ProtocolDecodeError
+
+pub fn delete_session_params_to_json(DeleteSessionParams) -> @json.Json raise @protocol.ProtocolDecodeError
+
+pub fn delete_session_result_from_json(@json.Json, path? : String) -> DeleteSessionResult raise @protocol.ProtocolDecodeError
+
+pub fn delete_session_result_to_json(DeleteSessionResult) -> @json.Json raise @protocol.ProtocolDecodeError
+
+pub fn fork_session_params_from_json(@json.Json, path? : String) -> ForkSessionParams raise @protocol.ProtocolDecodeError
+
+pub fn fork_session_params_to_json(ForkSessionParams) -> @json.Json raise @protocol.ProtocolDecodeError
+
+pub fn fork_session_result_from_json(@json.Json, path? : String) -> ForkSessionResult raise @protocol.ProtocolDecodeError
+
+pub fn fork_session_result_to_json(ForkSessionResult) -> @json.Json raise @protocol.ProtocolDecodeError
+
+pub fn list_sessions_params_from_json(@json.Json, path? : String) -> ListSessionsParams raise @protocol.ProtocolDecodeError
+
+pub fn list_sessions_params_to_json(ListSessionsParams) -> @json.Json raise @protocol.ProtocolDecodeError
+
+pub fn list_sessions_result_from_json(@json.Json, path? : String) -> ListSessionsResult raise @protocol.ProtocolDecodeError
+
+pub fn list_sessions_result_to_json(ListSessionsResult) -> @json.Json raise @protocol.ProtocolDecodeError
+
+pub fn load_session_params_from_json(@json.Json, path? : String) -> LoadSessionParams raise @protocol.ProtocolDecodeError
+
+pub fn load_session_params_to_json(LoadSessionParams) -> @json.Json raise @protocol.ProtocolDecodeError
+
+pub fn load_session_result_from_json(@json.Json, path? : String) -> LoadSessionResult raise @protocol.ProtocolDecodeError
+
+pub fn load_session_result_to_json(LoadSessionResult) -> @json.Json raise @protocol.ProtocolDecodeError
+
+pub fn new_session_params_from_json(@json.Json, path? : String) -> NewSessionParams raise @protocol.ProtocolDecodeError
+
+pub fn new_session_params_to_json(NewSessionParams) -> @json.Json raise @protocol.ProtocolDecodeError
+
+pub fn new_session_result_from_json(@json.Json, path? : String) -> NewSessionResult raise @protocol.ProtocolDecodeError
+
+pub fn new_session_result_to_json(NewSessionResult) -> @json.Json raise @protocol.ProtocolDecodeError
+
+pub fn prompt_params_from_json(@json.Json, path? : String) -> PromptParams raise @protocol.ProtocolDecodeError
+
+pub fn prompt_params_to_json(PromptParams) -> @json.Json raise @protocol.ProtocolDecodeError
+
+pub fn prompt_result_from_json(@json.Json, path? : String) -> PromptResult raise @protocol.ProtocolDecodeError
+
+pub fn prompt_result_to_json(PromptResult) -> @json.Json raise @protocol.ProtocolDecodeError
+
+pub fn resume_session_params_from_json(@json.Json, path? : String) -> ResumeSessionParams raise @protocol.ProtocolDecodeError
+
+pub fn resume_session_params_to_json(ResumeSessionParams) -> @json.Json raise @protocol.ProtocolDecodeError
+
+pub fn resume_session_result_from_json(@json.Json, path? : String) -> ResumeSessionResult raise @protocol.ProtocolDecodeError
+
+pub fn resume_session_result_to_json(ResumeSessionResult) -> @json.Json raise @protocol.ProtocolDecodeError
+
+pub fn session_mode_from_json(@json.Json, path? : String) -> SessionMode raise @protocol.ProtocolDecodeError
+
+pub fn session_mode_state_from_json(@json.Json, path? : String) -> SessionModeState raise @protocol.ProtocolDecodeError
+
+pub fn session_mode_state_to_json(SessionModeState) -> @json.Json raise @protocol.ProtocolDecodeError
+
+pub fn session_mode_to_json(SessionMode) -> @json.Json raise @protocol.ProtocolDecodeError
+
+pub fn session_update_params_from_json(@json.Json, path? : String) -> SessionUpdateParams raise @protocol.ProtocolDecodeError
+
+pub fn session_update_params_to_json(SessionUpdateParams) -> @json.Json raise @protocol.ProtocolDecodeError
+
+pub fn set_session_config_option_params_from_json(@json.Json, path? : String) -> SetSessionConfigOptionParams raise @protocol.ProtocolDecodeError
+
+pub fn set_session_config_option_params_to_json(SetSessionConfigOptionParams) -> @json.Json raise @protocol.ProtocolDecodeError
+
+pub fn set_session_config_option_result_from_json(@json.Json, path? : String) -> SetSessionConfigOptionResult raise @protocol.ProtocolDecodeError
+
+pub fn set_session_config_option_result_to_json(SetSessionConfigOptionResult) -> @json.Json raise @protocol.ProtocolDecodeError
+
+pub fn set_session_mode_params_from_json(@json.Json, path? : String) -> SetSessionModeParams raise @protocol.ProtocolDecodeError
+
+pub fn set_session_mode_params_to_json(SetSessionModeParams) -> @json.Json raise @protocol.ProtocolDecodeError
+
+pub fn set_session_mode_result_from_json(@json.Json, path? : String) -> SetSessionModeResult raise @protocol.ProtocolDecodeError
+
+pub fn set_session_mode_result_to_json(SetSessionModeResult) -> @json.Json raise @protocol.ProtocolDecodeError
+
+// Errors
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) struct CancelParams {
+  session_id : String
+  meta : @protocol.ProtocolNullable[@json.Json]
+}
+pub fn CancelParams::equal(Self, Self) -> Bool
+pub fn CancelParams::not_equal(Self, Self) -> Bool
+pub fn CancelParams::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) struct CloseSessionParams {
+  session_id : String
+  meta : @protocol.ProtocolNullable[@json.Json]
+}
+pub fn CloseSessionParams::equal(Self, Self) -> Bool
+pub fn CloseSessionParams::not_equal(Self, Self) -> Bool
+pub fn CloseSessionParams::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) struct CloseSessionResult {
+  meta : @protocol.ProtocolNullable[@json.Json]
+}
+pub fn CloseSessionResult::equal(Self, Self) -> Bool
+pub fn CloseSessionResult::not_equal(Self, Self) -> Bool
+pub fn CloseSessionResult::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) struct DeleteSessionParams {
+  session_id : String
+  meta : @protocol.ProtocolNullable[@json.Json]
+}
+pub fn DeleteSessionParams::equal(Self, Self) -> Bool
+pub fn DeleteSessionParams::not_equal(Self, Self) -> Bool
+pub fn DeleteSessionParams::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) struct DeleteSessionResult {
+  meta : @protocol.ProtocolNullable[@json.Json]
+}
+pub fn DeleteSessionResult::equal(Self, Self) -> Bool
+pub fn DeleteSessionResult::not_equal(Self, Self) -> Bool
+pub fn DeleteSessionResult::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) struct ForkSessionParams {
+  cwd : String
+  session_id : String
+  additional_directories : @protocol.ProtocolNullable[Array[String]]
+  mcp_servers : @protocol.ProtocolNullable[Array[@protocol.McpServer]]
+  meta : @protocol.ProtocolNullable[@json.Json]
+}
+pub fn ForkSessionParams::equal(Self, Self) -> Bool
+pub fn ForkSessionParams::not_equal(Self, Self) -> Bool
+pub fn ForkSessionParams::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) struct ForkSessionResult {
+  session_id : String
+  modes : @protocol.ProtocolNullable[SessionModeState]
+  config_options : @protocol.ProtocolNullable[Array[@protocol.SessionConfigOption]]
+  meta : @protocol.ProtocolNullable[@json.Json]
+}
+pub fn ForkSessionResult::equal(Self, Self) -> Bool
+pub fn ForkSessionResult::not_equal(Self, Self) -> Bool
+pub fn ForkSessionResult::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) struct ListSessionsParams {
+  cwd : @protocol.ProtocolNullable[String]
+  cursor : @protocol.ProtocolNullable[String]
+  meta : @protocol.ProtocolNullable[@json.Json]
+}
+pub fn ListSessionsParams::equal(Self, Self) -> Bool
+pub fn ListSessionsParams::not_equal(Self, Self) -> Bool
+pub fn ListSessionsParams::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) struct ListSessionsResult {
+  sessions : Array[@protocol.SessionInfo]
+  next_cursor : @protocol.ProtocolNullable[String]
+  meta : @protocol.ProtocolNullable[@json.Json]
+}
+pub fn ListSessionsResult::equal(Self, Self) -> Bool
+pub fn ListSessionsResult::not_equal(Self, Self) -> Bool
+pub fn ListSessionsResult::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) struct LoadSessionParams {
+  mcp_servers : Array[@protocol.McpServer]
+  cwd : String
+  additional_directories : @protocol.ProtocolNullable[Array[String]]
+  session_id : String
+  meta : @protocol.ProtocolNullable[@json.Json]
+}
+pub fn LoadSessionParams::equal(Self, Self) -> Bool
+pub fn LoadSessionParams::not_equal(Self, Self) -> Bool
+pub fn LoadSessionParams::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) struct LoadSessionResult {
+  modes : @protocol.ProtocolNullable[SessionModeState]
+  config_options : @protocol.ProtocolNullable[Array[@protocol.SessionConfigOption]]
+  meta : @protocol.ProtocolNullable[@json.Json]
+}
+pub fn LoadSessionResult::equal(Self, Self) -> Bool
+pub fn LoadSessionResult::not_equal(Self, Self) -> Bool
+pub fn LoadSessionResult::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) struct NewSessionParams {
+  cwd : String
+  additional_directories : @protocol.ProtocolNullable[Array[String]]
+  mcp_servers : Array[@protocol.McpServer]
+  meta : @protocol.ProtocolNullable[@json.Json]
+}
+pub fn NewSessionParams::equal(Self, Self) -> Bool
+pub fn NewSessionParams::not_equal(Self, Self) -> Bool
+pub fn NewSessionParams::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) struct NewSessionResult {
+  session_id : String
+  modes : @protocol.ProtocolNullable[SessionModeState]
+  config_options : @protocol.ProtocolNullable[Array[@protocol.SessionConfigOption]]
+  meta : @protocol.ProtocolNullable[@json.Json]
+}
+pub fn NewSessionResult::equal(Self, Self) -> Bool
+pub fn NewSessionResult::not_equal(Self, Self) -> Bool
+pub fn NewSessionResult::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) struct PromptParams {
+  session_id : String
+  prompt : Array[@protocol.ContentBlock]
+  meta : @protocol.ProtocolNullable[@json.Json]
+}
+pub fn PromptParams::equal(Self, Self) -> Bool
+pub fn PromptParams::not_equal(Self, Self) -> Bool
+pub fn PromptParams::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) struct PromptResult {
+  stop_reason : StopReason
+  meta : @protocol.ProtocolNullable[@json.Json]
+}
+pub fn PromptResult::equal(Self, Self) -> Bool
+pub fn PromptResult::not_equal(Self, Self) -> Bool
+pub fn PromptResult::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) struct ResumeSessionParams {
+  session_id : String
+  cwd : String
+  additional_directories : @protocol.ProtocolNullable[Array[String]]
+  mcp_servers : @protocol.ProtocolNullable[Array[@protocol.McpServer]]
+  meta : @protocol.ProtocolNullable[@json.Json]
+}
+pub fn ResumeSessionParams::equal(Self, Self) -> Bool
+pub fn ResumeSessionParams::not_equal(Self, Self) -> Bool
+pub fn ResumeSessionParams::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) struct ResumeSessionResult {
+  modes : @protocol.ProtocolNullable[SessionModeState]
+  config_options : @protocol.ProtocolNullable[Array[@protocol.SessionConfigOption]]
+  meta : @protocol.ProtocolNullable[@json.Json]
+}
+pub fn ResumeSessionResult::equal(Self, Self) -> Bool
+pub fn ResumeSessionResult::not_equal(Self, Self) -> Bool
+pub fn ResumeSessionResult::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) enum SessionConfigValue {
+  Boolean(Bool)
+  ValueId(String)
+}
+pub fn SessionConfigValue::equal(Self, Self) -> Bool
+pub fn SessionConfigValue::not_equal(Self, Self) -> Bool
+pub fn SessionConfigValue::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) struct SessionMode {
+  id : String
+  name : String
+  description : @protocol.ProtocolNullable[String]
+  meta : @protocol.ProtocolNullable[@json.Json]
+}
+pub fn SessionMode::equal(Self, Self) -> Bool
+pub fn SessionMode::not_equal(Self, Self) -> Bool
+pub fn SessionMode::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) struct SessionModeState {
+  current_mode_id : String
+  available_modes : Array[SessionMode]
+  meta : @protocol.ProtocolNullable[@json.Json]
+}
+pub fn SessionModeState::equal(Self, Self) -> Bool
+pub fn SessionModeState::not_equal(Self, Self) -> Bool
+pub fn SessionModeState::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) struct SessionUpdateParams {
+  session_id : String
+  update : @protocol.SessionUpdate
+  meta : @protocol.ProtocolNullable[@json.Json]
+}
+pub fn SessionUpdateParams::equal(Self, Self) -> Bool
+pub fn SessionUpdateParams::not_equal(Self, Self) -> Bool
+pub fn SessionUpdateParams::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) struct SetSessionConfigOptionParams {
+  session_id : String
+  config_id : String
+  value : SessionConfigValue
+  meta : @protocol.ProtocolNullable[@json.Json]
+}
+pub fn SetSessionConfigOptionParams::equal(Self, Self) -> Bool
+pub fn SetSessionConfigOptionParams::not_equal(Self, Self) -> Bool
+pub fn SetSessionConfigOptionParams::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) struct SetSessionConfigOptionResult {
+  config_options : Array[@protocol.SessionConfigOption]
+  meta : @protocol.ProtocolNullable[@json.Json]
+}
+pub fn SetSessionConfigOptionResult::equal(Self, Self) -> Bool
+pub fn SetSessionConfigOptionResult::not_equal(Self, Self) -> Bool
+pub fn SetSessionConfigOptionResult::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) struct SetSessionModeParams {
+  session_id : String
+  mode_id : String
+  meta : @protocol.ProtocolNullable[@json.Json]
+}
+pub fn SetSessionModeParams::equal(Self, Self) -> Bool
+pub fn SetSessionModeParams::not_equal(Self, Self) -> Bool
+pub fn SetSessionModeParams::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) struct SetSessionModeResult {
+  meta : @protocol.ProtocolNullable[@json.Json]
+}
+pub fn SetSessionModeResult::equal(Self, Self) -> Bool
+pub fn SetSessionModeResult::not_equal(Self, Self) -> Bool
+pub fn SetSessionModeResult::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) enum StopReason {
+  EndTurn
+  MaxTokens
+  MaxTurnRequests
+  Refusal
+  Cancelled
+}
+pub fn StopReason::equal(Self, Self) -> Bool
+pub fn StopReason::not_equal(Self, Self) -> Bool
+pub fn StopReason::to_repr(Self) -> @debug.Repr
+
+// Type aliases
+
+// Traits

@@ -1,0 +1,288 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "MuVirus/acp/client"
+
+import {
+  "MuVirus/acp/agent/message",
+  "MuVirus/acp/connection",
+  "MuVirus/acp/error",
+  "MuVirus/acp/jsonrpc",
+  "MuVirus/acp/protocol/session",
+  "MuVirus/acp/runtime",
+  "colmugx/reader",
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub fn client_adapter_admit(ClientAdapterState, ClientEndpoint, @jsonrpc.JsonRpcMessage) -> ClientAdapterAdmission raise ClientAdapterError
+
+pub fn client_adapter_cancel_completion(ClientAdapterInvocation) -> ClientAdapterCompletion
+
+pub fn client_adapter_complete(ClientAdapterState, ClientAdapterInvocation, ClientAdapterCompletion) -> ClientAdapterStep raise ClientAdapterError
+
+pub async fn client_adapter_execute(ClientAdapterInvocation, ClientEndpoint) -> ClientAdapterCompletion noraise
+
+pub fn client_adapter_failure_completion(ClientAdapterInvocation) -> ClientAdapterCompletion
+
+pub fn client_adapter_invocation_method_name(ClientAdapterInvocation) -> String
+
+pub fn client_adapter_state_new(protocol~ : @MuVirus/acp/client/protocol.ClientProtocolState) -> ClientAdapterState
+
+pub async fn client_connect_process(endpoint_factory~ : (@connection.RuntimeOutboundChannel[ClientAdapterCompletion]) -> ClientEndpoint, initial_state~ : ClientAdapterState, handlers~ : @runtime.RuntimeHandlerPort, command~ : String, args? : Array[String], extra_env? : Map[String, String], inherit_env? : Bool, cwd? : StringView, spawned? : (@runtime.RuntimeProcessPorts) -> Unit, options? : @runtime.RuntimeOptions, trace? : (@runtime.RuntimeTraceEvent) -> Unit) -> Unit
+
+pub fn client_connection(request_broker~ : async (@message.AgentRequest) -> Result[ClientReply, ClientConnectionError], notification_broker~ : (@message.AgentNotification) -> Result[Unit, ClientConnectionError]) -> ClientConnection
+
+pub fn client_elicitation_service(form? : async (@MuVirus/acp/protocol.ElicitationFormParams) -> @MuVirus/acp/protocol.ElicitationCreateResult, url? : async (@MuVirus/acp/protocol.ElicitationUrlParams) -> @MuVirus/acp/protocol.ElicitationCreateResult, complete? : async (@MuVirus/acp/protocol.ElicitationCompleteParams) -> Unit) -> ClientElicitationService raise @error.ClientCompositionError
+
+pub fn client_file_system_service(read? : async (@MuVirus/acp/protocol.ReadTextFileParams) -> @MuVirus/acp/protocol.ReadTextFileResult, write? : async (@MuVirus/acp/protocol.WriteTextFileParams) -> @MuVirus/acp/protocol.WriteTextFileResult) -> ClientFileSystemService raise @error.ClientCompositionError
+
+pub fn[Env] client_program(@reader.Reader[Env, Result[ClientSpec, @error.ClientCompositionError]]) -> @reader.Reader[Env, Result[ClientEndpoint, @error.ClientCompositionError]]
+
+pub fn[Env] client_program_from((Env) -> Result[ClientSpec, @error.ClientCompositionError]) -> @reader.Reader[Env, Result[ClientEndpoint, @error.ClientCompositionError]]
+
+pub fn client_runtime_owner_port(endpoint~ : ClientEndpoint, initial_state~ : ClientAdapterState) -> @connection.RuntimeOwnerPort[ClientAdapterState, ClientAdapterInvocation, ClientAdapterCompletion, ClientAdapterCommand]
+
+pub async fn client_runtime_run(endpoint~ : ClientEndpoint, initial_state~ : ClientAdapterState, ports~ : @runtime.RuntimePorts, options~ : @runtime.RuntimeOptions) -> Unit
+
+pub async fn client_runtime_run_with_outbound(endpoint_factory~ : (@connection.RuntimeOutboundChannel[ClientAdapterCompletion]) -> ClientEndpoint, initial_state~ : ClientAdapterState, ports~ : @runtime.RuntimePorts, options~ : @runtime.RuntimeOptions) -> Unit
+
+pub fn client_session_service(session_update~ : async (@session.SessionUpdateParams) -> Unit, request_permission~ : async (@MuVirus/acp/protocol.RequestPermissionRequest) -> @MuVirus/acp/protocol.RequestPermissionResponse) -> ClientSessionService
+
+pub fn client_session_service_with_request_id(session_update~ : async (@session.SessionUpdateParams) -> Unit, request_permission~ : async (@jsonrpc.RequestId, @MuVirus/acp/protocol.RequestPermissionRequest) -> @MuVirus/acp/protocol.RequestPermissionResponse) -> ClientSessionService
+
+pub fn client_spec(info~ : @MuVirus/acp/protocol.Implementation, session~ : ClientSessionService, file_system? : ClientFileSystemService, terminal? : ClientTerminalService, elicitation? : ClientElicitationService) -> Result[ClientSpec, @error.ClientCompositionError]
+
+pub fn client_terminal_service(create~ : async (@MuVirus/acp/protocol.TerminalCreateParams) -> @MuVirus/acp/protocol.TerminalCreateResult, output~ : async (@MuVirus/acp/protocol.TerminalOutputParams) -> @MuVirus/acp/protocol.TerminalOutputResult, wait_for_exit~ : async (@MuVirus/acp/protocol.TerminalWaitForExitParams) -> @MuVirus/acp/protocol.TerminalWaitForExitResult, kill~ : async (@MuVirus/acp/protocol.TerminalKillParams) -> @MuVirus/acp/protocol.TerminalKillResult, release~ : async (@MuVirus/acp/protocol.TerminalReleaseParams) -> @MuVirus/acp/protocol.TerminalReleaseResult) -> ClientTerminalService
+
+// Errors
+#derive(Eq, @debug.Debug)
+pub(all) suberror ClientAdapterError {
+  EndpointMismatch(reason~ : String)
+  UnexpectedMessage(kind~ : String)
+  CompletionMismatch(method_name~ : String)
+}
+pub fn ClientAdapterError::equal(Self, Self) -> Bool
+pub fn ClientAdapterError::not_equal(Self, Self) -> Bool
+pub fn ClientAdapterError::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) suberror ClientConnectionError {
+  ClientConnectionUnsupportedVersion(method_name~ : String, version~ : Int32)
+  ClientConnectionUnavailable(method_name~ : String)
+  ClientConnectionCancelled(method_name~ : String)
+  ClientConnectionTimeout(method_name~ : String, timeout_ms~ : Int32)
+  ClientConnectionBrokerFailure(method_name~ : String)
+  ClientConnectionReplyMismatch(method_name~ : String, expected~ : String, actual~ : String)
+}
+pub fn ClientConnectionError::equal(Self, Self) -> Bool
+pub fn ClientConnectionError::not_equal(Self, Self) -> Bool
+pub fn ClientConnectionError::to_repr(Self) -> @debug.Repr
+
+// Types and methods
+pub(all) enum ClientAdapterAdmission {
+  Immediate(ClientAdapterStep)
+  Invoke(state~ : ClientAdapterState, invocation~ : ClientAdapterInvocation)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum ClientAdapterCommand {
+  CancelRequest(request_id~ : @jsonrpc.RequestId)
+  TraceError(method_name~ : String, error~ : @jsonrpc.JsonRpcError)
+}
+pub fn ClientAdapterCommand::equal(Self, Self) -> Bool
+pub fn ClientAdapterCommand::not_equal(Self, Self) -> Bool
+pub fn ClientAdapterCommand::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) enum ClientAdapterCompletion {
+  RequestPermissionCompleted(id~ : @jsonrpc.RequestId, result~ : Result[@MuVirus/acp/protocol.RequestPermissionResponse, @error.HandlerError])
+  FsReadTextFileCompleted(id~ : @jsonrpc.RequestId, result~ : Result[@MuVirus/acp/protocol.ReadTextFileResult, @error.HandlerError])
+  FsWriteTextFileCompleted(id~ : @jsonrpc.RequestId, result~ : Result[@MuVirus/acp/protocol.WriteTextFileResult, @error.HandlerError])
+  TerminalCreateCompleted(id~ : @jsonrpc.RequestId, result~ : Result[@MuVirus/acp/protocol.TerminalCreateResult, @error.HandlerError])
+  TerminalOutputCompleted(id~ : @jsonrpc.RequestId, result~ : Result[@MuVirus/acp/protocol.TerminalOutputResult, @error.HandlerError])
+  TerminalWaitForExitCompleted(id~ : @jsonrpc.RequestId, result~ : Result[@MuVirus/acp/protocol.TerminalWaitForExitResult, @error.HandlerError])
+  TerminalKillCompleted(id~ : @jsonrpc.RequestId, result~ : Result[@MuVirus/acp/protocol.TerminalKillResult, @error.HandlerError])
+  TerminalReleaseCompleted(id~ : @jsonrpc.RequestId, result~ : Result[@MuVirus/acp/protocol.TerminalReleaseResult, @error.HandlerError])
+  ElicitationCreateCompleted(id~ : @jsonrpc.RequestId, result~ : Result[@MuVirus/acp/protocol.ElicitationCreateResult, @error.HandlerError])
+  SessionUpdateCompleted(result~ : Result[Unit, @error.HandlerError])
+  ElicitationCompleteCompleted(result~ : Result[Unit, @error.HandlerError])
+}
+pub fn ClientAdapterCompletion::equal(Self, Self) -> Bool
+pub fn ClientAdapterCompletion::not_equal(Self, Self) -> Bool
+pub fn ClientAdapterCompletion::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) enum ClientAdapterInvocation {
+  RequestPermissionInvocation(id~ : @jsonrpc.RequestId, params~ : @MuVirus/acp/protocol.RequestPermissionRequest)
+  FsReadTextFileInvocation(id~ : @jsonrpc.RequestId, params~ : @MuVirus/acp/protocol.ReadTextFileParams)
+  FsWriteTextFileInvocation(id~ : @jsonrpc.RequestId, params~ : @MuVirus/acp/protocol.WriteTextFileParams)
+  TerminalCreateInvocation(id~ : @jsonrpc.RequestId, params~ : @MuVirus/acp/protocol.TerminalCreateParams)
+  TerminalOutputInvocation(id~ : @jsonrpc.RequestId, params~ : @MuVirus/acp/protocol.TerminalOutputParams)
+  TerminalWaitForExitInvocation(id~ : @jsonrpc.RequestId, params~ : @MuVirus/acp/protocol.TerminalWaitForExitParams)
+  TerminalKillInvocation(id~ : @jsonrpc.RequestId, params~ : @MuVirus/acp/protocol.TerminalKillParams)
+  TerminalReleaseInvocation(id~ : @jsonrpc.RequestId, params~ : @MuVirus/acp/protocol.TerminalReleaseParams)
+  ElicitationCreateInvocation(id~ : @jsonrpc.RequestId, params~ : @MuVirus/acp/protocol.ElicitationCreateParams)
+  SessionUpdateInvocation(params~ : @session.SessionUpdateParams)
+  ElicitationCompleteInvocation(params~ : @MuVirus/acp/protocol.ElicitationCompleteParams)
+}
+pub fn ClientAdapterInvocation::equal(Self, Self) -> Bool
+pub fn ClientAdapterInvocation::not_equal(Self, Self) -> Bool
+pub fn ClientAdapterInvocation::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) enum ClientAdapterOutput {
+  Response(@jsonrpc.JsonRpcResponse)
+  Command(ClientAdapterCommand)
+}
+pub fn ClientAdapterOutput::equal(Self, Self) -> Bool
+pub fn ClientAdapterOutput::not_equal(Self, Self) -> Bool
+pub fn ClientAdapterOutput::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) struct ClientAdapterState {
+  protocol : @MuVirus/acp/client/protocol.ClientProtocolState
+}
+pub fn ClientAdapterState::equal(Self, Self) -> Bool
+pub fn ClientAdapterState::not_equal(Self, Self) -> Bool
+pub fn ClientAdapterState::protocol(Self) -> @MuVirus/acp/client/protocol.ClientProtocolState
+pub fn ClientAdapterState::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) struct ClientAdapterStep {
+  state : ClientAdapterState
+  outputs : Array[ClientAdapterOutput]
+}
+pub fn ClientAdapterStep::equal(Self, Self) -> Bool
+pub fn ClientAdapterStep::not_equal(Self, Self) -> Bool
+pub fn ClientAdapterStep::to_repr(Self) -> @debug.Repr
+
+pub struct ClientConnection {
+  request_broker : async (@message.AgentRequest) -> Result[ClientReply, ClientConnectionError]
+  notification_broker : (@message.AgentNotification) -> Result[Unit, ClientConnectionError]
+}
+pub async fn ClientConnection::authenticate(Self, @MuVirus/acp/protocol.AuthenticateParams, timeout_ms? : Int32) -> @MuVirus/acp/protocol.AuthenticateResult raise ClientConnectionError
+pub fn ClientConnection::cancel(Self, @session.CancelParams) -> Unit raise ClientConnectionError
+pub fn ClientConnection::cancel_request(Self, @jsonrpc.RequestId) -> Unit raise ClientConnectionError
+pub async fn ClientConnection::close_session(Self, @session.CloseSessionParams, timeout_ms? : Int32) -> @session.CloseSessionResult raise ClientConnectionError
+pub async fn ClientConnection::delete_session(Self, @session.DeleteSessionParams, timeout_ms? : Int32) -> @session.DeleteSessionResult raise ClientConnectionError
+pub async fn ClientConnection::fork_session(Self, @session.ForkSessionParams, timeout_ms? : Int32) -> @session.ForkSessionResult raise ClientConnectionError
+pub async fn ClientConnection::initialize(Self, @MuVirus/acp/protocol.InitializeParams, timeout_ms? : Int32) -> @MuVirus/acp/protocol.InitializeResult raise ClientConnectionError
+pub async fn ClientConnection::list_sessions(Self, @session.ListSessionsParams, timeout_ms? : Int32) -> @session.ListSessionsResult raise ClientConnectionError
+pub async fn ClientConnection::load_session(Self, @session.LoadSessionParams, timeout_ms? : Int32) -> @session.LoadSessionResult raise ClientConnectionError
+pub async fn ClientConnection::logout(Self, @MuVirus/acp/protocol.LogoutParams, timeout_ms? : Int32) -> @MuVirus/acp/protocol.LogoutResult raise ClientConnectionError
+pub async fn ClientConnection::new_session(Self, @session.NewSessionParams, timeout_ms? : Int32) -> @session.NewSessionResult raise ClientConnectionError
+pub async fn ClientConnection::prompt(Self, @session.PromptParams, timeout_ms? : Int32) -> @session.PromptResult raise ClientConnectionError
+pub async fn ClientConnection::resume_session(Self, @session.ResumeSessionParams, timeout_ms? : Int32) -> @session.ResumeSessionResult raise ClientConnectionError
+pub async fn ClientConnection::set_config_option(Self, @session.SetSessionConfigOptionParams, timeout_ms? : Int32) -> @session.SetSessionConfigOptionResult raise ClientConnectionError
+pub async fn ClientConnection::set_mode(Self, @session.SetSessionModeParams, timeout_ms? : Int32) -> @session.SetSessionModeResult raise ClientConnectionError
+
+pub struct ClientElicitationService {
+  form_handler : (async (@MuVirus/acp/protocol.ElicitationFormParams) -> @MuVirus/acp/protocol.ElicitationCreateResult)?
+  url_handler : (async (@MuVirus/acp/protocol.ElicitationUrlParams) -> @MuVirus/acp/protocol.ElicitationCreateResult)?
+  complete_handler : (async (@MuVirus/acp/protocol.ElicitationCompleteParams) -> Unit)?
+}
+
+pub struct ClientEndpoint {
+  info : @MuVirus/acp/protocol.Implementation
+  session : ClientSessionService
+  file_system : ClientFileSystemService?
+  terminal : ClientTerminalService?
+  elicitation : ClientElicitationService?
+  capabilities : @MuVirus/acp/protocol.ClientCapabilities
+}
+pub fn ClientEndpoint::capabilities(Self) -> @MuVirus/acp/protocol.ClientCapabilities
+pub async fn ClientEndpoint::elicitation_complete(Self, @MuVirus/acp/protocol.ElicitationCompleteParams) -> Unit raise @error.HandlerError
+pub async fn ClientEndpoint::elicitation_form(Self, @MuVirus/acp/protocol.ElicitationFormParams) -> @MuVirus/acp/protocol.ElicitationCreateResult raise @error.HandlerError
+pub async fn ClientEndpoint::elicitation_url(Self, @MuVirus/acp/protocol.ElicitationUrlParams) -> @MuVirus/acp/protocol.ElicitationCreateResult raise @error.HandlerError
+pub fn ClientEndpoint::info(Self) -> @MuVirus/acp/protocol.Implementation
+pub async fn ClientEndpoint::read_text_file(Self, @MuVirus/acp/protocol.ReadTextFileParams) -> @MuVirus/acp/protocol.ReadTextFileResult raise @error.HandlerError
+pub async fn ClientEndpoint::request_permission(Self, @MuVirus/acp/protocol.RequestPermissionRequest, id? : @jsonrpc.RequestId) -> @MuVirus/acp/protocol.RequestPermissionResponse raise @error.HandlerError
+pub async fn ClientEndpoint::session_update(Self, @session.SessionUpdateParams) -> Unit raise @error.HandlerError
+pub async fn ClientEndpoint::terminal_create(Self, @MuVirus/acp/protocol.TerminalCreateParams) -> @MuVirus/acp/protocol.TerminalCreateResult raise @error.HandlerError
+pub async fn ClientEndpoint::terminal_kill(Self, @MuVirus/acp/protocol.TerminalKillParams) -> @MuVirus/acp/protocol.TerminalKillResult raise @error.HandlerError
+pub async fn ClientEndpoint::terminal_output(Self, @MuVirus/acp/protocol.TerminalOutputParams) -> @MuVirus/acp/protocol.TerminalOutputResult raise @error.HandlerError
+pub async fn ClientEndpoint::terminal_release(Self, @MuVirus/acp/protocol.TerminalReleaseParams) -> @MuVirus/acp/protocol.TerminalReleaseResult raise @error.HandlerError
+pub async fn ClientEndpoint::terminal_wait_for_exit(Self, @MuVirus/acp/protocol.TerminalWaitForExitParams) -> @MuVirus/acp/protocol.TerminalWaitForExitResult raise @error.HandlerError
+pub async fn ClientEndpoint::write_text_file(Self, @MuVirus/acp/protocol.WriteTextFileParams) -> @MuVirus/acp/protocol.WriteTextFileResult raise @error.HandlerError
+
+pub struct ClientFileSystemService {
+  read_handler : (async (@MuVirus/acp/protocol.ReadTextFileParams) -> @MuVirus/acp/protocol.ReadTextFileResult)?
+  write_handler : (async (@MuVirus/acp/protocol.WriteTextFileParams) -> @MuVirus/acp/protocol.WriteTextFileResult)?
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum ClientReply {
+  ClientReplyInitialize(@MuVirus/acp/protocol.InitializeResult)
+  ClientReplyAuthenticate(@MuVirus/acp/protocol.AuthenticateResult)
+  ClientReplyLogout(@MuVirus/acp/protocol.LogoutResult)
+  ClientReplyNewSession(@session.NewSessionResult)
+  ClientReplyLoadSession(@session.LoadSessionResult)
+  ClientReplyResumeSession(@session.ResumeSessionResult)
+  ClientReplyForkSession(@session.ForkSessionResult)
+  ClientReplyListSessions(@session.ListSessionsResult)
+  ClientReplyDeleteSession(@session.DeleteSessionResult)
+  ClientReplyCloseSession(@session.CloseSessionResult)
+  ClientReplySetMode(@session.SetSessionModeResult)
+  ClientReplySetConfigOption(@session.SetSessionConfigOptionResult)
+  ClientReplyPrompt(@session.PromptResult)
+}
+pub fn ClientReply::equal(Self, Self) -> Bool
+pub fn ClientReply::method_name(Self) -> String
+pub fn ClientReply::not_equal(Self, Self) -> Bool
+pub fn ClientReply::to_repr(Self) -> @debug.Repr
+
+pub struct ClientSessionService {
+  session_update_handler : async (@session.SessionUpdateParams) -> Unit
+  request_permission_handler : async (@MuVirus/acp/protocol.RequestPermissionRequest) -> @MuVirus/acp/protocol.RequestPermissionResponse
+  request_permission_id_handler : (async (@jsonrpc.RequestId, @MuVirus/acp/protocol.RequestPermissionRequest) -> @MuVirus/acp/protocol.RequestPermissionResponse)?
+}
+
+pub struct ClientSpec {
+  info : @MuVirus/acp/protocol.Implementation
+  session : ClientSessionService
+  file_system : ClientFileSystemService?
+  terminal : ClientTerminalService?
+  elicitation : ClientElicitationService?
+}
+
+pub struct ClientTerminalService {
+  create_handler : async (@MuVirus/acp/protocol.TerminalCreateParams) -> @MuVirus/acp/protocol.TerminalCreateResult
+  output_handler : async (@MuVirus/acp/protocol.TerminalOutputParams) -> @MuVirus/acp/protocol.TerminalOutputResult
+  wait_for_exit_handler : async (@MuVirus/acp/protocol.TerminalWaitForExitParams) -> @MuVirus/acp/protocol.TerminalWaitForExitResult
+  kill_handler : async (@MuVirus/acp/protocol.TerminalKillParams) -> @MuVirus/acp/protocol.TerminalKillResult
+  release_handler : async (@MuVirus/acp/protocol.TerminalReleaseParams) -> @MuVirus/acp/protocol.TerminalReleaseResult
+}
+
+// Type aliases
+pub type ClientElicitationCompleteHandler = async (@MuVirus/acp/protocol.ElicitationCompleteParams) -> Unit
+
+pub type ClientElicitationFormHandler = async (@MuVirus/acp/protocol.ElicitationFormParams) -> @MuVirus/acp/protocol.ElicitationCreateResult
+
+pub type ClientElicitationUrlHandler = async (@MuVirus/acp/protocol.ElicitationUrlParams) -> @MuVirus/acp/protocol.ElicitationCreateResult
+
+pub type ClientNotificationBroker = (@message.AgentNotification) -> Result[Unit, ClientConnectionError]
+
+pub type ClientProgram[Env] = @reader.Reader[Env, Result[ClientEndpoint, @error.ClientCompositionError]]
+
+pub type ClientReadTextFileHandler = async (@MuVirus/acp/protocol.ReadTextFileParams) -> @MuVirus/acp/protocol.ReadTextFileResult
+
+pub type ClientRequestBroker = async (@message.AgentRequest) -> Result[ClientReply, ClientConnectionError]
+
+pub type ClientRequestPermissionHandler = async (@MuVirus/acp/protocol.RequestPermissionRequest) -> @MuVirus/acp/protocol.RequestPermissionResponse
+
+pub type ClientRequestPermissionIdHandler = async (@jsonrpc.RequestId, @MuVirus/acp/protocol.RequestPermissionRequest) -> @MuVirus/acp/protocol.RequestPermissionResponse
+
+pub type ClientSessionUpdateHandler = async (@session.SessionUpdateParams) -> Unit
+
+pub type ClientTerminalCreateHandler = async (@MuVirus/acp/protocol.TerminalCreateParams) -> @MuVirus/acp/protocol.TerminalCreateResult
+
+pub type ClientTerminalKillHandler = async (@MuVirus/acp/protocol.TerminalKillParams) -> @MuVirus/acp/protocol.TerminalKillResult
+
+pub type ClientTerminalOutputHandler = async (@MuVirus/acp/protocol.TerminalOutputParams) -> @MuVirus/acp/protocol.TerminalOutputResult
+
+pub type ClientTerminalReleaseHandler = async (@MuVirus/acp/protocol.TerminalReleaseParams) -> @MuVirus/acp/protocol.TerminalReleaseResult
+
+pub type ClientTerminalWaitForExitHandler = async (@MuVirus/acp/protocol.TerminalWaitForExitParams) -> @MuVirus/acp/protocol.TerminalWaitForExitResult
+
+pub type ClientWriteTextFileHandler = async (@MuVirus/acp/protocol.WriteTextFileParams) -> @MuVirus/acp/protocol.WriteTextFileResult
+
+// Traits

@@ -1,0 +1,158 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "MuVirus/acp/runtime"
+
+import {
+  "MuVirus/acp/jsonrpc",
+  "moonbitlang/async",
+  "moonbitlang/async/process",
+  "moonbitlang/core/debug",
+  "moonbitlang/core/json",
+}
+
+// Values
+pub fn runtime_command_candidates(String, String, String) -> Array[String]
+
+pub fn runtime_command_is_explicit(String) -> Bool
+
+pub fn runtime_command_is_shell_script(String) -> Bool
+
+pub fn runtime_default_options() -> RuntimeOptions
+
+pub fn runtime_libc_write(Int32, Bytes, Int32) -> Int32
+
+pub async fn[G] runtime_process_ports(@async.TaskGroup[G], handlers~ : RuntimeHandlerPort, command~ : String, args? : Array[String], extra_env? : Map[String, String], inherit_env? : Bool, cwd? : StringView, cancel_outbound? : (async (@jsonrpc.RequestId) -> Unit)?, trace? : (RuntimeTraceEvent) -> Unit) -> RuntimeProcessPorts raise RuntimeError
+
+pub fn runtime_request_id_text(@jsonrpc.RequestId) -> String
+
+pub fn runtime_select_command(Array[String], (String) -> Bool) -> String?
+
+pub fn runtime_stderr_capture_new(limit? : Int32) -> RuntimeStderrCapture
+
+pub fn runtime_stderr_trace(RuntimeTraceEvent) -> Unit
+
+pub fn runtime_stdio_ports(trace? : (RuntimeTraceEvent) -> Unit) -> RuntimePorts
+
+pub fn runtime_trace_event(String, String, String, String, String) -> RuntimeTraceEvent
+
+pub fn runtime_trace_stderr_line(RuntimeTraceEvent) -> String
+
+pub fn runtime_validate_options(RuntimeOptions) -> Unit raise RuntimeError
+
+pub fn runtime_windows_command_launch(String, Array[String], String, String, (String) -> Bool) -> RuntimeCommandLaunch
+
+// Errors
+pub(all) suberror RuntimeError {
+  InvalidOptions
+  RequestTimeout
+  ReaderFailed
+  ReaderEmptyChunk
+  EventQueueClosed
+  EventQueueBackpressure(limit~ : Int32)
+  WriterQueueClosed
+  WriterQueueBackpressure(limit~ : Int32)
+  WriterFailed
+  FramingFailed
+  JsonRpcDecodeFailed
+  JsonRpcEncodeFailed
+  ReducerFailed
+  TaskControlMissing
+  TaskRequestMismatch
+  HandlerFailed
+  NotificationFailed
+  ResponseHandlerFailed
+  OutboundCancelUnavailable
+  OutboundCancelFailed
+  OutboundCompletionFailed
+  CloseCleanupFailed(primary_kind~ : String, cleanup_phase~ : String)
+}
+
+// Types and methods
+pub(all) struct RuntimeCommandLaunch {
+  command : String
+  args : Array[String]
+  via_cmd : Bool
+}
+
+pub(all) struct RuntimeHandlerPort {
+  request : async (@jsonrpc.JsonRpcRequest) -> RuntimeHandlerResult
+  notification : async (@jsonrpc.JsonRpcNotification) -> Unit
+  response : async (@jsonrpc.JsonRpcResponse) -> Unit
+  outbound_failure : (async (@jsonrpc.RequestId, RuntimeOutboundFailure) -> Unit)?
+}
+
+pub(all) enum RuntimeHandlerResult {
+  HandlerSuccess(@json.Json)
+  HandlerError(@jsonrpc.JsonRpcError)
+}
+
+pub(all) struct RuntimeOptions {
+  max_frame_bytes : Int32
+  queue_capacity : Int32
+  read_chunk_bytes : Int32
+}
+
+pub(all) struct RuntimeOutboundFailure {
+  reason : RuntimeOutboundFailureKind
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum RuntimeOutboundFailureKind {
+  Protocol
+  Framing
+  Reader
+  Writer
+  Handler
+  Notification
+  EndOfInput
+  EventQueue
+  Runtime
+}
+pub fn RuntimeOutboundFailureKind::equal(Self, Self) -> Bool
+pub fn RuntimeOutboundFailureKind::not_equal(Self, Self) -> Bool
+pub fn RuntimeOutboundFailureKind::to_repr(Self) -> @debug.Repr
+
+pub(all) struct RuntimePorts {
+  reader : RuntimeReaderPort
+  writer : RuntimeWriterPort
+  handlers : RuntimeHandlerPort
+  cancel_outbound : (async (@jsonrpc.RequestId) -> Unit)?
+  trace : (RuntimeTraceEvent) -> Unit
+}
+
+pub(all) struct RuntimeProcessPorts {
+  ports : RuntimePorts
+  child : @process.Process
+  child_stdin : @process.WriteToProcess
+  child_stdout : @process.ReadFromProcess
+  // private fields
+}
+pub fn RuntimeProcessPorts::last_stderr(Self) -> String
+
+pub(all) struct RuntimeReaderPort {
+  read : async (Int32) -> Bytes?
+}
+
+pub(all) struct RuntimeStderrCapture {
+  // private fields
+}
+pub fn RuntimeStderrCapture::append(Self, String) -> Unit
+pub fn RuntimeStderrCapture::text(Self) -> String
+
+pub(all) struct RuntimeTraceEvent {
+  direction : String
+  phase : String
+  request_id : String
+  method_name : String
+  error_kind : String
+}
+
+pub(all) struct RuntimeWriterPort {
+  write : async (Bytes) -> Unit
+}
+
+// Type aliases
+pub type RuntimeCancelOutboundHandler = async (@jsonrpc.RequestId) -> Unit
+
+pub type RuntimeOutboundFailureHandler = async (@jsonrpc.RequestId, RuntimeOutboundFailure) -> Unit
+
+// Traits

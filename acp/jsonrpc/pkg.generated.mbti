@@ -1,0 +1,165 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "MuVirus/acp/jsonrpc"
+
+import {
+  "moonbitlang/core/debug",
+  "moonbitlang/core/json",
+}
+
+// Values
+pub const JSON_RPC_VERSION : String = "2.0"
+
+pub fn jsonrpc_decode(String) -> JsonRpcMessage raise JsonRpcCodecError
+
+pub fn jsonrpc_decode_int64(Double, String?, path~ : String) -> Int64 raise JsonRpcCodecError
+
+pub fn jsonrpc_decode_json(@json.Json) -> JsonRpcMessage raise JsonRpcCodecError
+
+pub fn jsonrpc_encode(JsonRpcMessage) -> String raise JsonRpcCodecError
+
+pub fn jsonrpc_to_json(JsonRpcMessage) -> @json.Json raise JsonRpcCodecError
+
+// Errors
+#derive(Eq, @debug.Debug)
+pub(all) suberror JsonRpcCodecError {
+  ParseError(message~ : String)
+  InvalidRequest(reason~ : String)
+  InvalidId(reason~ : String)
+  InvalidParams(reason~ : String)
+  InvalidError(reason~ : String)
+  UnknownField(path~ : String)
+  MissingField(path~ : String)
+  ConflictingFields(path~ : String)
+  InvalidField(path~ : String, reason~ : String)
+  InvalidInteger(path~ : String, reason~ : String)
+}
+pub fn JsonRpcCodecError::equal(Self, Self) -> Bool
+pub fn JsonRpcCodecError::not_equal(Self, Self) -> Bool
+pub fn JsonRpcCodecError::to_repr(Self) -> @debug.Repr
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub struct JsonRpcError {
+  code : JsonRpcErrorCode
+  message : String
+  data : @json.Json?
+}
+pub fn JsonRpcError::auth_required(data? : @json.Json) -> Self
+pub fn JsonRpcError::equal(Self, Self) -> Bool
+pub fn JsonRpcError::internal_error(data? : @json.Json) -> Self
+pub fn JsonRpcError::invalid_params(data? : @json.Json) -> Self
+pub fn JsonRpcError::invalid_request(data? : @json.Json) -> Self
+pub fn JsonRpcError::method_not_found(data? : @json.Json) -> Self
+pub fn JsonRpcError::new(code~ : JsonRpcErrorCode, message~ : String, data? : @json.Json) -> Self
+pub fn JsonRpcError::not_equal(Self, Self) -> Bool
+pub fn JsonRpcError::parse_error(data? : @json.Json) -> Self
+pub fn JsonRpcError::request_cancelled(data? : @json.Json) -> Self
+pub fn JsonRpcError::resource_not_found(data? : @json.Json) -> Self
+pub fn JsonRpcError::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) enum JsonRpcErrorCode {
+  ParseError
+  InvalidRequest
+  MethodNotFound
+  InvalidParams
+  InternalError
+  RequestCancelled
+  AuthRequired
+  ResourceNotFound
+  Custom(Int32)
+}
+pub fn JsonRpcErrorCode::default_message(Self) -> String
+pub fn JsonRpcErrorCode::equal(Self, Self) -> Bool
+pub fn JsonRpcErrorCode::from_int(Int32) -> Self
+pub fn JsonRpcErrorCode::not_equal(Self, Self) -> Bool
+pub fn JsonRpcErrorCode::to_int(Self) -> Int32
+pub fn JsonRpcErrorCode::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub struct JsonRpcFailure {
+  id : JsonRpcId
+  error : JsonRpcError
+}
+pub fn JsonRpcFailure::equal(Self, Self) -> Bool
+pub fn JsonRpcFailure::not_equal(Self, Self) -> Bool
+pub fn JsonRpcFailure::to_repr(Self) -> @debug.Repr
+
+#alias(ResponseId)
+#derive(Eq, @debug.Debug)
+pub(all) enum JsonRpcId {
+  String(String)
+  Number(Int64)
+  Null
+}
+pub fn JsonRpcId::equal(Self, Self) -> Bool
+pub fn JsonRpcId::not_equal(Self, Self) -> Bool
+pub fn JsonRpcId::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) enum JsonRpcMessage {
+  Request(JsonRpcRequest)
+  Notification(JsonRpcNotification)
+  Response(JsonRpcResponse)
+}
+pub fn JsonRpcMessage::equal(Self, Self) -> Bool
+pub fn JsonRpcMessage::not_equal(Self, Self) -> Bool
+pub fn JsonRpcMessage::notification(JsonRpcNotification) -> Self
+pub fn JsonRpcMessage::request(JsonRpcRequest) -> Self
+pub fn JsonRpcMessage::response(JsonRpcResponse) -> Self
+pub fn JsonRpcMessage::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub struct JsonRpcNotification {
+  method_name : String
+  params : @json.Json?
+}
+pub fn JsonRpcNotification::equal(Self, Self) -> Bool
+pub fn JsonRpcNotification::new(method_name~ : String, params? : @json.Json) -> Self raise JsonRpcCodecError
+pub fn JsonRpcNotification::not_equal(Self, Self) -> Bool
+pub fn JsonRpcNotification::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub struct JsonRpcRequest {
+  id : RequestId
+  method_name : String
+  params : @json.Json?
+}
+pub fn JsonRpcRequest::equal(Self, Self) -> Bool
+pub fn JsonRpcRequest::new(id~ : RequestId, method_name~ : String, params? : @json.Json) -> Self raise JsonRpcCodecError
+pub fn JsonRpcRequest::not_equal(Self, Self) -> Bool
+pub fn JsonRpcRequest::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) enum JsonRpcResponse {
+  Success(JsonRpcSuccess)
+  Error(JsonRpcFailure)
+}
+pub fn JsonRpcResponse::equal(Self, Self) -> Bool
+pub fn JsonRpcResponse::error(id~ : JsonRpcId, error~ : JsonRpcError) -> Self
+pub fn JsonRpcResponse::not_equal(Self, Self) -> Bool
+pub fn JsonRpcResponse::success(id~ : RequestId, result~ : @json.Json) -> Self
+pub fn JsonRpcResponse::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub struct JsonRpcSuccess {
+  id : RequestId
+  result : @json.Json
+}
+pub fn JsonRpcSuccess::equal(Self, Self) -> Bool
+pub fn JsonRpcSuccess::not_equal(Self, Self) -> Bool
+pub fn JsonRpcSuccess::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) enum RequestId {
+  String(String)
+  Number(Int64)
+  Null
+}
+pub fn RequestId::equal(Self, Self) -> Bool
+pub fn RequestId::not_equal(Self, Self) -> Bool
+pub fn RequestId::to_repr(Self) -> @debug.Repr
+
+// Type aliases
+
+// Traits

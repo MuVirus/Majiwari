@@ -1,0 +1,8 @@
+import {
+  "MuVirus/acp/jsonrpc",
+  "MuVirus/acp/protocol" @protocol_data,
+  "MuVirus/acp/protocol/session" @session_protocol,
+  "moonbitlang/core/debug",
+}
+
+supported_targets = "native"

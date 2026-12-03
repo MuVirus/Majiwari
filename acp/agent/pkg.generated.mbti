@@ -1,0 +1,295 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "MuVirus/acp/agent"
+
+import {
+  "MuVirus/acp/client/message",
+  "MuVirus/acp/connection",
+  "MuVirus/acp/error",
+  "MuVirus/acp/jsonrpc",
+  "MuVirus/acp/protocol/session",
+  "MuVirus/acp/runtime",
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub fn agent_adapter_admit(AgentAdapterState, AgentEndpoint, @jsonrpc.JsonRpcMessage) -> AgentAdapterAdmission raise AgentAdapterError
+
+pub fn agent_adapter_cancel_completion(AgentAdapterInvocation) -> AgentAdapterCompletion
+
+pub fn agent_adapter_complete(AgentAdapterState, AgentAdapterInvocation, AgentAdapterCompletion) -> AgentAdapterStep raise AgentAdapterError
+
+pub async fn agent_adapter_execute(AgentAdapterInvocation, AgentEndpoint, AgentContext) -> AgentAdapterCompletion noraise
+
+pub fn agent_adapter_failure_completion(AgentAdapterInvocation) -> AgentAdapterCompletion
+
+pub fn agent_adapter_invocation_method_name(AgentAdapterInvocation) -> String
+
+pub fn agent_adapter_state_new(protocol~ : @MuVirus/acp/agent/protocol.AgentProtocolState) -> AgentAdapterState
+
+pub fn agent_auth_service(methods~ : Array[@MuVirus/acp/protocol.AuthMethod], authenticate~ : async (AgentContext, @MuVirus/acp/protocol.AuthenticateParams) -> @MuVirus/acp/protocol.AuthenticateResult, logout? : async (AgentContext, @MuVirus/acp/protocol.LogoutParams) -> @MuVirus/acp/protocol.LogoutResult) -> AgentAuthService raise @error.AgentCompositionError
+
+pub fn agent_context(request_broker~ : async (@message.ClientRequest) -> Result[AgentOutboundReply, AgentContextError], notification_broker~ : async (@message.ClientNotification) -> Result[Unit, AgentContextError], client_info? : () -> @MuVirus/acp/protocol.ProtocolNullable[@MuVirus/acp/protocol.Implementation]) -> AgentContext
+
+pub fn agent_endpoint_from_spec(AgentSpec) -> AgentEndpoint
+
+pub fn agent_runtime_owner_port(endpoint~ : AgentEndpoint, context~ : AgentContext, initial_state~ : AgentAdapterState) -> @connection.RuntimeOwnerPort[AgentAdapterState, AgentAdapterInvocation, AgentAdapterCompletion, AgentAdapterCommand]
+
+pub async fn agent_runtime_run(endpoint~ : AgentEndpoint, context~ : AgentContext, initial_state~ : AgentAdapterState, ports~ : @runtime.RuntimePorts, options~ : @runtime.RuntimeOptions) -> Unit
+
+pub async fn agent_runtime_run_with_outbound(endpoint~ : AgentEndpoint, context_factory~ : (@connection.RuntimeOutboundChannel[AgentAdapterCompletion]) -> AgentContext, initial_state~ : AgentAdapterState, ports~ : @runtime.RuntimePorts, options~ : @runtime.RuntimeOptions) -> Unit
+
+pub async fn agent_serve_stdio(endpoint~ : AgentEndpoint, context~ : AgentContext, initial_state~ : AgentAdapterState, options? : @runtime.RuntimeOptions, trace? : (@runtime.RuntimeTraceEvent) -> Unit) -> Unit
+
+pub async fn agent_serve_stdio_with_outbound(endpoint~ : AgentEndpoint, context_factory~ : (@connection.RuntimeOutboundChannel[AgentAdapterCompletion]) -> AgentContext, initial_state~ : AgentAdapterState, options? : @runtime.RuntimeOptions, trace? : (@runtime.RuntimeTraceEvent) -> Unit) -> Unit
+
+pub fn agent_session_service(new_session~ : async (AgentContext, @session.NewSessionParams) -> @session.NewSessionResult, prompt~ : async (AgentContext, @session.PromptParams) -> @session.PromptResult, cancel~ : async (AgentContext, @session.CancelParams) -> Unit, load? : async (AgentContext, @session.LoadSessionParams) -> @session.LoadSessionResult, resume_session? : async (AgentContext, @session.ResumeSessionParams) -> @session.ResumeSessionResult, fork_session? : async (AgentContext, @session.ForkSessionParams) -> @session.ForkSessionResult, list? : async (AgentContext, @session.ListSessionsParams) -> @session.ListSessionsResult, delete? : async (AgentContext, @session.DeleteSessionParams) -> @session.DeleteSessionResult, close? : async (AgentContext, @session.CloseSessionParams) -> @session.CloseSessionResult, set_mode? : async (AgentContext, @session.SetSessionModeParams) -> @session.SetSessionModeResult, set_config_option? : async (AgentContext, @session.SetSessionConfigOptionParams) -> @session.SetSessionConfigOptionResult) -> AgentSessionService
+
+pub fn agent_spec(info~ : @MuVirus/acp/protocol.Implementation, sessions~ : AgentSessionService, support~ : AgentSupport, auth? : AgentAuthService) -> Result[AgentSpec, @error.AgentCompositionError]
+
+pub fn agent_support(prompt_image? : Bool, prompt_audio? : Bool, prompt_embedded_context? : Bool, mcp_http? : Bool, mcp_sse? : Bool, additional_directories? : Bool) -> AgentSupport
+
+// Errors
+#derive(Eq, @debug.Debug)
+pub(all) suberror AgentAdapterError {
+  EndpointMismatch(reason~ : String)
+  UnexpectedMessage(kind~ : String)
+  LateCompletion(request_id~ : @jsonrpc.RequestId)
+  CompletionMismatch(method_name~ : String)
+}
+pub fn AgentAdapterError::equal(Self, Self) -> Bool
+pub fn AgentAdapterError::not_equal(Self, Self) -> Bool
+pub fn AgentAdapterError::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) suberror AgentContextError {
+  AgentContextUnavailable(method_name~ : String)
+  AgentContextCancelled(method_name~ : String)
+  AgentContextBrokerFailure(method_name~ : String)
+  AgentContextReplyMismatch(method_name~ : String)
+}
+pub fn AgentContextError::equal(Self, Self) -> Bool
+pub fn AgentContextError::not_equal(Self, Self) -> Bool
+pub fn AgentContextError::to_repr(Self) -> @debug.Repr
+
+// Types and methods
+pub(all) enum AgentAdapterAdmission {
+  Immediate(AgentAdapterStep)
+  Invoke(state~ : AgentAdapterState, invocation~ : AgentAdapterInvocation)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum AgentAdapterCommand {
+  CancelRequest(request_id~ : @jsonrpc.RequestId)
+  TraceError(method_name~ : String, error~ : @jsonrpc.JsonRpcError)
+  CloseConnection(reason~ : String)
+}
+pub fn AgentAdapterCommand::equal(Self, Self) -> Bool
+pub fn AgentAdapterCommand::not_equal(Self, Self) -> Bool
+pub fn AgentAdapterCommand::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) enum AgentAdapterCompletion {
+  AuthenticateCompleted(id~ : @jsonrpc.RequestId, result~ : Result[@MuVirus/acp/protocol.AuthenticateResult, @error.HandlerError])
+  LogoutCompleted(id~ : @jsonrpc.RequestId, result~ : Result[@MuVirus/acp/protocol.LogoutResult, @error.HandlerError])
+  SessionNewCompleted(id~ : @jsonrpc.RequestId, result~ : Result[@session.NewSessionResult, @error.HandlerError])
+  SessionLoadCompleted(id~ : @jsonrpc.RequestId, result~ : Result[@session.LoadSessionResult, @error.HandlerError])
+  SessionResumeCompleted(id~ : @jsonrpc.RequestId, result~ : Result[@session.ResumeSessionResult, @error.HandlerError])
+  SessionForkCompleted(id~ : @jsonrpc.RequestId, result~ : Result[@session.ForkSessionResult, @error.HandlerError])
+  SessionListCompleted(id~ : @jsonrpc.RequestId, result~ : Result[@session.ListSessionsResult, @error.HandlerError])
+  SessionDeleteCompleted(id~ : @jsonrpc.RequestId, result~ : Result[@session.DeleteSessionResult, @error.HandlerError])
+  SessionCloseCompleted(id~ : @jsonrpc.RequestId, result~ : Result[@session.CloseSessionResult, @error.HandlerError])
+  SessionSetModeCompleted(id~ : @jsonrpc.RequestId, result~ : Result[@session.SetSessionModeResult, @error.HandlerError])
+  SessionSetConfigOptionCompleted(id~ : @jsonrpc.RequestId, result~ : Result[@session.SetSessionConfigOptionResult, @error.HandlerError])
+  SessionPromptCompleted(id~ : @jsonrpc.RequestId, result~ : Result[@session.PromptResult, @error.HandlerError])
+  SessionCancelCompleted(result~ : Result[Unit, @error.HandlerError])
+}
+pub fn AgentAdapterCompletion::equal(Self, Self) -> Bool
+pub fn AgentAdapterCompletion::not_equal(Self, Self) -> Bool
+pub fn AgentAdapterCompletion::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) enum AgentAdapterInvocation {
+  AuthenticateInvocation(id~ : @jsonrpc.RequestId, params~ : @MuVirus/acp/protocol.AuthenticateParams)
+  LogoutInvocation(id~ : @jsonrpc.RequestId, params~ : @MuVirus/acp/protocol.LogoutParams)
+  SessionNewInvocation(id~ : @jsonrpc.RequestId, params~ : @session.NewSessionParams)
+  SessionLoadInvocation(id~ : @jsonrpc.RequestId, params~ : @session.LoadSessionParams)
+  SessionResumeInvocation(id~ : @jsonrpc.RequestId, params~ : @session.ResumeSessionParams)
+  SessionForkInvocation(id~ : @jsonrpc.RequestId, params~ : @session.ForkSessionParams)
+  SessionListInvocation(id~ : @jsonrpc.RequestId, params~ : @session.ListSessionsParams)
+  SessionDeleteInvocation(id~ : @jsonrpc.RequestId, params~ : @session.DeleteSessionParams)
+  SessionCloseInvocation(id~ : @jsonrpc.RequestId, params~ : @session.CloseSessionParams)
+  SessionSetModeInvocation(id~ : @jsonrpc.RequestId, params~ : @session.SetSessionModeParams)
+  SessionSetConfigOptionInvocation(id~ : @jsonrpc.RequestId, params~ : @session.SetSessionConfigOptionParams)
+  SessionPromptInvocation(id~ : @jsonrpc.RequestId, params~ : @session.PromptParams)
+  SessionCancelInvocation(params~ : @session.CancelParams)
+}
+pub fn AgentAdapterInvocation::equal(Self, Self) -> Bool
+pub fn AgentAdapterInvocation::not_equal(Self, Self) -> Bool
+pub fn AgentAdapterInvocation::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) enum AgentAdapterOutput {
+  Response(@jsonrpc.JsonRpcResponse)
+  Notification(@jsonrpc.JsonRpcNotification)
+  Command(AgentAdapterCommand)
+}
+pub fn AgentAdapterOutput::equal(Self, Self) -> Bool
+pub fn AgentAdapterOutput::not_equal(Self, Self) -> Bool
+pub fn AgentAdapterOutput::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) enum AgentAdapterReservation {
+  Idle
+  AuthenticatePending(@jsonrpc.RequestId)
+  LogoutPending(@jsonrpc.RequestId)
+}
+pub fn AgentAdapterReservation::equal(Self, Self) -> Bool
+pub fn AgentAdapterReservation::not_equal(Self, Self) -> Bool
+pub fn AgentAdapterReservation::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) struct AgentAdapterState {
+  protocol : @MuVirus/acp/agent/protocol.AgentProtocolState
+  reservation : AgentAdapterReservation
+}
+pub fn AgentAdapterState::equal(Self, Self) -> Bool
+pub fn AgentAdapterState::not_equal(Self, Self) -> Bool
+pub fn AgentAdapterState::protocol(Self) -> @MuVirus/acp/agent/protocol.AgentProtocolState
+pub fn AgentAdapterState::reservation(Self) -> AgentAdapterReservation
+pub fn AgentAdapterState::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) struct AgentAdapterStep {
+  state : AgentAdapterState
+  outputs : Array[AgentAdapterOutput]
+}
+pub fn AgentAdapterStep::equal(Self, Self) -> Bool
+pub fn AgentAdapterStep::not_equal(Self, Self) -> Bool
+pub fn AgentAdapterStep::to_repr(Self) -> @debug.Repr
+
+pub struct AgentAuthService {
+  methods : Array[@MuVirus/acp/protocol.AuthMethod]
+  authenticate_handler : async (AgentContext, @MuVirus/acp/protocol.AuthenticateParams) -> @MuVirus/acp/protocol.AuthenticateResult
+  logout_handler : (async (AgentContext, @MuVirus/acp/protocol.LogoutParams) -> @MuVirus/acp/protocol.LogoutResult)?
+}
+
+pub struct AgentContext {
+  request_broker : async (@message.ClientRequest) -> Result[AgentOutboundReply, AgentContextError]
+  notification_broker : async (@message.ClientNotification) -> Result[Unit, AgentContextError]
+  client_info : () -> @MuVirus/acp/protocol.ProtocolNullable[@MuVirus/acp/protocol.Implementation]
+}
+pub async fn AgentContext::cancel_request(Self, @jsonrpc.RequestId) -> Unit raise AgentContextError
+pub async fn AgentContext::elicitation_complete(Self, @MuVirus/acp/protocol.ElicitationCompleteParams) -> Unit raise AgentContextError
+pub async fn AgentContext::elicitation_create(Self, @MuVirus/acp/protocol.ElicitationCreateParams) -> @MuVirus/acp/protocol.ElicitationCreateResult raise AgentContextError
+pub async fn AgentContext::read_text_file(Self, @MuVirus/acp/protocol.ReadTextFileParams) -> @MuVirus/acp/protocol.ReadTextFileResult raise AgentContextError
+pub async fn AgentContext::request_permission(Self, @MuVirus/acp/protocol.RequestPermissionRequest) -> @MuVirus/acp/protocol.RequestPermissionResponse raise AgentContextError
+pub async fn AgentContext::session_update(Self, @session.SessionUpdateParams) -> Unit raise AgentContextError
+pub async fn AgentContext::terminal_create(Self, @MuVirus/acp/protocol.TerminalCreateParams) -> @MuVirus/acp/protocol.TerminalCreateResult raise AgentContextError
+pub async fn AgentContext::terminal_kill(Self, @MuVirus/acp/protocol.TerminalKillParams) -> @MuVirus/acp/protocol.TerminalKillResult raise AgentContextError
+pub async fn AgentContext::terminal_output(Self, @MuVirus/acp/protocol.TerminalOutputParams) -> @MuVirus/acp/protocol.TerminalOutputResult raise AgentContextError
+pub async fn AgentContext::terminal_release(Self, @MuVirus/acp/protocol.TerminalReleaseParams) -> @MuVirus/acp/protocol.TerminalReleaseResult raise AgentContextError
+pub async fn AgentContext::terminal_wait_for_exit(Self, @MuVirus/acp/protocol.TerminalWaitForExitParams) -> @MuVirus/acp/protocol.TerminalWaitForExitResult raise AgentContextError
+pub async fn AgentContext::write_text_file(Self, @MuVirus/acp/protocol.WriteTextFileParams) -> @MuVirus/acp/protocol.WriteTextFileResult raise AgentContextError
+
+pub struct AgentEndpoint {
+  info : @MuVirus/acp/protocol.Implementation
+  sessions : AgentSessionService
+  auth : AgentAuthService?
+  capabilities : @MuVirus/acp/protocol.AgentCapabilities
+  auth_methods : @MuVirus/acp/protocol.ProtocolNullable[Array[@MuVirus/acp/protocol.AuthMethod]]
+}
+pub fn AgentEndpoint::auth_methods(Self) -> @MuVirus/acp/protocol.ProtocolNullable[Array[@MuVirus/acp/protocol.AuthMethod]]
+pub async fn AgentEndpoint::authenticate(Self, AgentContext, @MuVirus/acp/protocol.AuthenticateParams) -> @MuVirus/acp/protocol.AuthenticateResult raise @error.HandlerError
+pub async fn AgentEndpoint::cancel(Self, AgentContext, @session.CancelParams) -> Unit raise @error.HandlerError
+pub fn AgentEndpoint::capabilities(Self) -> @MuVirus/acp/protocol.AgentCapabilities
+pub async fn AgentEndpoint::close_session(Self, AgentContext, @session.CloseSessionParams) -> @session.CloseSessionResult raise @error.HandlerError
+pub async fn AgentEndpoint::delete_session(Self, AgentContext, @session.DeleteSessionParams) -> @session.DeleteSessionResult raise @error.HandlerError
+pub async fn AgentEndpoint::fork_session(Self, AgentContext, @session.ForkSessionParams) -> @session.ForkSessionResult raise @error.HandlerError
+pub fn AgentEndpoint::info(Self) -> @MuVirus/acp/protocol.Implementation
+pub async fn AgentEndpoint::list_sessions(Self, AgentContext, @session.ListSessionsParams) -> @session.ListSessionsResult raise @error.HandlerError
+pub async fn AgentEndpoint::load_session(Self, AgentContext, @session.LoadSessionParams) -> @session.LoadSessionResult raise @error.HandlerError
+pub async fn AgentEndpoint::logout(Self, AgentContext, @MuVirus/acp/protocol.LogoutParams) -> @MuVirus/acp/protocol.LogoutResult raise @error.HandlerError
+pub async fn AgentEndpoint::new_session(Self, AgentContext, @session.NewSessionParams) -> @session.NewSessionResult raise @error.HandlerError
+pub async fn AgentEndpoint::prompt(Self, AgentContext, @session.PromptParams) -> @session.PromptResult raise @error.HandlerError
+pub async fn AgentEndpoint::resume_session(Self, AgentContext, @session.ResumeSessionParams) -> @session.ResumeSessionResult raise @error.HandlerError
+pub async fn AgentEndpoint::set_config_option(Self, AgentContext, @session.SetSessionConfigOptionParams) -> @session.SetSessionConfigOptionResult raise @error.HandlerError
+pub async fn AgentEndpoint::set_mode(Self, AgentContext, @session.SetSessionModeParams) -> @session.SetSessionModeResult raise @error.HandlerError
+
+#derive(Eq, @debug.Debug)
+pub(all) enum AgentOutboundReply {
+  AgentReplyRequestPermission(@MuVirus/acp/protocol.RequestPermissionResponse)
+  AgentReplyFsReadTextFile(@MuVirus/acp/protocol.ReadTextFileResult)
+  AgentReplyFsWriteTextFile(@MuVirus/acp/protocol.WriteTextFileResult)
+  AgentReplyTerminalCreate(@MuVirus/acp/protocol.TerminalCreateResult)
+  AgentReplyTerminalOutput(@MuVirus/acp/protocol.TerminalOutputResult)
+  AgentReplyTerminalWaitForExit(@MuVirus/acp/protocol.TerminalWaitForExitResult)
+  AgentReplyTerminalKill(@MuVirus/acp/protocol.TerminalKillResult)
+  AgentReplyTerminalRelease(@MuVirus/acp/protocol.TerminalReleaseResult)
+  AgentReplyElicitationCreate(@MuVirus/acp/protocol.ElicitationCreateResult)
+}
+pub fn AgentOutboundReply::equal(Self, Self) -> Bool
+pub fn AgentOutboundReply::not_equal(Self, Self) -> Bool
+pub fn AgentOutboundReply::to_repr(Self) -> @debug.Repr
+
+pub struct AgentSessionService {
+  new_handler : async (AgentContext, @session.NewSessionParams) -> @session.NewSessionResult
+  prompt_handler : async (AgentContext, @session.PromptParams) -> @session.PromptResult
+  cancel_handler : async (AgentContext, @session.CancelParams) -> Unit
+  load_handler : (async (AgentContext, @session.LoadSessionParams) -> @session.LoadSessionResult)?
+  resume_handler : (async (AgentContext, @session.ResumeSessionParams) -> @session.ResumeSessionResult)?
+  fork_handler : (async (AgentContext, @session.ForkSessionParams) -> @session.ForkSessionResult)?
+  list_handler : (async (AgentContext, @session.ListSessionsParams) -> @session.ListSessionsResult)?
+  delete_handler : (async (AgentContext, @session.DeleteSessionParams) -> @session.DeleteSessionResult)?
+  close_handler : (async (AgentContext, @session.CloseSessionParams) -> @session.CloseSessionResult)?
+  set_mode_handler : (async (AgentContext, @session.SetSessionModeParams) -> @session.SetSessionModeResult)?
+  set_config_option_handler : (async (AgentContext, @session.SetSessionConfigOptionParams) -> @session.SetSessionConfigOptionResult)?
+}
+
+pub struct AgentSpec {
+  info : @MuVirus/acp/protocol.Implementation
+  sessions : AgentSessionService
+  support : AgentSupport
+  auth : AgentAuthService?
+}
+
+pub struct AgentSupport {
+  prompt_image : Bool
+  prompt_audio : Bool
+  prompt_embedded_context : Bool
+  mcp_http : Bool
+  mcp_sse : Bool
+  additional_directories : Bool
+}
+
+// Type aliases
+pub type AgentAuthenticateHandler = async (AgentContext, @MuVirus/acp/protocol.AuthenticateParams) -> @MuVirus/acp/protocol.AuthenticateResult
+
+pub type AgentCancelHandler = async (AgentContext, @session.CancelParams) -> Unit
+
+pub type AgentCloseSessionHandler = async (AgentContext, @session.CloseSessionParams) -> @session.CloseSessionResult
+
+pub type AgentContextNotificationBroker = async (@message.ClientNotification) -> Result[Unit, AgentContextError]
+
+pub type AgentContextRequestBroker = async (@message.ClientRequest) -> Result[AgentOutboundReply, AgentContextError]
+
+pub type AgentDeleteSessionHandler = async (AgentContext, @session.DeleteSessionParams) -> @session.DeleteSessionResult
+
+pub type AgentForkSessionHandler = async (AgentContext, @session.ForkSessionParams) -> @session.ForkSessionResult
+
+pub type AgentListSessionsHandler = async (AgentContext, @session.ListSessionsParams) -> @session.ListSessionsResult
+
+pub type AgentLoadSessionHandler = async (AgentContext, @session.LoadSessionParams) -> @session.LoadSessionResult
+
+pub type AgentLogoutHandler = async (AgentContext, @MuVirus/acp/protocol.LogoutParams) -> @MuVirus/acp/protocol.LogoutResult
+
+pub type AgentNewSessionHandler = async (AgentContext, @session.NewSessionParams) -> @session.NewSessionResult
+
+pub type AgentPromptHandler = async (AgentContext, @session.PromptParams) -> @session.PromptResult
+
+pub type AgentResumeSessionHandler = async (AgentContext, @session.ResumeSessionParams) -> @session.ResumeSessionResult
+
+pub type AgentSetConfigOptionHandler = async (AgentContext, @session.SetSessionConfigOptionParams) -> @session.SetSessionConfigOptionResult
+
+pub type AgentSetModeHandler = async (AgentContext, @session.SetSessionModeParams) -> @session.SetSessionModeResult
+
+// Traits

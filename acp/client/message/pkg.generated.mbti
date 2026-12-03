@@ -1,0 +1,60 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "MuVirus/acp/client/message"
+
+import {
+  "MuVirus/acp/jsonrpc",
+  "MuVirus/acp/protocol",
+  "MuVirus/acp/protocol/session",
+  "moonbitlang/core/debug",
+  "moonbitlang/core/json",
+}
+
+// Values
+pub fn decode_client_notification(String, @json.Json?) -> ClientNotification raise ClientMessageError
+
+pub fn decode_client_request(String, @json.Json?) -> ClientRequest raise ClientMessageError
+
+// Errors
+#derive(Eq, @debug.Debug)
+pub(all) suberror ClientMessageError {
+  InvalidParams(method_name~ : String, cause~ : @protocol.ProtocolDecodeError)
+  UnknownMethod(method_name~ : String)
+  WrongDirection(method_name~ : String)
+  WrongKind(method_name~ : String)
+}
+pub fn ClientMessageError::equal(Self, Self) -> Bool
+pub fn ClientMessageError::not_equal(Self, Self) -> Bool
+pub fn ClientMessageError::to_repr(Self) -> @debug.Repr
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) enum ClientNotification {
+  SessionUpdate(@session.SessionUpdateParams)
+  ElicitationComplete(@protocol.ElicitationCompleteParams)
+  CancelRequest(@jsonrpc.RequestId)
+}
+pub fn ClientNotification::equal(Self, Self) -> Bool
+pub fn ClientNotification::method_name(Self) -> String
+pub fn ClientNotification::not_equal(Self, Self) -> Bool
+pub fn ClientNotification::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) enum ClientRequest {
+  SessionRequestPermission(@protocol.RequestPermissionRequest)
+  FsReadTextFile(@protocol.ReadTextFileParams)
+  FsWriteTextFile(@protocol.WriteTextFileParams)
+  TerminalCreate(@protocol.TerminalCreateParams)
+  TerminalOutput(@protocol.TerminalOutputParams)
+  TerminalWaitForExit(@protocol.TerminalWaitForExitParams)
+  TerminalKill(@protocol.TerminalKillParams)
+  TerminalRelease(@protocol.TerminalReleaseParams)
+  ElicitationCreate(@protocol.ElicitationCreateParams)
+}
+pub fn ClientRequest::equal(Self, Self) -> Bool
+pub fn ClientRequest::method_name(Self) -> String
+pub fn ClientRequest::not_equal(Self, Self) -> Bool
+pub fn ClientRequest::to_repr(Self) -> @debug.Repr
+
+// Type aliases
+
+// Traits

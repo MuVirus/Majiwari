@@ -1,0 +1,6 @@
+import {
+  "MuVirus/acp/protocol",
+  "moonbitlang/core/debug",
+}
+
+supported_targets = "native"

@@ -1,0 +1,13 @@
+import {
+  "moonbitlang/core/debug",
+}
+
+import {
+  "MuVirus/acp/protocol",
+  "MuVirus/acp/agent/message" @agent_message,
+  "MuVirus/acp/client/message" @client_message,
+  "moonbitlang/async",
+  "moonbitlang/async/fs",
+} for "test"
+
+supported_targets = "native"

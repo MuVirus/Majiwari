@@ -1,5 +1,6 @@
 members = [
   ".",
+  "./acp",
   "./backend",
   "./cmd",
   "./config",

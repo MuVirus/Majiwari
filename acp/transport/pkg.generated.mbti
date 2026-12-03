@@ -1,0 +1,55 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "MuVirus/acp/transport"
+
+import {
+  "MuVirus/acp/jsonrpc",
+  "MuVirus/acp/runtime",
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub fn framing_feed(FramingState, Bytes) -> FramingStep raise FramingError
+
+pub fn framing_finish(FramingState) -> FramingStep raise FramingError
+
+pub fn framing_state(max_frame_bytes~ : Int32) -> FramingState raise FramingError
+
+pub fn stdio_transport(@runtime.RuntimeHandlerPort, (async (@jsonrpc.RequestId) -> Unit)?, (@runtime.RuntimeTraceEvent) -> Unit) -> @runtime.RuntimePorts
+
+// Errors
+#derive(Eq, @debug.Debug)
+pub(all) suberror FramingError {
+  InvalidMaxFrameSize
+  Closed
+  EmptyFrame
+  InvalidUtf8
+  FrameTooLarge(limit~ : Int32, actual~ : Int32)
+  UnexpectedEof
+}
+pub fn FramingError::equal(Self, Self) -> Bool
+pub fn FramingError::not_equal(Self, Self) -> Bool
+pub fn FramingError::to_repr(Self) -> @debug.Repr
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) struct FramingState {
+  pending : Bytes
+  max_frame_bytes : Int32
+  closed : Bool
+}
+pub fn FramingState::equal(Self, Self) -> Bool
+pub fn FramingState::not_equal(Self, Self) -> Bool
+pub fn FramingState::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) struct FramingStep {
+  state : FramingState
+  frames : Array[String]
+}
+pub fn FramingStep::equal(Self, Self) -> Bool
+pub fn FramingStep::not_equal(Self, Self) -> Bool
+pub fn FramingStep::to_repr(Self) -> @debug.Repr
+
+// Type aliases
+
+// Traits

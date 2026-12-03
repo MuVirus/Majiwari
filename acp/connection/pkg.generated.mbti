@@ -1,0 +1,242 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "MuVirus/acp/connection"
+
+import {
+  "MuVirus/acp/jsonrpc",
+  "MuVirus/acp/runtime",
+  "moonbitlang/async",
+  "moonbitlang/core/debug",
+  "moonbitlang/core/json",
+}
+
+// Values
+pub async fn connection_runtime_run(@runtime.RuntimePorts, @runtime.RuntimeOptions) -> Unit
+
+pub async fn[S, I, C, E] connection_runtime_run_owner(@runtime.RuntimePorts, @runtime.RuntimeOptions, RuntimeOwnerPort[S, I, C, E]) -> Unit
+
+pub async fn[S, I, C, E] connection_runtime_run_owner_with_outbound(@runtime.RuntimePorts, @runtime.RuntimeOptions, (RuntimeOutboundChannel[C]) -> RuntimeOwnerPort[S, I, C, E]) -> Unit
+
+pub fn[S, I, C, E] runtime_owner_admit_notification(RuntimeOwner[S, I], @jsonrpc.JsonRpcNotification, RuntimeOwnerPort[S, I, C, E]) -> (RuntimeOwner[S, I], RuntimeOwnerNotificationAction[S, I, E]) raise RuntimeOwnerError
+
+pub fn[S, I, C, E] runtime_owner_admit_request(RuntimeOwner[S, I], @jsonrpc.JsonRpcRequest, RuntimeOwnerPort[S, I, C, E]) -> (RuntimeOwner[S, I], RuntimeOwnerRequestAction[S, I, E]) raise RuntimeOwnerError
+
+pub fn[S, I, C, E] runtime_owner_cancel_request(RuntimeOwner[S, I], @jsonrpc.RequestId, RuntimeOwnerPort[S, I, C, E]) -> RuntimeOwnerCancelResult[S, I, C]
+
+pub fn[S, I, C, E] runtime_owner_close(RuntimeOwner[S, I], RuntimeOwnerPort[S, I, C, E]) -> RuntimeOwnerCloseResult[S, I]
+
+pub fn[S, I, C, E] runtime_owner_complete_notification(RuntimeOwner[S, I], RuntimeOwnerEvent[C], RuntimeOwnerPort[S, I, C, E]) -> RuntimeOwnerCompletionResult[S, I, RuntimeOwnerNotificationCompletion[S, E]]
+
+pub fn[S, I, C, E] runtime_owner_complete_request(RuntimeOwner[S, I], RuntimeOwnerEvent[C], RuntimeOwnerPort[S, I, C, E]) -> RuntimeOwnerCompletionResult[S, I, RuntimeOwnerRequestCompletion[S, E]]
+
+pub async fn[S, I, C, E] runtime_owner_execute(RuntimeOwnerTask[I], RuntimeOwnerPort[S, I, C, E]) -> RuntimeOwnerEvent[C]
+
+pub fn[S, I, C, E] runtime_owner_new(RuntimeOwnerPort[S, I, C, E]) -> RuntimeOwner[S, I]
+
+pub fn[E] runtime_owner_plan_effects(Array[RuntimeOwnerEffect[E]], (E) -> RuntimeOwnerLocalPlan) -> Array[RuntimeOwnerCommand]
+
+pub fn[G, S, I, C, E] runtime_owner_spawn(@async.TaskGroup[G], RuntimeOwnerTask[I], RuntimeOwnerPort[S, I, C, E]) -> @async.Task[RuntimeOwnerEvent[C]]
+
+// Errors
+#derive(Eq, @debug.Debug)
+type ConnectionError
+pub fn ConnectionError::equal(Self, Self) -> Bool
+pub fn ConnectionError::not_equal(Self, Self) -> Bool
+pub fn ConnectionError::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) suberror RuntimeOwnerError {
+  Closed
+}
+pub fn RuntimeOwnerError::equal(Self, Self) -> Bool
+pub fn RuntimeOwnerError::not_equal(Self, Self) -> Bool
+pub fn RuntimeOwnerError::to_repr(Self) -> @debug.Repr
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+type ConnectionCancelIgnoreReason
+pub fn ConnectionCancelIgnoreReason::equal(Self, Self) -> Bool
+pub fn ConnectionCancelIgnoreReason::not_equal(Self, Self) -> Bool
+pub fn ConnectionCancelIgnoreReason::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+type ConnectionCommand
+pub fn ConnectionCommand::equal(Self, Self) -> Bool
+pub fn ConnectionCommand::not_equal(Self, Self) -> Bool
+pub fn ConnectionCommand::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+type ConnectionEvent
+pub fn ConnectionEvent::equal(Self, Self) -> Bool
+pub fn ConnectionEvent::not_equal(Self, Self) -> Bool
+pub fn ConnectionEvent::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+type ConnectionPhase
+pub fn ConnectionPhase::equal(Self, Self) -> Bool
+pub fn ConnectionPhase::not_equal(Self, Self) -> Bool
+pub fn ConnectionPhase::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+type ConnectionState
+pub fn ConnectionState::equal(Self, Self) -> Bool
+pub fn ConnectionState::not_equal(Self, Self) -> Bool
+pub fn ConnectionState::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+type ConnectionStep
+pub fn ConnectionStep::equal(Self, Self) -> Bool
+pub fn ConnectionStep::not_equal(Self, Self) -> Bool
+pub fn ConnectionStep::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+type PendingInbound
+pub fn PendingInbound::equal(Self, Self) -> Bool
+pub fn PendingInbound::not_equal(Self, Self) -> Bool
+pub fn PendingInbound::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+type PendingOutbound
+pub fn PendingOutbound::equal(Self, Self) -> Bool
+pub fn PendingOutbound::not_equal(Self, Self) -> Bool
+pub fn PendingOutbound::to_repr(Self) -> @debug.Repr
+
+pub struct RuntimeOutboundChannel[C] {
+  // private fields
+}
+pub async fn[C] RuntimeOutboundChannel::submit_notification(Self[C], method_name~ : String, params~ : @json.Json) -> Unit
+pub fn[C] RuntimeOutboundChannel::submit_notification_sync(Self[C], method_name~ : String, params~ : @json.Json) -> Result[Unit, @runtime.RuntimeError]
+pub async fn[C] RuntimeOutboundChannel::submit_request(Self[C], method_name~ : String, params~ : @json.Json, timeout_ms? : Int32) -> @jsonrpc.JsonRpcResponse
+
+pub struct RuntimeOwner[S, I] {
+  state : S
+  tasks : Array[RuntimeOwnerTask[I]]
+  next_task_token : Int32
+  closed : Bool
+}
+pub fn[S, I] RuntimeOwner::is_closed(Self[S, I]) -> Bool
+pub fn[S, I] RuntimeOwner::state(Self[S, I]) -> S
+pub fn[S, I] RuntimeOwner::task_count(Self[S, I]) -> Int32
+
+pub(all) enum RuntimeOwnerCancelResult[S, I, C] {
+  RuntimeOwnerCancelRequested(owner~ : RuntimeOwner[S, I], task~ : RuntimeOwnerTask[I], event~ : RuntimeOwnerEvent[C])
+  RuntimeOwnerCancelIgnored(reason~ : RuntimeOwnerIgnore)
+}
+
+pub(all) enum RuntimeOwnerCloseResult[S, I] {
+  RuntimeOwnerClosed(owner~ : RuntimeOwner[S, I], aborted~ : Array[RuntimeOwnerTask[I]])
+  RuntimeOwnerAlreadyClosed(owner~ : RuntimeOwner[S, I])
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum RuntimeOwnerCommand {
+  RuntimeOwnerWriteNotification(notification~ : @jsonrpc.JsonRpcNotification)
+  RuntimeOwnerCancelInbound(request_id~ : @jsonrpc.RequestId)
+  RuntimeOwnerTrace(method_name~ : String)
+  RuntimeOwnerClose(reason~ : String)
+}
+pub fn RuntimeOwnerCommand::equal(Self, Self) -> Bool
+pub fn RuntimeOwnerCommand::not_equal(Self, Self) -> Bool
+pub fn RuntimeOwnerCommand::to_repr(Self) -> @debug.Repr
+
+pub(all) enum RuntimeOwnerCompletionResult[S, I, O] {
+  RuntimeOwnerCompletionApplied(owner~ : RuntimeOwner[S, I], completion~ : O)
+  RuntimeOwnerCompletionIgnored(reason~ : RuntimeOwnerIgnore)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum RuntimeOwnerEffect[E] {
+  WireNotification(notification~ : @jsonrpc.JsonRpcNotification)
+  Local(effect~ : E)
+}
+pub fn[E : Eq] RuntimeOwnerEffect::equal(Self[E], Self[E]) -> Bool
+pub fn[E : Eq] RuntimeOwnerEffect::not_equal(Self[E], Self[E]) -> Bool
+pub fn[E : @debug.Debug] RuntimeOwnerEffect::to_repr(Self[E]) -> @debug.Repr
+
+pub(all) enum RuntimeOwnerEvent[C] {
+  RuntimeOwnerRequestCompleted(token~ : Int32, id~ : @jsonrpc.RequestId, completion~ : C)
+  RuntimeOwnerNotificationCompleted(token~ : Int32, completion~ : C)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum RuntimeOwnerIgnore {
+  Closed
+  UnknownTask(token~ : Int32)
+  UnknownRequest(id~ : @jsonrpc.RequestId)
+  AlreadyCancelled(id~ : @jsonrpc.RequestId)
+  RequestIdMismatch(expected~ : @jsonrpc.RequestId, actual~ : @jsonrpc.RequestId)
+  TaskKindMismatch(token~ : Int32)
+}
+pub fn RuntimeOwnerIgnore::equal(Self, Self) -> Bool
+pub fn RuntimeOwnerIgnore::not_equal(Self, Self) -> Bool
+pub fn RuntimeOwnerIgnore::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) enum RuntimeOwnerLocalPlan {
+  RuntimeOwnerNoCommands
+  RuntimeOwnerCommands(Array[RuntimeOwnerCommand])
+}
+pub fn RuntimeOwnerLocalPlan::equal(Self, Self) -> Bool
+pub fn RuntimeOwnerLocalPlan::not_equal(Self, Self) -> Bool
+pub fn RuntimeOwnerLocalPlan::to_repr(Self) -> @debug.Repr
+
+pub(all) enum RuntimeOwnerNotificationAction[S, I, E] {
+  RuntimeOwnerNotificationImmediate(completion~ : RuntimeOwnerNotificationCompletion[S, E])
+  RuntimeOwnerNotificationInvoke(task~ : RuntimeOwnerTask[I])
+}
+
+pub(all) enum RuntimeOwnerNotificationAdmission[S, I, E] {
+  RuntimeOwnerNotificationImmediate(completion~ : RuntimeOwnerNotificationCompletion[S, E])
+  RuntimeOwnerNotificationInvoke(state~ : S, invocation~ : I)
+}
+
+pub(all) struct RuntimeOwnerNotificationCompletion[S, E] {
+  state : S
+  effects : Array[RuntimeOwnerEffect[E]]
+}
+
+pub(all) struct RuntimeOwnerPort[S, I, C, E] {
+  initial_state : S
+  admit_request : (S, @jsonrpc.RequestId, @jsonrpc.JsonRpcRequest) -> RuntimeOwnerRequestAdmission[S, I, E]
+  admit_notification : (S, @jsonrpc.JsonRpcNotification) -> RuntimeOwnerNotificationAdmission[S, I, E]
+  execute : async (I) -> C
+  execute_failure : (S, I) -> C
+  execute_cancel : (S, I) -> C
+  complete_request : (S, @jsonrpc.RequestId, I, C) -> RuntimeOwnerRequestCompletion[S, E]
+  complete_notification : (S, I, C) -> RuntimeOwnerNotificationCompletion[S, E]
+  plan_local_effect : (E) -> RuntimeOwnerLocalPlan
+  cancel_request : (S, @jsonrpc.RequestId, I) -> (S, C)
+  abort : (S, RuntimeOwnerTask[I]) -> S
+}
+
+pub(all) enum RuntimeOwnerRequestAction[S, I, E] {
+  RuntimeOwnerImmediate(completion~ : RuntimeOwnerRequestCompletion[S, E])
+  RuntimeOwnerInvoke(task~ : RuntimeOwnerTask[I])
+}
+
+pub(all) enum RuntimeOwnerRequestAdmission[S, I, E] {
+  RuntimeOwnerRequestImmediate(completion~ : RuntimeOwnerRequestCompletion[S, E])
+  RuntimeOwnerRequestInvoke(state~ : S, invocation~ : I)
+}
+
+pub(all) struct RuntimeOwnerRequestCompletion[S, E] {
+  state : S
+  response : @runtime.RuntimeHandlerResult
+  effects : Array[RuntimeOwnerEffect[E]]
+}
+
+pub struct RuntimeOwnerTask[I] {
+  task_token : Int32
+  request_id : @jsonrpc.RequestId?
+  invocation : I
+  notification : Bool
+  cancel_requested : Bool
+}
+pub fn[I] RuntimeOwnerTask::cancel_requested(Self[I]) -> Bool
+pub fn[I] RuntimeOwnerTask::invocation(Self[I]) -> I
+pub fn[I] RuntimeOwnerTask::is_notification(Self[I]) -> Bool
+pub fn[I] RuntimeOwnerTask::request_id(Self[I]) -> @jsonrpc.RequestId?
+pub fn[I] RuntimeOwnerTask::task_token(Self[I]) -> Int32
+
+// Type aliases
+
+// Traits
