@@ -3,7 +3,8 @@
 `docs/design/` holds why the system is built this way and verified wire
 behavior. Two page kinds:
 
-- **Narrative** (`README.md`, `workflows.md`, `realtime.md`, `backend.md`):
+- **Narrative** (`README.md`, `architecture.md`, `workflows.md`, `realtime.md`,
+  `backend.md`):
   design decisions and their reasons. Each section answers one "why", in a few
   sentences; a decision with an ADR links to `docs/decisions/` instead of
   re-arguing it.

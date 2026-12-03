@@ -1,6 +1,11 @@
 # 接入后台任务与权限
 
-让客户端展示后台任务的排队、进度与结果，并把权限请求转给用户。语音会话的建立见 [client-voice.md](client-voice.md)；状态、字段与错误码的权威定义见 [../contract/README.md](../contract/README.md) 的「服务端事件」与「权限请求」。
+让客户端展示后台任务的排队、进度与结果，并把权限请求转给用户。
+
+延伸阅读：
+
+- 语音会话：[client-voice.md](client-voice.md)
+- 契约（服务端事件、权限请求）：[../contract/README.md](../contract/README.md)
 
 ## 适用场景
 

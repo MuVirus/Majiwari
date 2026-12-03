@@ -8,7 +8,7 @@
 - 「文档里的词是什么意思」→ [reference/glossary.md](reference/glossary.md)
 - 「我要写自己的客户端」→ [guides/client-voice.md](guides/client-voice.md) → [guides/client-tasks.md](guides/client-tasks.md)
 - 「客户端能依赖什么」→ [contract/](contract/)
-- 「为什么这样建」→ [design/](design/)
+- 「为什么这样建」→ [design/](design/)；「参考了哪些项目」→ [reference/sources.md](reference/sources.md)
 - 「某个配置键什么意思」→ [reference/configuration.md](reference/configuration.md)
 
 ## 文档地图
@@ -21,6 +21,7 @@
 | [contract/](contract/) | 外部客户端可依赖的承诺 |
 | [guides/](guides/) | 完成某个任务的步骤 |
 | [reference/configuration.md](reference/configuration.md) | 配置键、默认值与启动校验 |
+| [reference/sources.md](reference/sources.md) | 设计参考了哪些外部项目 |
 | [decisions/](decisions/) | 当时为什么这么定 |
 | [plan/](plan/) | 现在做到哪、下一步是什么 |
 

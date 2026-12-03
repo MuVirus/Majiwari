@@ -1,6 +1,11 @@
 # 从克隆到第一次对话
 
-把网关和浏览器客户端在本地跑起来，完成一次语音对话。每个步骤都写了「这步在做什么」和成功标志；卡住时直接查「常见坑」。配置键见 [../reference/configuration.md](../reference/configuration.md)；术语见 [../reference/glossary.md](../reference/glossary.md)。
+把网关和浏览器客户端在本地跑起来，完成一次语音对话。每个步骤都写了「这步在做什么」和成功标志；卡住时直接查「常见坑」。
+
+延伸阅读：
+
+- 配置：[../reference/configuration.md](../reference/configuration.md)
+- 术语：[../reference/glossary.md](../reference/glossary.md)
 
 ## 适用场景
 

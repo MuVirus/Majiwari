@@ -1,6 +1,11 @@
 # 建立一个语音会话
 
-用 WebSocket 完成握手、音频往返和打断，做出一个能对话的客户端。本篇给一条可以直接跑通的 Node 最小客户端，每个事件都有「发什么、收到什么、成功标志」。任务与权限见 [client-tasks.md](client-tasks.md)；所有字段与错误码的权威定义见 [../contract/README.md](../contract/README.md)。
+用 WebSocket 完成握手、音频往返和打断，做出一个能对话的客户端。本篇给一条可以直接跑通的 Node 最小客户端，每个事件都有「发什么、收到什么、成功标志」。
+
+延伸阅读：
+
+- 任务与权限：[client-tasks.md](client-tasks.md)
+- 契约（字段与错误码）：[../contract/README.md](../contract/README.md)
 
 ## 适用场景
 

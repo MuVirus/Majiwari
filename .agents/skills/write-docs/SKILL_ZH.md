@@ -27,3 +27,16 @@ references 保持英文；只针对一类页面的规则写进对应的 referenc
 - 不用「下面」「如上」这类方位词；用链接指过去。
 - 不要给文档页建双语副本（如 `foo.zh.md`）；根 README 对照对是唯一例外。
 - `docs/` 里不放逐页变更记录，也不放重复任务或面向 agent 的规则——它们属于 `.agents/skills/` 与 `AGENTS.md`。
+
+## 指路链
+
+页面开头若主要是一串「见 X；…在 Y；…见 Z」，保留一句总结，其余每条指路单独一行：
+
+```markdown
+本页回答 X。延伸阅读：
+
+- 术语：[../reference/glossary.md](../reference/glossary.md)
+- 契约：[../contract/](../contract/)
+```
+
+不要把「见 X；承诺在 Y；状态见 Z」挤成一句。正文里的单处引用保持行内。

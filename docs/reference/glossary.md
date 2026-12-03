@@ -1,6 +1,12 @@
 # 术语表
 
-第一次读 Majiwari 的文档或代码，先查这张表。每个术语只在这里定义一次；行为承诺在 [../contract/](../contract/)，设计理由在 [../design/](../design/)，配置键在 [configuration.md](configuration.md)。
+第一次读 Majiwari 的文档或代码，先查这张表。每个术语只在这里定义一次。
+
+延伸阅读：
+
+- 契约：[../contract/](../contract/)
+- 设计理由：[../design/](../design/)
+- 配置：[configuration.md](configuration.md)
 
 ## 架构与角色
 
@@ -11,10 +17,10 @@
 | 主编排 agent（orchestrator agent） | 网关内核：把一次请求拆成任务、驱动子 agent、跟踪任务状态与进度、仲裁权限并调度播报；推理由实时模型发起，执行落在 backend | [../design/](../design/) |
 | 子 agent（sub-agent） | 被委派执行任务的上游 agent：会话选定的 LLM 或 ACP agent；任务在其上串行执行，上下文不跨会话共享 | [../design/backend.md](../design/backend.md) |
 | `protocol/` | 事件类型与 JSON 编解码所在包，不含 IO，必须能编译到 native 和 wasm | [../design/](../design/) |
-| `ports/` | trait（接口）所在包，是 `gateway/` 与 provider/backend 之间唯一的接缝 | [../design/](../design/) |
+| `ports/`（接口定义包） | 只放接口（trait）的包：规定网关能向上游要求什么，具体实现放在各适配器里 | [../design/](../design/) |
 | provider | 上游实时语音服务的适配器，住在 `realtime/`；当前是 DashScope Realtime | [../design/dashscope.md](../design/dashscope.md) |
 | backend | 处理委派任务的后端适配器（LLM、ACP），住在 `backend/` | [../design/backend.md](../design/backend.md) |
-| `BackendPort` | 所有 backend 实现的统一 trait：`submit` / `cancel` / `respond_tool` / `respond_permission` / `next_event` / `close` | [../design/backend.md](../design/backend.md) |
+| `BackendPort` | 所有 backend 实现的统一接口（trait）：`submit` / `cancel` / `respond_tool` / `respond_permission` / `next_event` / `close` | [../design/backend.md](../design/backend.md) |
 | 归一化事件 | provider 原始 JSON 翻译成的统一事件（`ProviderEvent`），与北向服务端事件同名同形 | [../design/realtime.md](../design/realtime.md) |
 | 泵（pump） | `bridge` 里驱动一个会话的常驻协程：client / provider / writer / announcer / flusher / ticker / tool_runner | [../design/workflows.md](../design/workflows.md) |
 | 上游 wire | provider 或 backend 的原始 JSON 协议；只出现在适配器里，不外泄 | [../contract/](../contract/) |
@@ -71,7 +77,7 @@
 
 | 术语 | 意思 | 更多 |
 | --- | --- | --- |
-| 交互形态（modality） | 客户端与 agent 交互的输入形态，规划三种：实时语音、实时音视频流、手语识别 | [../plan/roadmap.md](../plan/roadmap.md) |
+| 交互形态（modality） | 客户端与 agent 交互的输入形态：文本与实时语音已实现，图像、实时音视频流与手语识别在规划中 | [../plan/roadmap.md](../plan/roadmap.md) |
 | 语义通道（semantic channel） | 把原始媒体变成带时间戳语义事件（转写、手语文本）的通道；与媒体面分离，编排器只消费语义事件 | [../plan/roadmap.md](../plan/roadmap.md) |
 | 手语识别（sign language recognition） | 视频帧 → 文本或手语 gloss 的识别器，经独立识别端口接入，输出与 ASR 转写同级 | [../plan/roadmap.md](../plan/roadmap.md) |
 
@@ -83,6 +89,6 @@
 | OpenAI 兼容 | 模仿 OpenAI chat completions 的 REST 方言（compatible-mode）；换 base URL 即换 provider | [../design/llm.md](../design/llm.md) |
 | native-first | 网关主目标编译到 native，浏览器做音频前端 | [../decisions/0001-native-first.md](../decisions/0001-native-first.md) |
 | P0–P4 | 旧 roadmap 的阶段编号（spike → 网关 MVP → backend 与权限 → 产品化 → 扩展），已废弃：现行路线图按功能组织，不再使用；仅存留于早期 ADR 的历史表述 | [../decisions/0001-native-first.md](../decisions/0001-native-first.md) |
-| clean-room | 只参考 `qwen-audio-agent` 的设计，不包含其源码 | 根 [README](../../README.mbt.md) |
+| clean-room | 只参考外部项目的设计，不包含其源码 | [sources.md](sources.md) |
 | 冒烟工具（smoke） | `cmd/` 下三个只读进程环境变量的验证程序，各验一条上游链路 | [../guides/getting-started.md](../guides/getting-started.md) |
 | `SessionLimiter` | 网关内的并发会话计数器；`session.hello` 通过校验后占用名额，连接关闭释放 | [../design/](../design/) |

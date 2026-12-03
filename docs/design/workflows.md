@@ -105,11 +105,11 @@ gateway（backend/ACP 适配器）                 agent 子进程（如 opencod
   │ ◀── response {stopReason} ────────────────│   → TextDone + Completed
 ```
 
-- 进程生命周期由 `run` 托管：`warmup` 在会话建立时后台启动进程并完成 `initialize`，把 1–2 秒冷启动藏进用户说第一句话的时间里；`run` 按 `demand` 信号托管 stdout/stderr 读取，stderr 必须排空否则管道写满卡死。
+- 进程生命周期由 `run` 托管：`warmup` 在会话建立时后台启动进程并完成 `initialize`，把 1–2 秒冷启动藏进用户说第一句话的时间里；子进程的 stdout/stderr 由 fork 读取并排空，stderr 写满会卡死。
 - 通知按 `sessionId` 反查所属任务后分发；未知 session 的通知忽略，未知的 `sessionUpdate` 类型忽略——ACP 会加新类型，旧客户端必须继续工作。
 - 权限请求由 `permission_lock` 串行化：一次只显示一个对话框，第二个需要批准的任务排队等待，其余照常运行。回答按 decision 依次尝试 agent 提供的选项，没有匹配项回 `cancelled`，绝不默认批准。取消任务时，该任务未回答的权限请求按 ACP 要求回 `cancelled`。
-- 子进程意外退出不结束会话：在途请求全部以错误结束，下一个任务重新拉起新进程。会话关闭时取消所有 turn、1.5 秒宽限后强杀进程、关闭所有任务队列。
-- 定位与理由（为什么手写 JSON-RPC、MCP 立场、权限只翻译不决策）见 [backend.md](backend.md)。
+- 子进程意外退出不结束会话：在途请求全部以错误结束，下一个任务重新拉起新进程。会话关闭时取消所有 turn、关掉子进程 stdin 等它读到 EOF 自行退出、关闭所有任务队列。
+- 定位与理由（为什么 fork ACP 客户端、MCP 立场、权限只翻译不决策）见 [backend.md](backend.md)。
 
 ## 已知限制
 

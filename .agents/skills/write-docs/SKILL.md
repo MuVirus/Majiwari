@@ -34,3 +34,18 @@ reference, not here.
   the only exception.
 - No per-page change logs in `docs/`, and no repeated tasks or agent rules
   there either — those belong in `.agents/skills/` and `AGENTS.md`.
+
+## Pointer chains
+
+When a page's lead line is mostly see-also pointers, keep one summary sentence
+and put each pointer on its own bullet line:
+
+```markdown
+This page answers X. Further reading:
+
+- Glossary: [../reference/glossary.md](../reference/glossary.md)
+- Contract: [../contract/](../contract/)
+```
+
+Never chain `see X; promised in Y; status in Z` into one sentence. A single
+reference inside body prose stays inline.

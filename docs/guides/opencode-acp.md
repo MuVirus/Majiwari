@@ -1,6 +1,12 @@
 # 从安装 opencode 到跑通一次 agent 任务
 
-装好 ACP agent CLI，让「说一句话 → agent 真的写文件 → 权限批准 → 结果播报」整条链路跑起来。wire 行为的权威记录见 [../design/acp.md](../design/acp.md)，配置键见 [../reference/configuration.md](../reference/configuration.md)；客户端侧的事件处理见 [client-tasks.md](client-tasks.md)。
+装好 ACP agent CLI，让「说一句话 → agent 真的写文件 → 权限批准 → 结果播报」整条链路跑起来。
+
+延伸阅读：
+
+- wire 行为：[../design/acp.md](../design/acp.md)
+- 配置：[../reference/configuration.md](../reference/configuration.md)
+- 客户端：[client-tasks.md](client-tasks.md)
 
 ## 适用场景
 

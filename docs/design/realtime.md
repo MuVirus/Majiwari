@@ -1,6 +1,11 @@
 # realtime：provider 适配设计
 
-为什么 `gateway/` 不直接碰 provider，以及 DashScope 适配器的三个关键决定。wire 事实（模型能力、事件顺序、音频格式）见 [dashscope.md](dashscope.md)；系统总览见 [README.md](README.md)。
+为什么 `gateway/` 不直接碰 provider，以及 DashScope 适配器的三个关键决定。
+
+延伸阅读：
+
+- wire 事实（模型能力、事件顺序、音频格式）：[dashscope.md](dashscope.md)
+- 系统总览：[README.md](README.md)
 
 ## 为什么 provider 和 gateway 要分开
 

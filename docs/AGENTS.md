@@ -1,15 +1,20 @@
 # docs 指南（给 agent）
 
-本目录根级只有 `README.md`（人向入口与文档地图）和本文件；其余内容都在子目录里。写作与审查方法见 `write-docs` skill；文档层级的决策记录见 [decisions/0004-doc-simplify.md](decisions/0004-doc-simplify.md)。
+本目录根级只有 `README.md`（人向入口与文档地图）和本文件；其余内容都在子目录里。
+
+延伸阅读：
+
+- 写作与审查方法：`write-docs` skill
+- 文档层级的决策记录：[decisions/0004-doc-simplify.md](decisions/0004-doc-simplify.md)
 
 ## 分层与权威
 
 | 目录 | 回答什么 | 权威规则 |
 | --- | --- | --- |
 | `contract/` | 客户端可依赖的承诺 | 唯一权威；每条承诺有 `Locked by` 测试 |
-| `design/` | 为什么这样建 + 已验证 wire 行为 | README 总览 + workflows + realtime + backend + dashscope / acp / llm |
+| `design/` | 为什么这样建 + 已验证 wire 行为 | README 总览 + architecture + workflows + realtime + backend + dashscope / acp / llm |
 | `guides/` | 完成某个任务的步骤 | 不复制契约表，链接过去 |
-| `reference/` | 查阅表：`configuration.md`（配置键）、`glossary.md`（术语） | 术语只在这里定义 |
+| `reference/` | 查阅表：`configuration.md`（配置键）、`glossary.md`（术语）、`sources.md`（设计来源） | 术语只在这里定义 |
 | `decisions/` | 当时为什么这么定 | 状态行 `状态：…｜影响：…` 由检查脚本校验 |
 | `plan/` | 接下来做什么 | 不用现在时写当前行为 |
 

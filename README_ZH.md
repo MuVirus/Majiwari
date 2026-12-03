@@ -32,7 +32,7 @@ MoonBit 原生的实时交互 agent 编排框架
 
 Majiwari 是用 MoonBit 写的 agent 编排框架，以单个网关进程交付。进程对外只有一条与 provider 无关的协议：客户端的媒体与文本归一为事件，按能力协商后交给可替换的实时 provider 与 agent backend；媒体从哪来、放到哪里，由客户端决定。
 
-目标是语音、音视频与手语三种交互形态共用一套编排内核：三者在北向各有能力与事件，进入内核之前收敛成同一套语义事件。内核按主编排 agent 设计——接收目标、拆成任务、交给子 agent（LLM 或 ACP）执行，并在对话继续的同时跟踪状态与进度。其中只有语音已经可用，完整形态见[开发路线图](#开发路线图)。
+目标是文本、语音、图像、音视频与手语等交互形态共用一套编排内核：各形态在北向有各自的能力与事件，进入内核之前收敛成同一套语义事件。内核按主编排 agent 设计——接收目标、拆成任务、交给子 agent（LLM 或 ACP）执行，并在对话继续的同时跟踪状态与进度。其中文本与语音已经可用，完整形态见[开发路线图](#开发路线图)。
 
 ---
 
@@ -128,7 +128,7 @@ moon run cmd/dashscope-smoke --target native
 | 状态 | 方向 | 条目 |
 | --- | --- | --- |
 | 🚧 | **核心引擎** | 实时语音对话、任务委派、权限流；主编排 agent 把目标拆成有依赖的任务，分派给 LLM 或 ACP 子 agent |
-| ⬜ | **多模态输入** | 支持图片、文字、音频等模态进入会话 |
+| ⬜ | **图像输入** | 客户端把图片送进会话，模型能看见并回应 |
 | ⬜ | **实时视频流** | 画面与声音共用一条会话，模型同时看和听 |
 | ⬜ | **手语识别** | 在摄像头前打手语，转成带时间戳的文本，像说话一样进入对话 |
 | ⬜ | **原生音频前处理（AEC/NS/AGC）** | 外放时也不啸叫、不误打断 |
@@ -144,16 +144,11 @@ moon run cmd/dashscope-smoke --target native
 | 文档 | 说明 |
 | --- | --- |
 | [文档索引](docs/README.md) | 阅读路径与文档地图 |
-| [术语表](docs/reference/glossary.md) | 每个术语的人话定义 |
-| [网关契约](docs/contract/) | 客户端唯一可以依赖的承诺 |
 | [跑起来](docs/guides/getting-started.md) | 从克隆仓库到完成一次对话 |
-| [语音客户端](docs/guides/client-voice.md) | 握手、音频往返、打断 |
-| [任务与权限](docs/guides/client-tasks.md) | `task.updated` 生命周期与权限流程 |
-| [ACP 接入](docs/guides/opencode-acp.md) | 从安装 opencode 到跑通一次 agent 任务 |
-| [配置查阅表](docs/reference/configuration.md) | 每个 `MAJIWARI_*` 键与默认值 |
+| [网关契约](docs/contract/) | 客户端唯一可以依赖的承诺 |
 | [设计](docs/design/) | 为什么这样建 |
-| [ACP wire](docs/design/acp.md) | agent 进程、工作目录、权限请求 |
-| [DashScope wire](docs/design/dashscope.md) | 已验证的上游行为 |
+| [术语表](docs/reference/glossary.md) | 每个术语的人话定义 |
+| [配置查阅表](docs/reference/configuration.md) | 每个 `MAJIWARI_*` 键与默认值 |
 | [计划](docs/plan/) | 功能路线图与下一步 |
 
 `moonx scripts/check-docs.mbtx` 校验链接、代码块语言、决策状态行与根 README
@@ -166,10 +161,7 @@ moon run cmd/dashscope-smoke --target native
 
 ## 设计来源
 
-架构和协议设计参考
-[`qwen-audio-agent`](https://github.com/QwenAudio/qwen-audio-agent)
-（Apache-2.0）。Majiwari 是 clean-room 的 MoonBit 重实现，不包含其源码；派生
-部分保留 `NOTICE` 与署名。
+见 [docs/reference/sources.md](docs/reference/sources.md)。
 
 ---
 

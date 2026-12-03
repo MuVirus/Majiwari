@@ -23,7 +23,7 @@ A MoonBit-native agent orchestration framework for realtime interaction
   - [Smoke tools](#smoke-tools)
 - [Roadmap](#roadmap)
 - [Documentation](#documentation)
-- [Design source](#design-source)
+- [Design sources](#design-sources)
 - [License](#license)
 
 ---
@@ -36,13 +36,14 @@ media and text become normalized events, clients negotiate by capability, and
 the gateway hands those events to swappable realtime providers and agent
 backends. Where media comes from and where it goes is the client's business.
 
-The goal is one orchestration core behind three ways to interact: voice,
-audio/video streaming, and sign language. Each has its own capabilities and
-events on the wire, and converges into one set of semantic events before the
-core. The core is designed as an orchestrator agent: it takes a goal, splits
-it into tasks, runs them through sub-agents — an LLM or an ACP agent — and
-tracks status and progress while the conversation continues. Only voice works
-today; the full shape is on the [roadmap](#roadmap).
+The goal is one orchestration core behind several ways to interact: text,
+voice, image, audio/video streaming, and sign language. Each has its own
+capabilities and events on the wire, and converges into one set of semantic
+events before the core. The core is designed as an orchestrator agent: it
+takes a goal, splits it into tasks, runs them through sub-agents — an LLM or
+an ACP agent — and tracks status and progress while the conversation
+continues. Text and voice work today; the full shape is on the
+[roadmap](#roadmap).
 
 ---
 
@@ -149,7 +150,7 @@ printed, and the key is never printed.
 | Status | Direction | Item |
 | --- | --- | --- |
 | 🚧 | **Core engine** | Realtime voice conversation, task delegation, and the permission flow; the orchestrator agent splits a goal into dependent tasks and routes them to LLM or ACP sub-agents |
-| ⬜ | **Multimodal input** | Pictures, text, audio, and other modalities enter the session |
+| ⬜ | **Image input** | Clients send pictures into the session and the model can see and answer |
 | ⬜ | **Realtime video stream** | Picture and sound share one session; the model watches and listens at once |
 | ⬜ | **Sign language recognition** | Sign at the camera; it becomes timestamped text and joins the conversation like speech |
 | ⬜ | **Native audio preprocessing (AEC/NS/AGC)** | No howl and no false barge-in on speaker output |
@@ -165,16 +166,11 @@ Full roadmap: [docs/plan/roadmap.md](docs/plan/roadmap.md).
 | Document | Description |
 | --- | --- |
 | [Docs index](docs/README.md) | Reading paths and doc map |
-| [Glossary](docs/reference/glossary.md) | Every term, in plain words |
-| [Gateway contract](docs/contract/) | The only promises a client can rely on |
 | [Getting started](docs/guides/getting-started.md) | From clone to first conversation |
-| [Voice client](docs/guides/client-voice.md) | Handshake, audio round trip, interruption |
-| [Tasks & permissions](docs/guides/client-tasks.md) | `task.updated` lifecycle and permission flow |
-| [ACP setup](docs/guides/opencode-acp.md) | Install opencode and run a real agent task |
-| [Configuration reference](docs/reference/configuration.md) | Every `MAJIWARI_*` key with its default |
+| [Gateway contract](docs/contract/) | The only promises a client can rely on |
 | [Design](docs/design/) | Why it is built this way |
-| [ACP wire](docs/design/acp.md) | Agent process, workspace, permissions |
-| [DashScope wire](docs/design/dashscope.md) | Verified upstream behavior |
+| [Glossary](docs/reference/glossary.md) | Every term, in plain words |
+| [Configuration reference](docs/reference/configuration.md) | Every `MAJIWARI_*` key with its default |
 | [Plan](docs/plan/) | Feature roadmap and next steps |
 
 `moonx scripts/check-docs.mbtx` validates links, code fence languages,
@@ -186,12 +182,9 @@ decision status lines, and the README pair; it runs in pre-commit and CI.
 
 ---
 
-## Design source
+## Design sources
 
-Architecture and protocol design reference
-[`qwen-audio-agent`](https://github.com/QwenAudio/qwen-audio-agent)
-(Apache-2.0). Majiwari is a clean-room MoonBit reimplementation and contains
-none of its source; derived parts keep `NOTICE` and attribution.
+See [docs/reference/sources.md](docs/reference/sources.md).
 
 ---
 

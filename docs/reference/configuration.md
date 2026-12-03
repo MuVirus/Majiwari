@@ -1,6 +1,11 @@
 # 配置查阅表
 
-网关从哪里读配置、每个键的含义与默认值、启动时校验什么。运行步骤见 [../guides/getting-started.md](../guides/getting-started.md)；键的取值不影响协议行为，协议承诺见 [../contract/](../contract/)。
+网关从哪里读配置、每个键的含义与默认值、启动时校验什么。
+
+延伸阅读：
+
+- 运行步骤：[../guides/getting-started.md](../guides/getting-started.md)
+- 契约：[../contract/](../contract/)
 
 ## 配置来源
 

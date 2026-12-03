@@ -1,8 +1,18 @@
 # ACP backend
 
-本页只回答一个问题：`backend/` 里的 ACP adapter 与 `opencode acp` 之间的 wire 行为是什么。设计理由（定位、传输模型、预热、权限翻译、MCP 立场、工作目录语义）在 [backend.md](backend.md)；配置键在 [../reference/configuration.md](../reference/configuration.md)；客户端可见的承诺在 [../contract/](../contract/)。
+本页只回答一个问题：`backend/` 里的 ACP adapter 与 `opencode acp` 之间的 wire 行为是什么。
 
-验证环境：opencode `2.2.5`，ACP 协议版本 `1`，MoonBit `0.1.20261104`。
+延伸阅读：
+
+- 设计理由：[backend.md](backend.md)
+- 配置：[../reference/configuration.md](../reference/configuration.md)
+- 契约：[../contract/](../contract/)
+
+验证环境：opencode `2.4.3`，ACP 协议版本 `1`，MoonBit `0.1.20261126`。
+
+## 实现
+
+ACP 客户端是工作区内的 fork `MuVirus/acp`，代码在 `acp/`；上游版本与逐条本地改动见 [`acp/PATCHES.md`](../../acp/PATCHES.md)。`backend/acp.mbt` 只把连接事件和权限请求映射成 `BackendEvent`，不再自己处理 JSON-RPC 帧、进程启动或命令解析。
 
 ## 启动与会话
 
@@ -62,7 +72,7 @@ agent 没有提供匹配项时回 `{"outcome":{"outcome":"cancelled"}}`，绝不
 
 ## 命令解析
 
-`MAJIWARI_ACP_COMMAND` 在 Windows 上按 `PATH` + `PATHEXT` 解析：`.exe`/`.com` 直接启动；npm 的 `.cmd`/`.bat` 垫片经 `cmd /c` 启动；其他系统原样使用。因此 npm 安装的 `opencode`（`%APPDATA%\npm\opencode.cmd`）开箱即用，网关自己完成解析，不依赖 `CreateProcess` 对 `.cmd` 的支持。命令不在 `PATH` 或想固定版本时，把 `MAJIWARI_ACP_COMMAND` 指到具体文件，例如 `$env:APPDATA\npm\node_modules\@opencode\cli\bin\opencode.exe`。
+`MAJIWARI_ACP_COMMAND` 在 Windows 上按 `PATH` + `PATHEXT` 解析：`.exe`/`.com` 直接启动；npm 的 `.cmd`/`.bat` 垫片经 `cmd /c` 启动；其他系统原样使用。因此 npm 安装的 `opencode`（`%APPDATA%\npm\opencode.cmd`）开箱即用，调用方只传普通命令名，解析发生在库的 spawn 层，`backend/` 不参与。命令不在 `PATH` 或想固定版本时，把 `MAJIWARI_ACP_COMMAND` 指到具体文件，例如 `$env:APPDATA\npm\node_modules\@opencode\cli\bin\opencode.exe`。
 
 ## 已知限制
 
@@ -70,6 +80,9 @@ agent 没有提供匹配项时回 `{"outcome":{"outcome":"cancelled"}}`，绝不
 - 每个任务一个 ACP session，agent 内部不跨任务记忆；上一任务读过的文件、做过的决定不会自动带进下一任务，需要实时模型在指令里写清楚。
 - 运行中任务的进展按 1 Hz 合并推给客户端；周期性口播进展的间隔由 `MAJIWARI_TASK_PROGRESS_SECONDS` 控制（默认 60 秒，0 关闭）。
 - 经 `cmd /c` 启动 `.cmd`/`.bat` 垫片时，参数会经过 cmd 的二次解析；`MAJIWARI_ACP_MODE` 的值含空格或引号时不可靠。默认值 `acp` 不受影响。
+- agent 的 JSON-RPC 错误文本不再透出，任务失败只带类型化类别；子进程写过 stderr 时附上它捕获到的末尾内容。
+- `initialize` 校验 agent 的协议版本必须为 `1`，不匹配立即失败，不再接受其他版本继续跑。
+- 关闭时只关子进程的 stdin，等 agent 读到 EOF 自行退出，不再有超时后强杀的兜底；忽略 EOF 的 agent 会一直留到 task group 被取消。
 - 不支持 `session/load`、`session/resume`、客户端自带 MCP server、终端能力、文件系统能力。agent 自己配置的 MCP server 不受限制，立场见 [backend.md](backend.md) 的「MCP 立场」。
 - 只通过 `session/set_config_option` 设置模型；模式（mode）等其他配置选项不解析，使用 agent 自身的默认值。
 - 文本按 ACP 的 chunk 转发，可能一块包含多句，也可能一句分多块；客户端不能假设边界。
@@ -78,8 +91,9 @@ agent 没有提供匹配项时回 `{"outcome":{"outcome":"cancelled"}}`，绝不
 
 | 行为 | 锁定位置 |
 | --- | --- |
-| 行协议、`initialize` 参数、update 映射、按 `sessionId` 路由到任务、权限请求解析、选项选择 | `backend/acp_wbtest.mbt` |
-| Windows 命令解析：`PATH`+`PATHEXT` 顺序、`.cmd` 垫片经 `cmd /c`、显式路径、不可执行扩展跳过 | `backend/acp_wbtest.mbt` |
+| 行协议、请求关联、取消、每请求超时 | `acp/connection/` 的测试（fork 内） |
+| `initialize` 参数、update 映射、按 `sessionId` 路由到任务、权限请求解析、选项选择 | `backend/acp_wbtest.mbt` |
+| Windows 命令解析：`PATH`+`PATHEXT` 顺序、`.cmd` 垫片经 `cmd /c`、显式路径、spawn 工作目录、stderr 有界捕获 | `acp/runtime/command_test.mbt`、`acp/runtime/process_test.mbt`（fork 内） |
 | 权限请求 → 批准/拒绝/会话授权/超时降级、受理回执与后台结果播报、`send_tool_result` 的 `continue_turn` | `gateway/integration_test.mbt` |
 | 并发任务、queued 状态、打断解耦、权限提示串行化、周期进展播报 | `gateway/integration_test.mbt` |
 | `permission.request` / `permission.resolved` 的 JSON 形状 | `protocol/codec_test.mbt` |
