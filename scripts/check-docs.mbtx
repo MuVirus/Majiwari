@@ -15,13 +15,13 @@ import {
 /// so no native toolchain is required. Exit code 0 means every check passed;
 /// 1 lists what to fix.
 ///
-/// Governed tree: `docs/**` plus the root `README.mbt.md` and `AGENTS.md`.
+/// Governed tree: `docs/**` plus the root `README.md` and `AGENTS.md`.
 /// Checks:
 /// 1. relative links and anchors resolve
 /// 2. code fences carry a language tag and are closed
 /// 3. `docs/decisions/*` carry a `状态：…｜影响：…` status line with existing
 ///    impact paths and sequential numbers
-/// 4. `README.mbt.md` and `README_ZH.md` pair: same heading levels, same
+/// 4. `README.md` and `README_ZH.md` pair: same heading levels, same
 ///    code fence languages, each links to the other
 /// Rationale: docs/decisions/0004-doc-simplify.md
 
@@ -457,43 +457,43 @@ fn check_decisions(dir : String) -> Unit {
 
 ///|
 fn check_readme_pair() -> Unit {
-  let en = "README.mbt.md"
+  let en = "README.md"
   let zh = "README_ZH.md"
   if !@fs.path_exists(en) {
     return
   }
   if !@fs.path_exists(zh) {
-    fail(zh, "missing Chinese pair for README.mbt.md")
+    fail(zh, "missing Chinese pair for README.md")
     return
   }
   let en_doc = parse_markdown(read_text(en))
   let zh_doc = parse_markdown(read_text(zh))
   if en_doc.headings.length() != zh_doc.headings.length() {
-    fail(zh, "heading count differs from README.mbt.md")
+    fail(zh, "heading count differs from README.md")
   } else {
     for i = 0; i < en_doc.headings.length(); i = i + 1 {
       if en_doc.headings[i].level != zh_doc.headings[i].level {
         fail(
           zh,
-          "heading level sequence differs from README.mbt.md at heading \{i + 1}",
+          "heading level sequence differs from README.md at heading \{i + 1}",
         )
       }
     }
   }
   if en_doc.fences.length() != zh_doc.fences.length() {
-    fail(zh, "code fence count differs from README.mbt.md")
+    fail(zh, "code fence count differs from README.md")
   } else {
     for i = 0; i < en_doc.fences.length(); i = i + 1 {
       if en_doc.fences[i].info != zh_doc.fences[i].info {
-        fail(zh, "code fence \{i + 1} language differs from README.mbt.md")
+        fail(zh, "code fence \{i + 1} language differs from README.md")
       }
     }
   }
   if !read_text(en).contains("README_ZH.md") {
     fail(en, "missing language switcher link to README_ZH.md")
   }
-  if !read_text(zh).contains("README.mbt.md") {
-    fail(zh, "missing language switcher link to README.mbt.md")
+  if !read_text(zh).contains("README.md") {
+    fail(zh, "missing language switcher link to README.md")
   }
 }
 
@@ -520,13 +520,13 @@ fn print_help() -> Unit {
     "Usage:\n" +
     "  moonx scripts/check-docs.mbtx         run from the repository root\n" +
     "  moonx scripts/check-docs.mbtx --help  show this help\n\n" +
-    "Governed tree: docs/** plus the root README.mbt.md and AGENTS.md.\n\n" +
+    "Governed tree: docs/** plus the root README.md and AGENTS.md.\n\n" +
     "Checks:\n" +
     "  - relative links and anchors resolve\n" +
     "  - code fences carry a language tag and are closed\n" +
     "  - docs/decisions/* carry a 状态：…｜影响：… line, statuses use the\n" +
     "    fixed tokens, impact paths exist, numbers stay sequential\n" +
-    "  - README.mbt.md and README_ZH.md pair: same heading levels, same\n" +
+    "  - README.md and README_ZH.md pair: same heading levels, same\n" +
     "    code fence languages, each links to the other\n\n" +
     "Rationale: docs/decisions/0004-doc-simplify.md",
   )
@@ -546,8 +546,8 @@ fn main {
   }
   let files : Array[String] = []
   collect_markdown("docs", files)
-  if @fs.path_exists("README.mbt.md") {
-    files.push("README.mbt.md")
+  if @fs.path_exists("README.md") {
+    files.push("README.md")
   }
   if @fs.path_exists("README_ZH.md") {
     files.push("README_ZH.md")

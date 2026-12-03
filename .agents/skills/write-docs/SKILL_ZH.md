@@ -15,7 +15,7 @@ description: 写或更新 docs/ 或根 README，包括承诺的行为发生改�
 
 ## 按文档类型
 
-- 根 README（`README.mbt.md` + `README_ZH.md`）：[`references/readme.md`](references/readme.md)
+- 根 README（`README.md` + `README_ZH.md`）：[`references/readme.md`](references/readme.md)
 - `docs/contract/` 的承诺：[`references/contract.md`](references/contract.md)
 - `docs/design/` 的页面：[`references/design.md`](references/design.md)
 - `docs/guides/` 的指南：[`references/guide.md`](references/guide.md)

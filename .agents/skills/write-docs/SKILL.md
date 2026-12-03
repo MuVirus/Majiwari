@@ -19,7 +19,7 @@ copying.
 
 ## By document type
 
-- Root README (`README.mbt.md` + `README_ZH.md`): [`references/readme.md`](references/readme.md)
+- Root README (`README.md` + `README_ZH.md`): [`references/readme.md`](references/readme.md)
 - Promises in `docs/contract/`: [`references/contract.md`](references/contract.md)
 - Pages in `docs/design/`: [`references/design.md`](references/design.md)
 - Guides in `docs/guides/`: [`references/guide.md`](references/guide.md)

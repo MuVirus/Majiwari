@@ -185,7 +185,7 @@
 - connection runtime P0/P1 测试覆盖 single reader/serial writer seam、backpressure/closed 分类、token+ID correlation、late/duplicate completion、multi-pending exactly-once、close cleanup；clean baseline `connection` 为 68 个测试；owner immediate 与 async `Invoke` 已有 runner/whitebox evidence，typed cancel/close WIP 未验收。
 - `connection/typed` 有 18 个纯 immutable owner seam 测试，覆盖 admission、逆序 completion、mismatch、cancel、close、notification；它尚未成为 I/O runner。
 - 多包迁移已完成到递归职责目录：agent/client/protocol/session/jsonrpc/connection/runtime/transport/method/error 等各有自己的 `moon.pkg`。
-- 根 `README.mbt.md` 与 `docs/guide/` 的 00–11 编号用户指南已由 `8a08bd9` 提交；它们是使用说明，不等于 v1 release gate 完成。
+- 根 `README.md` 与 `docs/guide/` 的 00–11 编号用户指南已由 `8a08bd9` 提交；它们是使用说明，不等于 v1 release gate 完成。
 
 上述均是切片证据，不能被解释为完整 handler、session persistence、host resource 或互操作交付。
 

@@ -1,6 +1,6 @@
 <div align="center">
 
-[English](README.mbt.md) | **中文**
+[English](README.md) | **中文**
 
 # Majiwari
 
@@ -154,7 +154,7 @@ moon run cmd/dashscope-smoke --target native
 `moonx scripts/check-docs.mbtx` 校验链接、代码块语言、决策状态行与根 README
 配对，pre-commit 和 CI 都会运行。
 
-> `docs/` 中文优先。根 README 是中英对照对：`README.mbt.md`（英文，权威版本）
+> `docs/` 中文优先。根 README 是中英对照对：`README.md`（英文，权威版本）
 > 与 `README_ZH.md`（中文）；两边在同一次改动里同步修改。
 
 ---

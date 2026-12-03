@@ -4,7 +4,7 @@ on:
   push:
     paths:
       - "docs/**"
-      - "README.mbt.md"
+      - "README.md"
       - "README_ZH.md"
       - "AGENTS.md"
       - "scripts/check-docs.mbtx"
@@ -12,7 +12,7 @@ on:
   pull_request:
     paths:
       - "docs/**"
-      - "README.mbt.md"
+      - "README.md"
       - "README_ZH.md"
       - "AGENTS.md"
       - "scripts/check-docs.mbtx"

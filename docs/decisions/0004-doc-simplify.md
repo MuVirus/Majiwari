@@ -1,6 +1,6 @@
 # 0004 — 文档简化：删登记制，重构布局，新增术语表
 
-- 状态：生效｜影响：../../AGENTS.md、../../README.mbt.md、../../README_ZH.md、../reference/glossary.md、../design/、../contract/、../plan/、../AGENTS.md、../../scripts/check-docs.mbtx
+- 状态：生效｜影响：../../AGENTS.md、../../README.md、../../README_ZH.md、../reference/glossary.md、../design/、../contract/、../plan/、../AGENTS.md、../../scripts/check-docs.mbtx
 - 日期：2026-11-14
 - 取代：[0003-doc-system.md](0003-doc-system.md) 的登记制与 guide 五段式部分
 

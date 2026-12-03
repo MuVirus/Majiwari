@@ -1,6 +1,6 @@
 # Root README
 
-The root README is a bilingual pair: `README.mbt.md` (English, authoritative)
+The root README is a bilingual pair: `README.md` (English, authoritative)
 and `README_ZH.md` (中文). Write them section by section in lockstep — same
 heading levels, same code fences, each linking to the other under the title.
 `moonx scripts/check-docs.mbtx` verifies the pairing.

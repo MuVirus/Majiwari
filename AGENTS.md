@@ -159,7 +159,7 @@ A change is done only when all of these hold:
 - One page answers one question. Prefer editing an existing page over adding a
   new one.
 - `docs/` is Chinese-primary while the project has no external users. The root
-  README is the exception: it is a bilingual pair — `README.mbt.md` (English,
+  README is the exception: it is a bilingual pair — `README.md` (English,
   authoritative) with `README_ZH.md` (中文) — and both change in the same
   commit. Do not maintain other bilingual parity for its own sake.
 - Do not add a docs site (VitePress, etc.) until `docs/` exceeds roughly 20

@@ -4,7 +4,7 @@
 
 ## 阅读路径
 
-- 「这是什么、怎么跑起来」→ 根 [README](../README.mbt.md) → [guides/getting-started.md](guides/getting-started.md) → [guides/opencode-acp.md](guides/opencode-acp.md)
+- 「这是什么、怎么跑起来」→ 根 [README](../README.md) → [guides/getting-started.md](guides/getting-started.md) → [guides/opencode-acp.md](guides/opencode-acp.md)
 - 「文档里的词是什么意思」→ [reference/glossary.md](reference/glossary.md)
 - 「我要写自己的客户端」→ [guides/client-voice.md](guides/client-voice.md) → [guides/client-tasks.md](guides/client-tasks.md)
 - 「客户端能依赖什么」→ [contract/](contract/)
