@@ -205,7 +205,11 @@ fn interop_v2_client_fold(
   let mut folded = @experimental.experimental_v2_session_fold_new()
   for update in recordings.updates {
     folded = match
-      @experimental.experimental_v2_session_fold_apply(folded, update.update) {
+      (Ok(
+        @experimental.experimental_v2_session_fold_apply(folded, update.update),
+      ) catch {
+        error => Err(error)
+      }) {
       Ok(next) => next
       Err(error) =>
         fail("v2 interop: update rejected by the fold: \{Repr(error)}")

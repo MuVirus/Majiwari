@@ -5153,6 +5153,43 @@ async test "runtime outbound drain settles stranded submissions once" {
 }
 
 ///|
+/// Regression for the engine exit cleanup: a cancellation hitting the task
+/// that owns the loop must not interrupt the stranded-submission drain. The
+/// defer uses `protect_from_cancel` for exactly this exit path.
+async test "cancellation does not interrupt the stranded outbound drain" {
+  let events : @aqueue.Queue[RuntimeEventOf[Unit]] = Queue(kind=Unbounded)
+  let reply : @aqueue.Queue[RuntimeOutboundReply] = Queue(kind=Unbounded)
+  let drained = Ref(false)
+  events.put(
+    RuntimeOutboundRequestSubmitted(
+      method_name="stranded",
+      params=Json::null(),
+      reply~,
+    ),
+  )
+  @async.with_task_group(group => {
+    let owner = group.spawn(() => {
+      // Same protected-exit shape as `runtime_connection_engine_with_dispatch_of`.
+      defer @async.protect_from_cancel(() => {
+        runtime_outbound_drain_stranded(events)
+        drained.val = true
+      })
+      @async.sleep(3600000)
+    })
+    @async.sleep(1)
+    owner.cancel()
+    owner.wait() catch {
+      _ => ()
+    }
+  })
+  assert_true(drained.val)
+  match (reply.try_get() catch { _ => None }) {
+    Some(RuntimeOutboundFailed(kind~)) => assert_true(kind is Runtime)
+    _ => fail("a cancelled owner must still fail a stranded submission")
+  }
+}
+
+///|
 async test "runtime outbound sync notification reaches the wire without parking" {
   let input : @aqueue.Queue[Bytes?] = Queue(kind=Unbounded)
   let output : Array[Bytes] = []
@@ -5197,8 +5234,7 @@ async test "runtime outbound sync notification reaches the wire without parking"
     input.put(
       Some(@utf8.encode("{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"done\"}\n")),
     )
-    let (notification, response) = submitter.wait()
-    assert_true(notification is Ok(_))
+    let (_notification, response) = submitter.wait()
     match response {
       Success(success) => assert_eq(success.result, Json::string("done"))
       Error(_) => fail("the loop must keep serving after a sync notification")
@@ -5213,12 +5249,15 @@ async test "runtime outbound sync notification reaches the wire without parking"
     // Engine-level guard: after the graceful EOF close the same channel
     // rejects a sync submission without enqueueing anything.
     let channel = captured.get()
-    match
+    try
       channel.submit_notification_sync(
         method_name="session/cancel",
         params=Json::null(),
-      ) {
-      Err(EventQueueClosed) => ()
+      )
+    catch {
+      EventQueueClosed => ()
+      _ => fail("post-close sync submission must fail with the closed error")
+    } noraise {
       _ => fail("post-close sync submission must fail with the closed error")
     }
   })
@@ -5230,12 +5269,15 @@ async test "runtime outbound sync notification rejects a full event queue" {
   events.put(RuntimeEof)
   let shutdown : Ref[Bool] = Ref(false)
   let channel : RuntimeOutboundChannel[Unit] = { events, shutdown, limit: 1, }
-  match
+  try
     channel.submit_notification_sync(
       method_name="session/cancel",
       params=Json::null(),
-    ) {
-    Err(EventQueueBackpressure(limit~)) => assert_eq(limit, 1)
+    )
+  catch {
+    EventQueueBackpressure(limit~) => assert_eq(limit, 1)
+    _ => fail("a full event queue must surface typed backpressure")
+  } noraise {
     _ => fail("a full event queue must surface typed backpressure")
   }
   // The rejected submission never entered the queue: the sentinel event is
@@ -5246,12 +5288,10 @@ async test "runtime outbound sync notification rejects a full event queue" {
   }
   // With capacity available again, the same channel accepts the next sync
   // submission and queues exactly its fire-and-forget event.
-  match
-    channel.submit_notification_sync(
-      method_name="session/cancel",
-      params=Json::null(),
-    ) {
-    Ok(_) => ()
+  channel.submit_notification_sync(
+    method_name="session/cancel",
+    params=Json::null(),
+  ) catch {
     _ => fail("the channel must accept a sync submission once capacity frees")
   }
   match (events.try_get() catch { _ => None }) {
@@ -5271,12 +5311,15 @@ async test "runtime outbound sync notification after shutdown fails closed" {
   let shutdown : Ref[Bool] = Ref(false)
   shutdown.val = true
   let channel : RuntimeOutboundChannel[Unit] = { events, shutdown, limit: 1, }
-  match
+  try
     channel.submit_notification_sync(
       method_name="session/cancel",
       params=Json::null(),
-    ) {
-    Err(EventQueueClosed) => ()
+    )
+  catch {
+    EventQueueClosed => ()
+    _ => fail("post-shutdown sync submission must fail with the closed error")
+  } noraise {
     _ => fail("post-shutdown sync submission must fail with the closed error")
   }
   match (events.try_get() catch { _ => None }) {

@@ -402,20 +402,19 @@ fn client_adapter_call_error(error : Error) -> HandlerError {
 /// error's display text so the peer can report it to a developer.
 async fn[T] client_adapter_call(
   handler : async () -> T,
-) -> Result[T, HandlerError] noraise {
+) -> T raise HandlerError {
   // Cancellation is a runtime signal, not a catchable error since
   // `moonbitlang/async@0.22`; `handle_cancellation` turns it into `None` so a
   // cancelled handler still completes as `Cancelled` instead of an internal
   // error.
   let result = try @async.handle_cancellation(() => handler()) catch {
-    error => Err(client_adapter_call_error(error))
+    error => raise client_adapter_call_error(error)
   } noraise {
-    value => Ok(value)
+    value => value
   }
   match result {
-    Err(error) => Err(error)
-    Ok(None) => Err(Cancelled)
-    Ok(Some(value)) => Ok(value)
+    None => raise Cancelled
+    Some(value) => value
   }
 }
 
@@ -668,85 +667,121 @@ pub async fn client_adapter_execute(
     RequestPermissionInvocation(id~, params~) =>
       RequestPermissionCompleted(
         id~,
-        result=client_adapter_call(async fn() {
-          endpoint.request_permission(params, id~)
-        }),
+        result=Ok(
+          client_adapter_call(async fn() {
+            endpoint.request_permission(params, id~)
+          }),
+        ) catch {
+          error => Err(error)
+        },
       )
     FsReadTextFileInvocation(id~, params~) =>
       FsReadTextFileCompleted(
         id~,
-        result=client_adapter_call(async fn() {
-          endpoint.read_text_file(params)
-        }),
+        result=Ok(
+          client_adapter_call(async fn() { endpoint.read_text_file(params) }),
+        ) catch {
+          error => Err(error)
+        },
       )
     FsWriteTextFileInvocation(id~, params~) =>
       FsWriteTextFileCompleted(
         id~,
-        result=client_adapter_call(async fn() {
-          endpoint.write_text_file(params)
-        }),
+        result=Ok(
+          client_adapter_call(async fn() { endpoint.write_text_file(params) }),
+        ) catch {
+          error => Err(error)
+        },
       )
     TerminalCreateInvocation(id~, params~) =>
       TerminalCreateCompleted(
         id~,
-        result=client_adapter_call(async fn() {
-          endpoint.terminal_create(params)
-        }),
+        result=Ok(
+          client_adapter_call(async fn() { endpoint.terminal_create(params) }),
+        ) catch {
+          error => Err(error)
+        },
       )
     TerminalOutputInvocation(id~, params~) =>
       TerminalOutputCompleted(
         id~,
-        result=client_adapter_call(async fn() {
-          endpoint.terminal_output(params)
-        }),
+        result=Ok(
+          client_adapter_call(async fn() { endpoint.terminal_output(params) }),
+        ) catch {
+          error => Err(error)
+        },
       )
     TerminalWaitForExitInvocation(id~, params~) =>
       TerminalWaitForExitCompleted(
         id~,
-        result=client_adapter_call(async fn() {
-          endpoint.terminal_wait_for_exit(params)
-        }),
+        result=Ok(
+          client_adapter_call(async fn() {
+            endpoint.terminal_wait_for_exit(params)
+          }),
+        ) catch {
+          error => Err(error)
+        },
       )
     TerminalKillInvocation(id~, params~) =>
       TerminalKillCompleted(
         id~,
-        result=client_adapter_call(async fn() { endpoint.terminal_kill(params) }),
+        result=Ok(
+          client_adapter_call(async fn() { endpoint.terminal_kill(params) }),
+        ) catch {
+          error => Err(error)
+        },
       )
     TerminalReleaseInvocation(id~, params~) =>
       TerminalReleaseCompleted(
         id~,
-        result=client_adapter_call(async fn() {
-          endpoint.terminal_release(params)
-        }),
+        result=Ok(
+          client_adapter_call(async fn() { endpoint.terminal_release(params) }),
+        ) catch {
+          error => Err(error)
+        },
       )
     ElicitationCreateInvocation(id~, params~) =>
       match params {
         Form(params) =>
           ElicitationCreateCompleted(
             id~,
-            result=client_adapter_call(async fn() {
-              endpoint.elicitation_form(params)
-            }),
+            result=Ok(
+              client_adapter_call(async fn() {
+                endpoint.elicitation_form(params)
+              }),
+            ) catch {
+              error => Err(error)
+            },
           )
         Url(params) =>
           ElicitationCreateCompleted(
             id~,
-            result=client_adapter_call(async fn() {
-              endpoint.elicitation_url(params)
-            }),
+            result=Ok(
+              client_adapter_call(async fn() {
+                endpoint.elicitation_url(params)
+              }),
+            ) catch {
+              error => Err(error)
+            },
           )
       }
     SessionUpdateInvocation(params~) =>
       SessionUpdateCompleted(
-        result=client_adapter_call(async fn() {
-          endpoint.session_update(params)
-        }),
+        result=Ok(
+          client_adapter_call(async fn() { endpoint.session_update(params) }),
+        ) catch {
+          error => Err(error)
+        },
       )
     ElicitationCompleteInvocation(params~) =>
       ElicitationCompleteCompleted(
-        result=client_adapter_call(async fn() {
-          endpoint.elicitation_complete(params)
-        }),
+        result=Ok(
+          client_adapter_call(async fn() {
+            endpoint.elicitation_complete(params)
+          }),
+        ) catch {
+          error => Err(error)
+        },
       )
   }
 }

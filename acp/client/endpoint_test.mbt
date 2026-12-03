@@ -2,7 +2,7 @@
 fn client_endpoint_test_spec(
   name : String,
   full : Bool,
-) -> Result[@client.ClientSpec, ClientCompositionError] {
+) -> @client.ClientSpec raise ClientCompositionError {
   let info = client_service_test_info(name)
   let session = client_service_test_session()
   if full {
@@ -103,7 +103,11 @@ fn client_endpoint_test_endpoint(
 ) -> @client.ClientEndpoint {
   let result = @reader.Reader::run(
     @client.client_program(
-      @reader.Reader::pure(client_endpoint_test_spec(name, full)),
+      @reader.Reader::pure(
+        Ok(client_endpoint_test_spec(name, full)) catch {
+          error => Err(error)
+        },
+      ),
     ),
     (),
   )
@@ -118,7 +122,11 @@ test "client Reader programs isolate capabilities per environment" {
   ] = @reader.Reader::bind(@reader.asks(fn(env : String) { env }), fn(
     env : String,
   ) {
-    @reader.Reader::pure(client_endpoint_test_spec(env, env == "full"))
+    @reader.Reader::pure(
+      Ok(client_endpoint_test_spec(env, env == "full")) catch {
+        error => Err(error)
+      },
+    )
   })
   let program = @client.client_program(projected)
   let full = @reader.Reader::run(program, "full").unwrap()
@@ -150,19 +158,23 @@ test "client Reader programs isolate capabilities per environment" {
 ///|
 async test "id-aware permission handler receives the request id" {
   let received : Array[@jsonrpc.RequestId] = []
-  let result = @client.client_spec(
-    info=client_service_test_info("permission-id"),
-    session=@client.client_session_service_with_request_id(
-      session_update=client_service_test_update,
-      request_permission=async fn(
-        id : @jsonrpc.RequestId,
-        _request : RequestPermissionRequest,
-      ) {
-        received.push(id)
-        { outcome: Cancelled, meta: Omitted, }
-      },
+  let result = Ok(
+    @client.client_spec(
+      info=client_service_test_info("permission-id"),
+      session=@client.client_session_service_with_request_id(
+        session_update=client_service_test_update,
+        request_permission=fn(
+          id : @jsonrpc.RequestId,
+          _request : RequestPermissionRequest,
+        ) {
+          received.push(id)
+          { outcome: Cancelled, meta: Omitted, }
+        },
+      ),
     ),
-  )
+  ) catch {
+    error => Err(error)
+  }
   let endpoint = @reader.Reader::run(
     @client.client_program(@reader.Reader::pure(result)),
     (),
@@ -178,11 +190,15 @@ async test "id-aware permission handler receives the request id" {
 
 ///|
 test "filesystem capability derivation remains independent" {
-  let result = @client.client_spec(
-    info=client_service_test_info("read-only"),
-    session=client_service_test_session(),
-    file_system=client_service_test_read_only_files(),
-  )
+  let result = Ok(
+    @client.client_spec(
+      info=client_service_test_info("read-only"),
+      session=client_service_test_session(),
+      file_system=client_service_test_read_only_files(),
+    ),
+  ) catch {
+    error => Err(error)
+  }
   let endpoint = @reader.Reader::run(
     @client.client_program(@reader.Reader::pure(result)),
     (),
@@ -271,11 +287,15 @@ async test "ordinary handler errors map at the endpoint boundary" {
   let file_system = try! @client.client_file_system_service(
     read=client_service_test_failing_read,
   )
-  let spec = @client.client_spec(
-    info=client_service_test_info("failure"),
-    session=client_service_test_session(),
-    file_system~,
-  )
+  let spec = Ok(
+    @client.client_spec(
+      info=client_service_test_info("failure"),
+      session=client_service_test_session(),
+      file_system~,
+    ),
+  ) catch {
+    error => Err(error)
+  }
   let endpoint = @reader.Reader::run(
     @client.client_program(@reader.Reader::pure(spec)),
     (),

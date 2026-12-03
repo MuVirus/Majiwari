@@ -191,13 +191,13 @@ pub fn client_spec(
   file_system? : ClientFileSystemService,
   terminal? : ClientTerminalService,
   elicitation? : ClientElicitationService,
-) -> Result[ClientSpec, ClientCompositionError] {
+) -> ClientSpec raise ClientCompositionError {
   if info.name.length() == 0 {
-    Err(InvalidImplementation(reason="client name must not be empty"))
+    raise InvalidImplementation(reason="client name must not be empty")
   } else if info.version.length() == 0 {
-    Err(InvalidImplementation(reason="client version must not be empty"))
+    raise InvalidImplementation(reason="client version must not be empty")
   } else {
-    Ok({ info, session, file_system, terminal, elicitation, })
+    { info, session, file_system, terminal, elicitation, }
   }
 }
 

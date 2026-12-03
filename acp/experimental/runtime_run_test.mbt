@@ -256,22 +256,34 @@ async test "v2 agent runtime run with outbound streams a full turn with permissi
   )
   assert_eq(streamed, [first, second, third])
   let fold_one = match
-    @experimental.experimental_v2_session_fold_apply(
-      @experimental.experimental_v2_session_fold_new(),
-      first.update,
-    ) {
+    (Ok(
+      @experimental.experimental_v2_session_fold_apply(
+        @experimental.experimental_v2_session_fold_new(),
+        first.update,
+      ),
+    ) catch {
+      error => Err(error)
+    }) {
     Ok(state) => state
     Err(error) => fail("expected the user message to fold: \{Repr(error)}")
   }
   assert_eq(fold_one.user_messages.length(), 1)
   let fold_two = match
-    @experimental.experimental_v2_session_fold_apply(fold_one, second.update) {
+    (Ok(
+      @experimental.experimental_v2_session_fold_apply(fold_one, second.update),
+    ) catch {
+      error => Err(error)
+    }) {
     Ok(state) => state
     Err(error) => fail("expected the running state to fold: \{Repr(error)}")
   }
   assert_eq(fold_two.phase, TurnRunning)
   let fold_three = match
-    @experimental.experimental_v2_session_fold_apply(fold_two, third.update) {
+    (Ok(
+      @experimental.experimental_v2_session_fold_apply(fold_two, third.update),
+    ) catch {
+      error => Err(error)
+    }) {
     Ok(state) => state
     Err(error) => fail("expected the idle state to fold: \{Repr(error)}")
   }

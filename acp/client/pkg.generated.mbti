@@ -49,7 +49,7 @@ pub fn client_session_service(session_update~ : async (@session.SessionUpdatePar
 
 pub fn client_session_service_with_request_id(session_update~ : async (@session.SessionUpdateParams) -> Unit, request_permission~ : async (@jsonrpc.RequestId, @MuVirus/acp/protocol.RequestPermissionRequest) -> @MuVirus/acp/protocol.RequestPermissionResponse) -> ClientSessionService
 
-pub fn client_spec(info~ : @MuVirus/acp/protocol.Implementation, session~ : ClientSessionService, file_system? : ClientFileSystemService, terminal? : ClientTerminalService, elicitation? : ClientElicitationService) -> Result[ClientSpec, @error.ClientCompositionError]
+pub fn client_spec(info~ : @MuVirus/acp/protocol.Implementation, session~ : ClientSessionService, file_system? : ClientFileSystemService, terminal? : ClientTerminalService, elicitation? : ClientElicitationService) -> ClientSpec raise @error.ClientCompositionError
 
 pub fn client_terminal_service(create~ : async (@MuVirus/acp/protocol.TerminalCreateParams) -> @MuVirus/acp/protocol.TerminalCreateResult, output~ : async (@MuVirus/acp/protocol.TerminalOutputParams) -> @MuVirus/acp/protocol.TerminalOutputResult, wait_for_exit~ : async (@MuVirus/acp/protocol.TerminalWaitForExitParams) -> @MuVirus/acp/protocol.TerminalWaitForExitResult, kill~ : async (@MuVirus/acp/protocol.TerminalKillParams) -> @MuVirus/acp/protocol.TerminalKillResult, release~ : async (@MuVirus/acp/protocol.TerminalReleaseParams) -> @MuVirus/acp/protocol.TerminalReleaseResult) -> ClientTerminalService
 

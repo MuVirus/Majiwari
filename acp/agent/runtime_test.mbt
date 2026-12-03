@@ -329,15 +329,19 @@ async test "agent runtime bridge surfaces a typed handler failure" {
 
 ///|
 async test "agent runtime bridge rejects a capability-gated request without state change" {
-  let spec = @agent.agent_spec(
-    info=agent_service_test_info("runtime-gate"),
-    sessions=@agent.agent_session_service(
-      new_session=agent_service_test_new,
-      prompt=agent_service_test_prompt,
-      cancel=agent_service_test_cancel,
+  let spec = (Ok(
+    @agent.agent_spec(
+      info=agent_service_test_info("runtime-gate"),
+      sessions=@agent.agent_session_service(
+        new_session=agent_service_test_new,
+        prompt=agent_service_test_prompt,
+        cancel=agent_service_test_cancel,
+      ),
+      support=@agent.agent_support(),
     ),
-    support=@agent.agent_support(),
-  ).unwrap()
+  ) catch {
+    error => Err(error)
+  }).unwrap()
   let endpoint = @agent.agent_endpoint_from_spec(spec)
   let input : @aqueue.Queue[Bytes?] = Queue(kind=Unbounded)
   let output : Array[Bytes] = []
@@ -704,15 +708,19 @@ fn agent_runtime_test_prompt_endpoint(
   prompt : @agent.AgentPromptHandler,
 ) -> @agent.AgentEndpoint {
   @agent.agent_endpoint_from_spec(
-    @agent.agent_spec(
-      info=agent_service_test_info("runtime-outbound"),
-      sessions=@agent.agent_session_service(
-        new_session=agent_service_test_new,
-        prompt~,
-        cancel=agent_service_test_cancel,
+    (Ok(
+      @agent.agent_spec(
+        info=agent_service_test_info("runtime-outbound"),
+        sessions=@agent.agent_session_service(
+          new_session=agent_service_test_new,
+          prompt~,
+          cancel=agent_service_test_cancel,
+        ),
+        support=@agent.agent_support(),
       ),
-      support=@agent.agent_support(),
-    ).unwrap(),
+    ) catch {
+      error => Err(error)
+    }).unwrap(),
   )
 }
 

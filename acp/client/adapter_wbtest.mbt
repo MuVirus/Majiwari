@@ -23,17 +23,21 @@ test "handler errors forward their message and data onto the wire" {
 
 ///|
 async test "unexpected handler exceptions name themselves" {
-  let outcome : Result[Unit, HandlerError] = client_adapter_call(() => {
-    raise ProtocolDecodeError::InvalidField(
-      path="test",
-      reason="unexpected failure",
-    )
-  })
-  match outcome {
-    Err(Application(message~)) => {
+  try
+    client_adapter_call(() => {
+      raise ProtocolDecodeError::InvalidField(
+        path="test",
+        reason="unexpected failure",
+      )
+      ()
+    })
+  catch {
+    Application(message~) => {
       assert_true(message.contains("client handler failed:"))
       assert_true(message.length() > "client handler failed:".length())
     }
+    _ => fail("unexpected exception must surface as a detailed Application")
+  } noraise {
     _ => fail("unexpected exception must surface as a detailed Application")
   }
 }

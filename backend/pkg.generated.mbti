@@ -3,6 +3,7 @@ package "MuVirus/backend"
 
 import {
   "MuVirus/acp/client",
+  "MuVirus/acp/profiles",
   "MuVirus/acp/runtime",
   "MuVirus/ports",
   "moonbitlang/core/debug",
@@ -10,6 +11,8 @@ import {
 
 // Values
 pub let acp_event_capacity : Int32
+
+pub fn acp_profile_named(String) -> @profiles.AcpAgentProfile?
 
 pub let acp_protocol_version : Int32
 
@@ -50,8 +53,10 @@ pub(all) struct AcpConfig {
   cwd : String
   inherit_env : Bool
   model : String
+  progress_meta_keys : Array[String]
 }
 pub fn AcpConfig::equal(Self, Self) -> Bool
+pub fn AcpConfig::from_profile(profile~ : @profiles.AcpAgentProfile, cwd~ : String, inherit_env~ : Bool, command_override~ : String?, args_override~ : Array[String]?, model_override~ : String?) -> Self
 pub fn AcpConfig::not_equal(Self, Self) -> Bool
 pub fn AcpConfig::to_repr(Self) -> @debug.Repr
 

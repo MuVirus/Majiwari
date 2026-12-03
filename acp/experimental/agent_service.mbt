@@ -31,22 +31,22 @@ fn experimental_v2_agent_handler_error(
   method_name : String,
   error : Error,
 ) -> ExperimentalV2AgentHandlerError {
-  if @async.is_cancellation_error(error) {
-    Cancelled
-  } else {
-    match error {
-      ExperimentalV2AgentHandlerError::Application(message~) =>
-        Application(message=method_name + ": " + message)
-      ExperimentalV2AgentHandlerError::InvalidParams(message~) =>
-        InvalidParams(message=method_name + ": " + message)
-      ExperimentalV2AgentHandlerError::Cancelled => Cancelled
-      ExperimentalV2AgentHandlerError::UnavailableOperation(method_name~) =>
-        UnavailableOperation(method_name~)
-      _ =>
-        Application(
-          message=method_name + ": agent handler failed: " + error.to_string(),
-        )
-    }
+  match error {
+    // `Task::wait` on a cancelled child raises this ordinary suberror; it is
+    // the pre-0.22 `is_cancellation_error` cancellation shape. A signal aimed
+    // at the current task is handled by `handle_cancellation` in the caller.
+    @async.WaitedTaskAlreadyCancelled => Cancelled
+    ExperimentalV2AgentHandlerError::Application(message~) =>
+      Application(message=method_name + ": " + message)
+    ExperimentalV2AgentHandlerError::InvalidParams(message~) =>
+      InvalidParams(message=method_name + ": " + message)
+    ExperimentalV2AgentHandlerError::Cancelled => Cancelled
+    ExperimentalV2AgentHandlerError::UnavailableOperation(method_name~) =>
+      UnavailableOperation(method_name~)
+    _ =>
+      Application(
+        message=method_name + ": agent handler failed: " + error.to_string(),
+      )
   }
 }
 
@@ -55,8 +55,17 @@ async fn[T] experimental_v2_agent_handler_call(
   method_name : String,
   handler : async () -> T,
 ) -> T raise ExperimentalV2AgentHandlerError {
-  handler() catch {
+  // Cancellation is a runtime signal since `moonbitlang/async@0.22`;
+  // `handle_cancellation` turns it into `None` so the handler still maps to
+  // the structured `Cancelled` outcome.
+  let result = try @async.handle_cancellation(() => handler()) catch {
     error => raise experimental_v2_agent_handler_error(method_name, error)
+  } noraise {
+    value => value
+  }
+  match result {
+    None => raise ExperimentalV2AgentHandlerError::Cancelled
+    Some(value) => value
   }
 }
 

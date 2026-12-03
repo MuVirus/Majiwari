@@ -39,10 +39,14 @@ pub fn[C] agent_context_over_channel(
 ) -> AgentContext {
   agent_context(
     request_broker=async fn(request) {
-      broker_channel_agent_request(channel, request)
+      Ok(broker_channel_agent_request(channel, request)) catch {
+        error => Err(error)
+      }
     },
     notification_broker=async fn(notification) {
-      broker_channel_agent_notification(channel, notification)
+      Ok(broker_channel_agent_notification(channel, notification)) catch {
+        error => Err(error)
+      }
     },
   )
 }
@@ -65,28 +69,25 @@ pub fn[C] agent_context_over_channel(
 async fn[C] broker_channel_agent_request(
   channel : RuntimeOutboundChannel[C],
   request : ClientRequest,
-) -> Result[AgentOutboundReply, AgentContextError] {
+) -> AgentOutboundReply raise AgentContextError {
   let method_name = request.method_name()
-  let payload = Ok(broker_client_request_payload(request)) catch {
-    _ => Err(AgentContextError::AgentContextBrokerFailure(method_name~))
+  let payload = broker_client_request_payload(request) catch {
+    _ => raise AgentContextError::AgentContextBrokerFailure(method_name~)
   }
-  match payload {
-    Err(error) => Err(error)
-    Ok(payload) => {
-      let response = Ok(
-        channel.submit_request(
-          method_name=payload.method_name,
-          params=payload.params,
-        ),
-      ) catch {
-        error => Err(broker_channel_agent_exception(method_name~, error))
-      }
-      match response {
-        Err(error) => Err(error)
-        Ok(response) =>
-          broker_channel_agent_reply(request, response, method_name~)
-      }
-    }
+  // Cancellation is a signal since `moonbitlang/async@0.22`; turn it into
+  // `None` so a parked submitter still maps to `AgentContextCancelled`.
+  let response = @async.handle_cancellation(() => {
+    channel.submit_request(
+      method_name=payload.method_name,
+      params=payload.params,
+    )
+  }) catch {
+    error => raise broker_channel_agent_exception(method_name~, error)
+  }
+  match response {
+    None => raise AgentContextCancelled(method_name~)
+    Some(response) =>
+      broker_channel_agent_reply(request, response, method_name~)
   }
 }
 
@@ -100,23 +101,22 @@ async fn[C] broker_channel_agent_request(
 async fn[C] broker_channel_agent_notification(
   channel : RuntimeOutboundChannel[C],
   notification : ClientNotification,
-) -> Result[Unit, AgentContextError] {
+) -> Unit raise AgentContextError {
   let method_name = notification.method_name()
-  let payload = Ok(broker_client_notification_payload(notification)) catch {
-    _ => Err(AgentContextError::AgentContextBrokerFailure(method_name~))
+  let payload = broker_client_notification_payload(notification) catch {
+    _ => raise AgentContextError::AgentContextBrokerFailure(method_name~)
   }
-  match payload {
-    Err(error) => Err(error)
-    Ok(payload) =>
-      try {
-        channel.submit_notification(
-          method_name=payload.method_name,
-          params=payload.params,
-        )
-        Ok(())
-      } catch {
-        error => Err(broker_channel_agent_exception(method_name~, error))
-      }
+  let outcome = @async.handle_cancellation(() => {
+    channel.submit_notification(
+      method_name=payload.method_name,
+      params=payload.params,
+    )
+  }) catch {
+    error => raise broker_channel_agent_exception(method_name~, error)
+  }
+  match outcome {
+    None => raise AgentContextCancelled(method_name~)
+    Some(_) => ()
   }
 }
 
@@ -128,7 +128,10 @@ fn broker_channel_agent_exception(
   method_name~ : String,
   error : Error,
 ) -> AgentContextError {
-  if @async.is_cancellation_error(error) {
+  // `Task::wait` on a cancelled child raises this ordinary suberror; it is the
+  // pre-0.22 `is_cancellation_error` cancellation shape. A signal aimed at the
+  // current task is handled by `handle_cancellation` at the call site.
+  if error is @async.WaitedTaskAlreadyCancelled {
     AgentContextCancelled(method_name~)
   } else {
     AgentContextBrokerFailure(method_name~)
@@ -145,17 +148,17 @@ fn broker_channel_agent_reply(
   request : ClientRequest,
   response : JsonRpcResponse,
   method_name~ : String,
-) -> Result[AgentOutboundReply, AgentContextError] {
+) -> AgentOutboundReply raise AgentContextError {
   match response {
     Success(success) =>
-      Ok(broker_decode_client_request_result(request, success.result)) catch {
-        _ => Err(AgentContextReplyMismatch(method_name~))
+      broker_decode_client_request_result(request, success.result) catch {
+        _ => raise AgentContextReplyMismatch(method_name~)
       }
     Error(failure) =>
       if failure.error.code == RequestCancelled {
-        Err(AgentContextCancelled(method_name~))
+        raise AgentContextCancelled(method_name~)
       } else {
-        Err(AgentContextBrokerFailure(method_name~))
+        raise AgentContextBrokerFailure(method_name~)
       }
   }
 }
@@ -184,10 +187,14 @@ pub fn[C] client_connection_over_channel(
 ) -> ClientConnection {
   client_connection(
     request_broker=async fn(request) {
-      broker_channel_client_request(channel, request)
+      Ok(broker_channel_client_request(channel, request)) catch {
+        error => Err(error)
+      }
     },
     notification_broker=notification => {
-      broker_channel_client_notification(channel, notification)
+      Ok(broker_channel_client_notification(channel, notification)) catch {
+        error => Err(error)
+      }
     },
   )
 }
@@ -212,28 +219,26 @@ pub fn[C] client_connection_over_channel(
 async fn[C] broker_channel_client_request(
   channel : RuntimeOutboundChannel[C],
   request : AgentRequest,
-) -> Result[ClientReply, ClientConnectionError] {
+) -> ClientReply raise ClientConnectionError {
   let method_name = request.method_name()
-  let payload = Ok(broker_agent_request_payload(request)) catch {
-    _ => Err(ClientConnectionError::ClientConnectionBrokerFailure(method_name~))
+  let payload = broker_agent_request_payload(request) catch {
+    _ =>
+      raise ClientConnectionError::ClientConnectionBrokerFailure(method_name~)
   }
-  match payload {
-    Err(error) => Err(error)
-    Ok(payload) => {
-      let response = Ok(
-        channel.submit_request(
-          method_name=payload.method_name,
-          params=payload.params,
-        ),
-      ) catch {
-        error => Err(broker_channel_client_exception(method_name~, error))
-      }
-      match response {
-        Err(error) => Err(error)
-        Ok(response) =>
-          broker_channel_client_reply(request, response, method_name~)
-      }
-    }
+  // Cancellation is a signal since `moonbitlang/async@0.22`; turn it into
+  // `None` so a parked submitter still maps to `ClientConnectionCancelled`.
+  let response = @async.handle_cancellation(() => {
+    channel.submit_request(
+      method_name=payload.method_name,
+      params=payload.params,
+    )
+  }) catch {
+    error => raise broker_channel_client_exception(method_name~, error)
+  }
+  match response {
+    None => raise ClientConnectionCancelled(method_name~)
+    Some(response) =>
+      broker_channel_client_reply(request, response, method_name~)
   }
 }
 
@@ -254,24 +259,18 @@ async fn[C] broker_channel_client_request(
 fn[C] broker_channel_client_notification(
   channel : RuntimeOutboundChannel[C],
   notification : AgentNotification,
-) -> Result[Unit, ClientConnectionError] {
+) -> Unit raise ClientConnectionError {
   let method_name = notification.method_name()
-  let payload = Ok(broker_agent_notification_payload(notification)) catch {
-    _ => Err(ClientConnectionError::ClientConnectionBrokerFailure(method_name~))
+  let payload = broker_agent_notification_payload(notification) catch {
+    _ =>
+      raise ClientConnectionError::ClientConnectionBrokerFailure(method_name~)
   }
-  match payload {
-    Err(error) => Err(error)
-    Ok(payload) =>
-      match
-        channel.submit_notification_sync(
-          method_name=payload.method_name,
-          params=payload.params,
-        ) {
-        Ok(_) => Ok(())
-        Err(EventQueueClosed) => Err(ClientConnectionUnavailable(method_name~))
-        Err(EventQueueBackpressure(_)) | Err(_) =>
-          Err(ClientConnectionBrokerFailure(method_name~))
-      }
+  channel.submit_notification_sync(
+    method_name=payload.method_name,
+    params=payload.params,
+  ) catch {
+    EventQueueClosed => raise ClientConnectionUnavailable(method_name~)
+    _ => raise ClientConnectionBrokerFailure(method_name~)
   }
 }
 
@@ -283,7 +282,10 @@ fn broker_channel_client_exception(
   method_name~ : String,
   error : Error,
 ) -> ClientConnectionError {
-  if @async.is_cancellation_error(error) {
+  // `Task::wait` on a cancelled child raises this ordinary suberror; it is the
+  // pre-0.22 `is_cancellation_error` cancellation shape. A signal aimed at the
+  // current task is handled by `handle_cancellation` at the call site.
+  if error is @async.WaitedTaskAlreadyCancelled {
     ClientConnectionCancelled(method_name~)
   } else {
     ClientConnectionBrokerFailure(method_name~)
@@ -299,24 +301,22 @@ fn broker_channel_client_reply(
   request : AgentRequest,
   response : JsonRpcResponse,
   method_name~ : String,
-) -> Result[ClientReply, ClientConnectionError] {
+) -> ClientReply raise ClientConnectionError {
   match response {
     Success(success) =>
-      Ok(broker_decode_agent_request_result(request, success.result)) catch {
+      broker_decode_agent_request_result(request, success.result) catch {
         _ =>
-          Err(
-            ClientConnectionReplyMismatch(
-              method_name~,
-              expected=method_name,
-              actual=BrokerChannelMalformedResult,
-            ),
+          raise ClientConnectionReplyMismatch(
+            method_name~,
+            expected=method_name,
+            actual=BrokerChannelMalformedResult,
           )
       }
     Error(failure) =>
       if failure.error.code == RequestCancelled {
-        Err(ClientConnectionCancelled(method_name~))
+        raise ClientConnectionCancelled(method_name~)
       } else {
-        Err(ClientConnectionBrokerFailure(method_name~))
+        raise ClientConnectionBrokerFailure(method_name~)
       }
   }
 }

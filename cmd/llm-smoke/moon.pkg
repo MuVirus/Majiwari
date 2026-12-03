@@ -5,6 +5,8 @@ import {
   "MuVirus/ports",
 }
 
+supported_targets = "native"
+
 pkgtype(kind: "executable")
 
 options(

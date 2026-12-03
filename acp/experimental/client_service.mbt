@@ -31,22 +31,22 @@ fn experimental_v2_client_handler_error(
   method_name : String,
   error : Error,
 ) -> ExperimentalV2ClientHandlerError {
-  if @async.is_cancellation_error(error) {
-    Cancelled
-  } else {
-    match error {
-      ExperimentalV2ClientHandlerError::Application(message~) =>
-        Application(message=method_name + ": " + message)
-      ExperimentalV2ClientHandlerError::InvalidParams(message~) =>
-        InvalidParams(message=method_name + ": " + message)
-      ExperimentalV2ClientHandlerError::Cancelled => Cancelled
-      ExperimentalV2ClientHandlerError::UnavailableOperation(method_name~) =>
-        UnavailableOperation(method_name~)
-      _ =>
-        Application(
-          message=method_name + ": client handler failed: " + error.to_string(),
-        )
-    }
+  match error {
+    // `Task::wait` on a cancelled child raises this ordinary suberror; it is
+    // the pre-0.22 `is_cancellation_error` cancellation shape. A signal aimed
+    // at the current task is handled by `handle_cancellation` in the caller.
+    @async.WaitedTaskAlreadyCancelled => Cancelled
+    ExperimentalV2ClientHandlerError::Application(message~) =>
+      Application(message=method_name + ": " + message)
+    ExperimentalV2ClientHandlerError::InvalidParams(message~) =>
+      InvalidParams(message=method_name + ": " + message)
+    ExperimentalV2ClientHandlerError::Cancelled => Cancelled
+    ExperimentalV2ClientHandlerError::UnavailableOperation(method_name~) =>
+      UnavailableOperation(method_name~)
+    _ =>
+      Application(
+        message=method_name + ": client handler failed: " + error.to_string(),
+      )
   }
 }
 
@@ -55,8 +55,17 @@ async fn[T] experimental_v2_client_handler_call(
   method_name : String,
   handler : async () -> T,
 ) -> T raise ExperimentalV2ClientHandlerError {
-  handler() catch {
+  // Cancellation is a runtime signal since `moonbitlang/async@0.22`;
+  // `handle_cancellation` turns it into `None` so the handler still maps to
+  // the structured `Cancelled` outcome.
+  let result = try @async.handle_cancellation(() => handler()) catch {
     error => raise experimental_v2_client_handler_error(method_name, error)
+  } noraise {
+    value => value
+  }
+  match result {
+    None => raise ExperimentalV2ClientHandlerError::Cancelled
+    Some(value) => value
   }
 }
 

@@ -1,5 +1,6 @@
 import {
   "MuVirus/acp",
+  "MuVirus/acp/profiles" @acp_profiles,
   "MuVirus/acp/client" @acp_client,
   "MuVirus/acp/jsonrpc" @acp_jsonrpc,
   "MuVirus/acp/protocol" @acp_protocol,
@@ -14,6 +15,8 @@ import {
   "MuVirus/ports",
   "MuVirus/protocol",
 }
+
+supported_targets = "native"
 
 import {
   "moonbitlang/core/async",

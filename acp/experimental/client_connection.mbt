@@ -186,19 +186,25 @@ async fn experimental_v2_client_connection_request(
   request : ExperimentalV2ClientForwardRequest,
 ) -> ExperimentalV2ClientForwardReply raise ExperimentalV2ClientConnectionError {
   let method_name = request.method_name()
-  let result = try (connection.request_broker)(request) catch {
+  // Cancellation is a runtime signal, not a catchable error since
+  // `moonbitlang/async@0.22`; `handle_cancellation` turns it into `None` so a
+  // cancelled broker still maps to `Cancelled`.
+  let result = try
+    @async.handle_cancellation(() => (connection.request_broker)(request))
+  catch {
     error =>
-      if @async.is_cancellation_error(error) {
-        Err(ExperimentalV2ClientConnectionError::Cancelled(method_name~))
+      if error is @async.WaitedTaskAlreadyCancelled {
+        raise ExperimentalV2ClientConnectionError::Cancelled(method_name~)
       } else {
-        Err(BrokerFailure(method_name~))
+        raise BrokerFailure(method_name~)
       }
   } noraise {
     value => value
   }
   match result {
-    Ok(reply) => reply
-    Err(error) => raise error
+    None => raise ExperimentalV2ClientConnectionError::Cancelled(method_name~)
+    Some(Ok(reply)) => reply
+    Some(Err(error)) => raise error
   }
 }
 

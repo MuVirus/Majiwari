@@ -14,6 +14,8 @@
 
 ACP 客户端是工作区内的 fork `MuVirus/acp`，代码在 `acp/`；上游版本与逐条本地改动见 [`acp/PATCHES.md`](../../acp/PATCHES.md)。`backend/acp.mbt` 只把连接事件和权限请求映射成 `BackendEvent`，不再自己处理 JSON-RPC 帧、进程启动或命令解析。
 
+agent profile（`MuVirus/acp/profiles`）以数据提供 command、args、默认 model 与 `session_info_update._meta` 进度键；[配置](../reference/configuration.md)里的 `MAJIWARI_ACP_AGENT` 选择 profile，`MAJIWARI_ACP_COMMAND` / `MAJIWARI_ACP_MODE` / `MAJIWARI_ACP_MODEL` 覆盖对应默认值。
+
 ## 启动与会话
 
 ```text

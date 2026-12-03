@@ -45,6 +45,7 @@
 | --- | --- | --- |
 | ACP | Agent Client Protocol：编辑器与编码 agent 之间的 JSON-RPC 协议；Majiwari 扮演 client | [../design/acp.md](../design/acp.md) |
 | opencode | 一个 ACP agent CLI；`opencode acp` 是默认的 ACP agent 命令 | [../design/acp.md](../design/acp.md) |
+| agent profile | 一份描述 ACP agent 如何启动的数据：command、args、可选默认 model、子进程 env 与映射为进度的 `session_info_update._meta` 键；由配置覆盖 | [../design/acp.md](../design/acp.md) |
 | LLM backend | 把任务发给 OpenAI 兼容 chat completions 的最小 backend，只说话不执行操作 | [../design/llm.md](../design/llm.md) |
 | `none` | 纯语音 backend：不注册 `delegate_task`，只要对话 | [../contract/](../contract/) |
 | `delegate_task` | 网关注册给实时模型的工具；模型用它把用户口述的任务交给 backend | [../design/](../design/) |

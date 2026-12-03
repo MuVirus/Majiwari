@@ -166,13 +166,17 @@ async fn client_adapter_test_permission_failed(
 fn client_adapter_test_permission_endpoint(
   handler : async (RequestPermissionRequest) -> RequestPermissionResponse,
 ) -> @client.ClientEndpoint {
-  let spec = @client.client_spec(
-    info=client_service_test_info("permission-adapter"),
-    session=@client.client_session_service(
-      session_update=client_service_test_update,
-      request_permission=handler,
+  let spec = Ok(
+    @client.client_spec(
+      info=client_service_test_info("permission-adapter"),
+      session=@client.client_session_service(
+        session_update=client_service_test_update,
+        request_permission=handler,
+      ),
     ),
-  )
+  ) catch {
+    error => Err(error)
+  }
   @reader.Reader::run(@client.client_program(@reader.Reader::pure(spec)), ()).unwrap()
 }
 
@@ -511,11 +515,15 @@ test "Client adapter rejects elicitation completion without URL capability" {
     form=client_service_test_form,
     complete=client_service_test_complete,
   )
-  let form_only_spec = @client.client_spec(
-    info=client_service_test_info("form-only-adapter"),
-    session=client_service_test_session(),
-    elicitation=form_only_elicitation,
-  )
+  let form_only_spec = Ok(
+    @client.client_spec(
+      info=client_service_test_info("form-only-adapter"),
+      session=client_service_test_session(),
+      elicitation=form_only_elicitation,
+    ),
+  ) catch {
+    error => Err(error)
+  }
   let endpoint = @reader.Reader::run(
     @client.client_program(@reader.Reader::pure(form_only_spec)),
     (),
@@ -614,11 +622,15 @@ test "Client adapter maps gates, malformed methods, and readiness" {
   )
   assert_eq(client_adapter_test_error_code(unready), InvalidRequest)
 
-  let read_only_spec = @client.client_spec(
-    info=client_service_test_info("read-only-adapter"),
-    session=client_service_test_session(),
-    file_system=client_service_test_read_only_files(),
-  )
+  let read_only_spec = Ok(
+    @client.client_spec(
+      info=client_service_test_info("read-only-adapter"),
+      session=client_service_test_session(),
+      file_system=client_service_test_read_only_files(),
+    ),
+  ) catch {
+    error => Err(error)
+  }
   let read_only = @reader.Reader::run(
     @client.client_program(@reader.Reader::pure(read_only_spec)),
     (),
@@ -764,13 +776,17 @@ async test "Client adapter notification completion is variant checked" {
   let done = @client.client_adapter_complete(reserved, invocation, completion)
   assert_eq(done.outputs.length(), 0)
 
-  let failing_service = @client.client_spec(
-    info=client_service_test_info("notification-failure"),
-    session=@client.client_session_service(
-      session_update=client_adapter_test_failing_update,
-      request_permission=client_service_test_permission,
+  let failing_service = Ok(
+    @client.client_spec(
+      info=client_service_test_info("notification-failure"),
+      session=@client.client_session_service(
+        session_update=client_adapter_test_failing_update,
+        request_permission=client_service_test_permission,
+      ),
     ),
-  )
+  ) catch {
+    error => Err(error)
+  }
   let failing_endpoint = @reader.Reader::run(
     @client.client_program(@reader.Reader::pure(failing_service)),
     (),
@@ -805,11 +821,15 @@ async test "Client adapter maps cancellation and redacts handler failures" {
   let cancelled_files = try! @client.client_file_system_service(
     read=client_adapter_test_application_cancelled,
   )
-  let cancelled_spec = @client.client_spec(
-    info=client_service_test_info("application-cancelled"),
-    session=client_service_test_session(),
-    file_system=cancelled_files,
-  )
+  let cancelled_spec = Ok(
+    @client.client_spec(
+      info=client_service_test_info("application-cancelled"),
+      session=client_service_test_session(),
+      file_system=cancelled_files,
+    ),
+  ) catch {
+    error => Err(error)
+  }
   let cancelled_endpoint = @reader.Reader::run(
     @client.client_program(@reader.Reader::pure(cancelled_spec)),
     (),
@@ -828,11 +848,15 @@ async test "Client adapter maps cancellation and redacts handler failures" {
   let secret_files = try! @client.client_file_system_service(
     read=client_adapter_test_secret_failure,
   )
-  let secret_spec = @client.client_spec(
-    info=client_service_test_info("secret-failure"),
-    session=client_service_test_session(),
-    file_system=secret_files,
-  )
+  let secret_spec = Ok(
+    @client.client_spec(
+      info=client_service_test_info("secret-failure"),
+      session=client_service_test_session(),
+      file_system=secret_files,
+    ),
+  ) catch {
+    error => Err(error)
+  }
   let secret_endpoint = @reader.Reader::run(
     @client.client_program(@reader.Reader::pure(secret_spec)),
     (),
@@ -855,11 +879,15 @@ async test "Client adapter maps cancellation and redacts handler failures" {
   let thrown_files = try! @client.client_file_system_service(
     read=client_adapter_test_thrown_cancel,
   )
-  let thrown_spec = @client.client_spec(
-    info=client_service_test_info("task-cancel"),
-    session=client_service_test_session(),
-    file_system=thrown_files,
-  )
+  let thrown_spec = Ok(
+    @client.client_spec(
+      info=client_service_test_info("task-cancel"),
+      session=client_service_test_session(),
+      file_system=thrown_files,
+    ),
+  ) catch {
+    error => Err(error)
+  }
   let thrown_endpoint = @reader.Reader::run(
     @client.client_program(@reader.Reader::pure(thrown_spec)),
     (),

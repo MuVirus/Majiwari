@@ -85,28 +85,36 @@ pub fn experimental_v2_client_invocation_method_name(
 /// foreign exception gets the generic application message.
 async fn[T] experimental_v2_client_execute_call(
   handler : async () -> T,
-) -> Result[T, ExperimentalV2ClientHandlerError] noraise {
-  try handler() catch {
+) -> T raise ExperimentalV2ClientHandlerError {
+  // Cancellation is a runtime signal, not a catchable error since
+  // `moonbitlang/async@0.22`; `handle_cancellation` turns it into `None` so a
+  // cancelled handler still completes as `Cancelled`.
+  let result = try @async.handle_cancellation(() => handler()) catch {
     error =>
-      if @async.is_cancellation_error(error) {
-        Err(Cancelled)
-      } else {
-        match error {
-          ExperimentalV2ClientHandlerError::Application(message~) =>
-            Err(Application(message~))
-          ExperimentalV2ClientHandlerError::InvalidParams(message~) =>
-            Err(InvalidParams(message~))
-          ExperimentalV2ClientHandlerError::Cancelled => Err(Cancelled)
-          ExperimentalV2ClientHandlerError::UnavailableOperation(method_name~) =>
-            Err(UnavailableOperation(method_name~))
-          _ =>
-            Err(
-              Application(message="client handler failed: " + error.to_string()),
-            )
-        }
+      raise match error {
+        // `Task::wait` on a cancelled child raises this ordinary suberror;
+        // it is the pre-0.22 `is_cancellation_error` cancellation shape.
+        @async.WaitedTaskAlreadyCancelled =>
+          ExperimentalV2ClientHandlerError::Cancelled
+        ExperimentalV2ClientHandlerError::Application(message~) =>
+          ExperimentalV2ClientHandlerError::Application(message~)
+        ExperimentalV2ClientHandlerError::InvalidParams(message~) =>
+          ExperimentalV2ClientHandlerError::InvalidParams(message~)
+        ExperimentalV2ClientHandlerError::Cancelled =>
+          ExperimentalV2ClientHandlerError::Cancelled
+        ExperimentalV2ClientHandlerError::UnavailableOperation(method_name~) =>
+          ExperimentalV2ClientHandlerError::UnavailableOperation(method_name~)
+        _ =>
+          ExperimentalV2ClientHandlerError::Application(
+            message="client handler failed: " + error.to_string(),
+          )
       }
   } noraise {
-    value => Ok(value)
+    value => value
+  }
+  match result {
+    None => raise ExperimentalV2ClientHandlerError::Cancelled
+    Some(value) => value
   }
 }
 
@@ -123,28 +131,44 @@ pub async fn experimental_v2_client_execute(
     RequestPermissionInvocation(id~, params~) =>
       RequestPermissionCompleted(
         id~,
-        result=experimental_v2_client_execute_call(async fn() {
-          endpoint.request_permission(params)
-        }),
+        result=Ok(
+          experimental_v2_client_execute_call(async fn() {
+            endpoint.request_permission(params)
+          }),
+        ) catch {
+          error => Err(error)
+        },
       )
     ElicitationCreateInvocation(id~, params~) =>
       ElicitationCreateCompleted(
         id~,
-        result=experimental_v2_client_execute_call(async fn() {
-          endpoint.elicitation_create(params)
-        }),
+        result=Ok(
+          experimental_v2_client_execute_call(async fn() {
+            endpoint.elicitation_create(params)
+          }),
+        ) catch {
+          error => Err(error)
+        },
       )
     SessionUpdateInvocation(params~) =>
       SessionUpdateCompleted(
-        result=experimental_v2_client_execute_call(async fn() {
-          endpoint.session_update(params)
-        }),
+        result=Ok(
+          experimental_v2_client_execute_call(async fn() {
+            endpoint.session_update(params)
+          }),
+        ) catch {
+          error => Err(error)
+        },
       )
     ElicitationCompleteInvocation(params~) =>
       ElicitationCompleteCompleted(
-        result=experimental_v2_client_execute_call(async fn() {
-          endpoint.elicitation_complete(params)
-        }),
+        result=Ok(
+          experimental_v2_client_execute_call(async fn() {
+            endpoint.elicitation_complete(params)
+          }),
+        ) catch {
+          error => Err(error)
+        },
       )
   }
 }

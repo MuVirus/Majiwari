@@ -116,11 +116,15 @@ fn client_runtime_test_read_endpoint(
   read : @client.ClientReadTextFileHandler,
 ) -> @client.ClientEndpoint {
   let files = try! @client.client_file_system_service(read~)
-  let spec = @client.client_spec(
-    info=client_service_test_info("runtime-read"),
-    session=client_service_test_session(),
-    file_system=files,
-  )
+  let spec = Ok(
+    @client.client_spec(
+      info=client_service_test_info("runtime-read"),
+      session=client_service_test_session(),
+      file_system=files,
+    ),
+  ) catch {
+    error => Err(error)
+  }
   @reader.Reader::run(@client.client_program(@reader.Reader::pure(spec)), ()).unwrap()
 }
 
@@ -143,10 +147,14 @@ async test "client runtime bridge observes session updates and answers permissio
       }
     },
   )
-  let spec = @client.client_spec(
-    info=client_service_test_info("runtime-observe"),
-    session~,
-  )
+  let spec = Ok(
+    @client.client_spec(
+      info=client_service_test_info("runtime-observe"),
+      session~,
+    ),
+  ) catch {
+    error => Err(error)
+  }
   let endpoint = @reader.Reader::run(
     @client.client_program(@reader.Reader::pure(spec)),
     (),
@@ -403,11 +411,15 @@ async test "client runtime bridge rejects a capability-gated request without sta
   let read_only = try! @client.client_file_system_service(
     read=client_service_test_read,
   )
-  let spec = @client.client_spec(
-    info=client_service_test_info("runtime-gate"),
-    session=client_service_test_session(),
-    file_system=read_only,
-  )
+  let spec = Ok(
+    @client.client_spec(
+      info=client_service_test_info("runtime-gate"),
+      session=client_service_test_session(),
+      file_system=read_only,
+    ),
+  ) catch {
+    error => Err(error)
+  }
   let endpoint = @reader.Reader::run(
     @client.client_program(@reader.Reader::pure(spec)),
     (),

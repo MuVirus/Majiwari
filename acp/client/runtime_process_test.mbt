@@ -28,6 +28,7 @@ fn client_process_test_handlers(
 ///|
 /// Total unit owner port answering every inbound request with one immediate
 /// success result, mirroring the facade's owner-runner smoke shape.
+#cfg(not(platform="windows"))
 fn client_process_test_owner_port() -> @connection.RuntimeOwnerPort[
   Unit,
   Unit,

@@ -234,26 +234,30 @@ async test "matrix B08 F05 prompt content gates run before invocation" {
   // handler as typed blocks.
   let seen : Array[PromptParams] = []
   let supported = @agent.agent_endpoint_from_spec(
-    @agent.agent_spec(
-      info=agent_service_test_info("matrix-prompt-gates"),
-      sessions=@agent.agent_session_service(
-        new_session=agent_service_test_new,
-        prompt=async fn(
-          _context : @agent.AgentContext,
-          params : PromptParams,
-        ) -> PromptResult {
-          @async.pause()
-          seen.push(params)
-          { stop_reason: EndTurn, meta: Omitted, }
-        },
-        cancel=agent_service_test_cancel,
+    (Ok(
+      @agent.agent_spec(
+        info=agent_service_test_info("matrix-prompt-gates"),
+        sessions=@agent.agent_session_service(
+          new_session=agent_service_test_new,
+          prompt=async fn(
+            _context : @agent.AgentContext,
+            params : PromptParams,
+          ) -> PromptResult {
+            @async.pause()
+            seen.push(params)
+            { stop_reason: EndTurn, meta: Omitted, }
+          },
+          cancel=agent_service_test_cancel,
+        ),
+        support=@agent.agent_support(
+          prompt_image=true,
+          prompt_audio=true,
+          prompt_embedded_context=true,
+        ),
       ),
-      support=@agent.agent_support(
-        prompt_image=true,
-        prompt_audio=true,
-        prompt_embedded_context=true,
-      ),
-    ).unwrap(),
+    ) catch {
+      error => Err(error)
+    }).unwrap(),
   )
   let supported_initialized = agent_adapter_test_initialized(
     supported,
@@ -551,63 +555,67 @@ async test "matrix G05 cancelled permission settles the turn after final updates
   }
   let context = @agent.agent_context(request_broker~, notification_broker~)
   let endpoint = @agent.agent_endpoint_from_spec(
-    @agent.agent_spec(
-      info=agent_service_test_info("matrix-g05"),
-      sessions=@agent.agent_session_service(
-        new_session=agent_service_test_new,
-        prompt=async fn(
-          context : @agent.AgentContext,
-          _params : PromptParams,
-        ) -> PromptResult {
-          @async.pause()
-          // The required final tool update completes before the permission
-          // is resolved, so the Client has already received it when the
-          // cancellation outcome arrives.
-          context.session_update({
-            session_id: "s",
-            update: ToolCallUpdate({
-              tool_call_id: "call-1",
-              kind: Omitted,
-              status: Value(Completed),
-              title: Omitted,
-              content: Omitted,
-              locations: Omitted,
-              raw_input: Omitted,
-              raw_output: Omitted,
+    (Ok(
+      @agent.agent_spec(
+        info=agent_service_test_info("matrix-g05"),
+        sessions=@agent.agent_session_service(
+          new_session=agent_service_test_new,
+          prompt=async fn(
+            context : @agent.AgentContext,
+            _params : PromptParams,
+          ) -> PromptResult {
+            @async.pause()
+            // The required final tool update completes before the permission
+            // is resolved, so the Client has already received it when the
+            // cancellation outcome arrives.
+            context.session_update({
+              session_id: "s",
+              update: ToolCallUpdate({
+                tool_call_id: "call-1",
+                kind: Omitted,
+                status: Value(Completed),
+                title: Omitted,
+                content: Omitted,
+                locations: Omitted,
+                raw_input: Omitted,
+                raw_output: Omitted,
+                meta: Omitted,
+              }),
               meta: Omitted,
-            }),
-            meta: Omitted,
-          })
-          let response = context.request_permission({
-            session_id: "s",
-            tool_call: {
-              tool_call_id: "call-1",
-              kind: Omitted,
-              status: Value(InProgress),
-              title: Omitted,
-              content: Omitted,
-              locations: Omitted,
-              raw_input: Omitted,
-              raw_output: Omitted,
-              meta: Omitted,
-            },
-            options: [
-              {
-                option_id: "allow",
-                name: "Allow",
-                kind: AllowOnce,
+            })
+            let response = context.request_permission({
+              session_id: "s",
+              tool_call: {
+                tool_call_id: "call-1",
+                kind: Omitted,
+                status: Value(InProgress),
+                title: Omitted,
+                content: Omitted,
+                locations: Omitted,
+                raw_input: Omitted,
+                raw_output: Omitted,
                 meta: Omitted,
               },
-            ],
-            meta: Omitted,
-          })
-          assert_true(response.outcome is Cancelled)
-          { stop_reason: Cancelled, meta: Omitted, }
-        },
-        cancel=agent_service_test_cancel,
+              options: [
+                {
+                  option_id: "allow",
+                  name: "Allow",
+                  kind: AllowOnce,
+                  meta: Omitted,
+                },
+              ],
+              meta: Omitted,
+            })
+            assert_true(response.outcome is Cancelled)
+            { stop_reason: Cancelled, meta: Omitted, }
+          },
+          cancel=agent_service_test_cancel,
+        ),
+        support=@agent.agent_support(),
       ),
-      support=@agent.agent_support(),
-    ).unwrap(),
+    ) catch {
+      error => Err(error)
+    }).unwrap(),
   )
   let initialized = agent_adapter_test_initialized(endpoint, Number(1))
   let settled = agent_adapter_test_invoke(

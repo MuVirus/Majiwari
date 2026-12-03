@@ -1,0 +1,23 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "MuVirus/acp/profiles"
+
+// Values
+pub fn opencode_profile() -> AcpAgentProfile
+
+pub fn profile_named(String) -> AcpAgentProfile?
+
+// Errors
+
+// Types and methods
+pub(all) struct AcpAgentProfile {
+  name : String
+  command : String
+  args : Array[String]
+  model : String?
+  env : Array[(String, String)]
+  progress_meta_keys : Array[String]
+}
+
+// Type aliases
+
+// Traits

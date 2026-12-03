@@ -264,7 +264,7 @@ pub fn session_info_update_from_json(@json.Json, path? : String) -> SessionInfoU
 
 pub fn session_info_update_to_json(SessionInfoUpdate) -> @json.Json raise ProtocolDecodeError
 
-pub fn session_update_apply(SessionUpdateFold, SessionUpdate) -> Result[SessionUpdateFold, SessionUpdateFoldError]
+pub fn session_update_apply(SessionUpdateFold, SessionUpdate) -> SessionUpdateFold raise SessionUpdateFoldError
 
 pub fn session_update_fold(known_modes~ : Array[String]) -> SessionUpdateFold
 

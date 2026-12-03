@@ -44,7 +44,7 @@ pub async fn agent_serve_stdio_with_outbound(endpoint~ : AgentEndpoint, context_
 
 pub fn agent_session_service(new_session~ : async (AgentContext, @session.NewSessionParams) -> @session.NewSessionResult, prompt~ : async (AgentContext, @session.PromptParams) -> @session.PromptResult, cancel~ : async (AgentContext, @session.CancelParams) -> Unit, load? : async (AgentContext, @session.LoadSessionParams) -> @session.LoadSessionResult, resume_session? : async (AgentContext, @session.ResumeSessionParams) -> @session.ResumeSessionResult, fork_session? : async (AgentContext, @session.ForkSessionParams) -> @session.ForkSessionResult, list? : async (AgentContext, @session.ListSessionsParams) -> @session.ListSessionsResult, delete? : async (AgentContext, @session.DeleteSessionParams) -> @session.DeleteSessionResult, close? : async (AgentContext, @session.CloseSessionParams) -> @session.CloseSessionResult, set_mode? : async (AgentContext, @session.SetSessionModeParams) -> @session.SetSessionModeResult, set_config_option? : async (AgentContext, @session.SetSessionConfigOptionParams) -> @session.SetSessionConfigOptionResult) -> AgentSessionService
 
-pub fn agent_spec(info~ : @MuVirus/acp/protocol.Implementation, sessions~ : AgentSessionService, support~ : AgentSupport, auth? : AgentAuthService) -> Result[AgentSpec, @error.AgentCompositionError]
+pub fn agent_spec(info~ : @MuVirus/acp/protocol.Implementation, sessions~ : AgentSessionService, support~ : AgentSupport, auth? : AgentAuthService) -> AgentSpec raise @error.AgentCompositionError
 
 pub fn agent_support(prompt_image? : Bool, prompt_audio? : Bool, prompt_embedded_context? : Bool, mcp_http? : Bool, mcp_sse? : Bool, additional_directories? : Bool) -> AgentSupport
 

@@ -1879,31 +1879,31 @@ fn session_update_is_valid_timestamp(value : String) -> Bool {
 pub fn session_update_apply(
   state : SessionUpdateFold,
   update : SessionUpdate,
-) -> Result[SessionUpdateFold, SessionUpdateFoldError] {
+) -> SessionUpdateFold raise SessionUpdateFoldError {
   match update {
     UserMessageChunk(chunk) =>
-      Ok({
+      {
         ..state,
         user_messages: session_update_append_chunk(state.user_messages, chunk),
-      })
+      }
     AgentMessageChunk(chunk) =>
-      Ok({
+      {
         ..state,
         agent_messages: session_update_append_chunk(state.agent_messages, chunk),
-      })
+      }
     AgentThoughtChunk(chunk) =>
-      Ok({
+      {
         ..state,
         agent_thoughts: session_update_append_chunk(state.agent_thoughts, chunk),
-      })
+      }
     ToolCall(call) =>
       match
         session_update_tool_call_index(state.tool_calls, call.tool_call_id) {
-        Some(_) => Err(DuplicateToolCall(tool_call_id=call.tool_call_id))
+        Some(_) => raise DuplicateToolCall(tool_call_id=call.tool_call_id)
         None => {
           let calls = state.tool_calls.copy()
           calls.push(call)
-          Ok({ ..state, tool_calls: calls, })
+          { ..state, tool_calls: calls, }
         }
       }
     ToolCallUpdate(patch) =>
@@ -1912,21 +1912,21 @@ pub fn session_update_apply(
         Some(index) => {
           let calls = state.tool_calls.copy()
           calls[index] = session_update_patch_tool_call(calls[index], patch)
-          Ok({ ..state, tool_calls: calls, })
+          { ..state, tool_calls: calls, }
         }
-        None => Err(UnknownToolCall(tool_call_id=patch.tool_call_id))
+        None => raise UnknownToolCall(tool_call_id=patch.tool_call_id)
       }
-    Plan(value) => Ok({ ..state, plan: Some(value), })
+    Plan(value) => { ..state, plan: Some(value), }
     AvailableCommandsUpdate(value) =>
-      Ok({ ..state, available_commands: value.available_commands.copy(), })
+      { ..state, available_commands: value.available_commands.copy(), }
     CurrentModeUpdate(value) =>
       if session_update_mode_known(state.known_modes, value.current_mode_id) {
-        Ok({ ..state, current_mode_id: Some(value.current_mode_id), })
+        { ..state, current_mode_id: Some(value.current_mode_id), }
       } else {
-        Err(UnknownMode(mode_id=value.current_mode_id))
+        raise UnknownMode(mode_id=value.current_mode_id)
       }
     ConfigOptionUpdate(value) =>
-      Ok({ ..state, config_options: value.config_options.copy(), })
+      { ..state, config_options: value.config_options.copy(), }
     SessionInfoUpdate(value) => {
       let title = match value.title {
         Omitted => state.session_title
@@ -1939,11 +1939,11 @@ pub fn session_update_apply(
           if session_update_is_valid_timestamp(timestamp) {
             Value(timestamp)
           } else {
-            return Err(InvalidTimestamp(field="updatedAt", value=timestamp))
+            raise InvalidTimestamp(field="updatedAt", value=timestamp)
           }
       }
-      Ok({ ..state, session_title: title, session_updated_at: updated_at, })
+      { ..state, session_title: title, session_updated_at: updated_at, }
     }
-    UsageUpdate(value) => Ok({ ..state, usage: Some(value), })
+    UsageUpdate(value) => { ..state, usage: Some(value), }
   }
 }

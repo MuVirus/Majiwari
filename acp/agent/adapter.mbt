@@ -406,22 +406,19 @@ fn agent_adapter_call_error(error : Error) -> HandlerError {
 }
 
 ///|
-async fn[T] agent_adapter_call(
-  handler : async () -> T,
-) -> Result[T, HandlerError] noraise {
+async fn[T] agent_adapter_call(handler : async () -> T) -> T raise HandlerError {
   // Cancellation is a runtime signal, not a catchable error since
   // `moonbitlang/async@0.22`; `handle_cancellation` turns it into `None` so
   // a cancelled handler still completes as `Cancelled` instead of an
   // internal error.
   let result = try @async.handle_cancellation(() => handler()) catch {
-    error => Err(agent_adapter_call_error(error))
+    error => raise agent_adapter_call_error(error)
   } noraise {
-    value => Ok(value)
+    value => value
   }
   match result {
-    Err(error) => Err(error)
-    Ok(None) => Err(Cancelled)
-    Ok(Some(value)) => Ok(value)
+    None => raise Cancelled
+    Some(value) => value
   }
 }
 

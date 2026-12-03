@@ -634,7 +634,7 @@ pub fn experimental_v2_reject_unknown(Map[String, @json.Json], ArrayView[String]
 
 pub fn experimental_v2_require_object(@json.Json, path~ : String) -> Map[String, @json.Json] raise ExperimentalV2DecodeError
 
-pub fn experimental_v2_session_fold_apply(ExperimentalV2SessionFold, ExperimentalV2Open[ExperimentalV2SessionUpdateKnown]) -> Result[ExperimentalV2SessionFold, ExperimentalV2SessionFoldError]
+pub fn experimental_v2_session_fold_apply(ExperimentalV2SessionFold, ExperimentalV2Open[ExperimentalV2SessionUpdateKnown]) -> ExperimentalV2SessionFold raise ExperimentalV2SessionFoldError
 
 pub fn experimental_v2_session_fold_new() -> ExperimentalV2SessionFold
 

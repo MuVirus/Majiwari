@@ -26,6 +26,16 @@ async fn command_available(command : String) -> Bool {
 }
 
 ///|
+/// Treat an empty config value as absent, matching `LoadedConfig::get_or`.
+/// A non-empty value is an explicit override of the agent profile default.
+fn env_override(loaded : @config.LoadedConfig, key : String) -> String? {
+  match loaded.get(key) {
+    Some(value) if value != "" => Some(value)
+    _ => None
+  }
+}
+
+///|
 let default_instructions : String = "You are a concise voice assistant. Answer in one short sentence. When the user asks you to actually do something, call delegate_task instead of pretending to do it; call the tool before answering. The tool result may say the work was accepted, not finished: in that case tell the user briefly that you are working on it and do not claim it is done. A later background result will arrive as a system notice; report its actual outcome. If the user asks how that work is going, call get_agent_task_status instead of guessing. If the user asks you to stop it, call cancel_agent_task."
 
 ///|
@@ -201,13 +211,25 @@ async fn main {
   // A workspace is only meaningful for backends that touch the filesystem. The
   // catalog tells clients which ids exist and which need a directory.
   let workspaces = @gateway.Workspaces::new(acp_cwd)
-  let acp_config : @backend.AcpConfig = {
-    command: loaded.get_or("MAJIWARI_ACP_COMMAND", "opencode"),
-    args: [loaded.get_or("MAJIWARI_ACP_MODE", "acp")],
-    cwd: acp_cwd,
-    inherit_env: true,
-    model: loaded.get_or("MAJIWARI_ACP_MODEL", ""),
+  let agent_name = loaded.get_or("MAJIWARI_ACP_AGENT", "opencode")
+  let profile = match @backend.acp_profile_named(agent_name) {
+    Some(profile) => profile
+    None => {
+      println("[gateway] unknown MAJIWARI_ACP_AGENT: " + agent_name)
+      return
+    }
   }
+  let acp_config : @backend.AcpConfig = @backend.AcpConfig::from_profile(
+    profile~,
+    cwd=acp_cwd,
+    inherit_env=true,
+    command_override=env_override(loaded, "MAJIWARI_ACP_COMMAND"),
+    args_override=match env_override(loaded, "MAJIWARI_ACP_MODE") {
+      Some(mode) => Some([mode])
+      None => None
+    },
+    model_override=env_override(loaded, "MAJIWARI_ACP_MODEL"),
+  )
   let acp_available = command_available(acp_config.command)
   if backend_kind == "acp" && !acp_available {
     println(
@@ -315,6 +337,7 @@ async fn main {
         },
         inherit_env: acp_config.inherit_env,
         model: acp_config.model,
+        progress_meta_keys: acp_config.progress_meta_keys,
       }
       Ok(@backend.AcpBackend::new(session_config) as &@ports.BackendPort)
     } else if backend_id == "llm" {

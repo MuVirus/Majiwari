@@ -97,66 +97,123 @@ fn agent_context_test_complete_params() -> ElicitationCompleteParams {
 }
 
 ///|
+/// Adapt a raising test helper back to the Result-returning broker port.
+fn agent_context_test_typed_broker(
+  handler : async (ClientRequest) -> @agent.AgentOutboundReply raise @agent.AgentContextError,
+) -> @agent.AgentContextRequestBroker {
+  async fn(request) { Ok(handler(request)) catch { error => Err(error) } }
+}
+
+///|
+/// Foreign errors get the same mapping the production context applies here.
+fn agent_context_test_exception(
+  method_name~ : String,
+  error : Error,
+) -> @agent.AgentContextError {
+  if error is @async.WaitedTaskAlreadyCancelled {
+    AgentContextCancelled(method_name~)
+  } else {
+    AgentContextBrokerFailure(method_name~)
+  }
+}
+
+///|
+fn agent_context_test_broker(
+  handler : async (ClientRequest) -> @agent.AgentOutboundReply raise Error,
+) -> @agent.AgentContextRequestBroker {
+  async fn(request) {
+    Ok(handler(request)) catch {
+      error =>
+        Err(
+          agent_context_test_exception(method_name=request.method_name(), error),
+        )
+    }
+  }
+}
+
+///|
+fn agent_context_test_typed_notification_broker(
+  handler : async (ClientNotification) -> Unit raise @agent.AgentContextError,
+) -> @agent.AgentContextNotificationBroker {
+  async fn(notification) {
+    Ok(handler(notification)) catch {
+      error => Err(error)
+    }
+  }
+}
+
+///|
+fn agent_context_test_notification_broker(
+  handler : async (ClientNotification) -> Unit raise Error,
+) -> @agent.AgentContextNotificationBroker {
+  async fn(notification) {
+    Ok(handler(notification)) catch {
+      error =>
+        Err(
+          agent_context_test_exception(
+            method_name=notification.method_name(),
+            error,
+          ),
+        )
+    }
+  }
+}
+
+///|
 async fn agent_context_test_all_requests(
   request : ClientRequest,
-) -> Result[@agent.AgentOutboundReply, @agent.AgentContextError] {
+) -> @agent.AgentOutboundReply raise Error {
   @async.pause()
   match request {
     SessionRequestPermission(params) => {
       assert_eq(params.session_id, "session")
       assert_eq(params.tool_call.tool_call_id, "tool-call")
-      Ok(AgentReplyRequestPermission({ outcome: Cancelled, meta: Omitted, }))
+      AgentReplyRequestPermission({ outcome: Cancelled, meta: Omitted, })
     }
     FsReadTextFile(params) => {
       assert_eq(params.path, "/tmp/context.txt")
-      Ok(AgentReplyFsReadTextFile({ content: "contents", meta: Omitted, }))
+      AgentReplyFsReadTextFile({ content: "contents", meta: Omitted, })
     }
     FsWriteTextFile(params) => {
       assert_eq(params.content, "typed")
-      Ok(AgentReplyFsWriteTextFile({ meta: Omitted, }))
+      AgentReplyFsWriteTextFile({ meta: Omitted, })
     }
     TerminalCreate(params) => {
       assert_eq(params.command, "printf")
-      Ok(AgentReplyTerminalCreate({ terminal_id: "terminal", meta: Omitted, }))
+      AgentReplyTerminalCreate({ terminal_id: "terminal", meta: Omitted, })
     }
     TerminalOutput(params) => {
       assert_eq(params.terminal_id, "terminal")
-      Ok(
-        AgentReplyTerminalOutput({
-          output: "output",
-          truncated: false,
-          exit_status: Omitted,
-          meta: Omitted,
-        }),
-      )
+      AgentReplyTerminalOutput({
+        output: "output",
+        truncated: false,
+        exit_status: Omitted,
+        meta: Omitted,
+      })
     }
     TerminalWaitForExit(params) => {
       assert_eq(params.terminal_id, "terminal")
-      Ok(
-        AgentReplyTerminalWaitForExit({
-          exit_code: Value(0UL),
-          signal: Omitted,
-          meta: Omitted,
-        }),
-      )
+      AgentReplyTerminalWaitForExit({
+        exit_code: Value(0UL),
+        signal: Omitted,
+        meta: Omitted,
+      })
     }
     TerminalKill(params) => {
       assert_eq(params.terminal_id, "terminal")
-      Ok(AgentReplyTerminalKill({ meta: Omitted, }))
+      AgentReplyTerminalKill({ meta: Omitted, })
     }
     TerminalRelease(params) => {
       assert_eq(params.terminal_id, "terminal")
-      Ok(AgentReplyTerminalRelease({ meta: Omitted, }))
+      AgentReplyTerminalRelease({ meta: Omitted, })
     }
     ElicitationCreate(Form(params)) => {
       assert_eq(params.message, "Please choose")
-      Ok(
-        AgentReplyElicitationCreate({
-          action: Accept,
-          content: Omitted,
-          meta: Omitted,
-        }),
-      )
+      AgentReplyElicitationCreate({
+        action: Accept,
+        content: Omitted,
+        meta: Omitted,
+      })
     }
     ElicitationCreate(Url(_)) => fail("expected the form elicitation fixture")
   }
@@ -165,7 +222,7 @@ async fn agent_context_test_all_requests(
 ///|
 async fn agent_context_test_notifications(
   notification : ClientNotification,
-) -> Result[Unit, @agent.AgentContextError] {
+) -> Unit raise Error {
   @async.pause()
   match notification {
     SessionUpdate(params) => assert_eq(params.session_id, "session")
@@ -175,14 +232,16 @@ async fn agent_context_test_notifications(
     CancelRequest(Number(_)) => fail("expected string cancellation id")
     CancelRequest(Null) => fail("expected string cancellation id")
   }
-  Ok(())
+  ()
 }
 
 ///|
 fn agent_context_test_all_methods_context() -> @agent.AgentContext {
   @agent.agent_context(
-    request_broker=agent_context_test_all_requests,
-    notification_broker=agent_context_test_notifications,
+    request_broker=agent_context_test_broker(agent_context_test_all_requests),
+    notification_broker=agent_context_test_notification_broker(
+      agent_context_test_notifications,
+    ),
   )
 }
 
@@ -227,16 +286,20 @@ async test "AgentContext exposes every typed Client request and notification" {
 ///|
 async fn agent_context_test_mismatch_request(
   _request : ClientRequest,
-) -> Result[@agent.AgentOutboundReply, @agent.AgentContextError] {
+) -> @agent.AgentOutboundReply {
   @async.pause()
-  Ok(AgentReplyFsReadTextFile({ content: "wrong", meta: Omitted, }))
+  AgentReplyFsReadTextFile({ content: "wrong", meta: Omitted, })
 }
 
 ///|
 async test "AgentContext rejects a reply with the wrong typed variant" {
   let context = @agent.agent_context(
-    request_broker=agent_context_test_mismatch_request,
-    notification_broker=agent_context_test_notifications,
+    request_broker=agent_context_test_broker(
+      agent_context_test_mismatch_request,
+    ),
+    notification_broker=agent_context_test_notification_broker(
+      agent_context_test_notifications,
+    ),
   )
   try
     context.request_permission(agent_context_test_permission_request())
@@ -252,40 +315,44 @@ async test "AgentContext rejects a reply with the wrong typed variant" {
 ///|
 async fn agent_context_test_unavailable_request(
   request : ClientRequest,
-) -> Result[@agent.AgentOutboundReply, @agent.AgentContextError] {
+) -> @agent.AgentOutboundReply raise @agent.AgentContextError {
   @async.pause()
-  Err(AgentContextUnavailable(method_name=request.method_name()))
+  raise AgentContextUnavailable(method_name=request.method_name())
 }
 
 ///|
 async fn agent_context_test_cancelled_request(
   _request : ClientRequest,
-) -> Result[@agent.AgentOutboundReply, @agent.AgentContextError] {
+) -> @agent.AgentOutboundReply raise @agent.AgentContextError {
   @async.pause()
-  Err(AgentContextCancelled(method_name="terminal/kill"))
+  raise AgentContextCancelled(method_name="terminal/kill")
 }
 
 ///|
 async fn agent_context_test_broker_failure_request(
   _request : ClientRequest,
-) -> Result[@agent.AgentOutboundReply, @agent.AgentContextError] {
+) -> @agent.AgentOutboundReply raise @agent.AgentContextError {
   @async.pause()
-  Err(AgentContextBrokerFailure(method_name="terminal/release"))
+  raise AgentContextBrokerFailure(method_name="terminal/release")
 }
 
 ///|
 async fn agent_context_test_failing_notification(
   _notification : ClientNotification,
-) -> Result[Unit, @agent.AgentContextError] {
+) -> Unit raise @agent.AgentContextError {
   @async.pause()
-  Err(AgentContextBrokerFailure(method_name="session/update"))
+  raise AgentContextBrokerFailure(method_name="session/update")
 }
 
 ///|
 async test "AgentContext preserves typed unavailable cancellation and broker failures" {
   let unavailable = @agent.agent_context(
-    request_broker=agent_context_test_unavailable_request,
-    notification_broker=agent_context_test_notifications,
+    request_broker=agent_context_test_typed_broker(
+      agent_context_test_unavailable_request,
+    ),
+    notification_broker=agent_context_test_notification_broker(
+      agent_context_test_notifications,
+    ),
   )
   try unavailable.read_text_file(agent_context_test_read_params()) catch {
     AgentContextUnavailable(method_name~) =>
@@ -296,8 +363,12 @@ async test "AgentContext preserves typed unavailable cancellation and broker fai
   }
 
   let cancelled = @agent.agent_context(
-    request_broker=agent_context_test_cancelled_request,
-    notification_broker=agent_context_test_notifications,
+    request_broker=agent_context_test_typed_broker(
+      agent_context_test_cancelled_request,
+    ),
+    notification_broker=agent_context_test_notification_broker(
+      agent_context_test_notifications,
+    ),
   )
   try cancelled.terminal_kill(agent_context_test_terminal_kill_params()) catch {
     AgentContextCancelled(method_name~) =>
@@ -308,8 +379,12 @@ async test "AgentContext preserves typed unavailable cancellation and broker fai
   }
 
   let failed = @agent.agent_context(
-    request_broker=agent_context_test_broker_failure_request,
-    notification_broker=agent_context_test_failing_notification,
+    request_broker=agent_context_test_typed_broker(
+      agent_context_test_broker_failure_request,
+    ),
+    notification_broker=agent_context_test_typed_notification_broker(
+      agent_context_test_failing_notification,
+    ),
   )
   try
     failed.terminal_release(agent_context_test_terminal_release_params())
@@ -332,7 +407,7 @@ async test "AgentContext preserves typed unavailable cancellation and broker fai
 ///|
 async fn agent_context_test_raise_cancelled(
   _request : ClientRequest,
-) -> Result[@agent.AgentOutboundReply, @agent.AgentContextError] {
+) -> @agent.AgentOutboundReply raise Error {
   @async.pause()
   raise HandlerError::Cancelled
 }
@@ -340,7 +415,7 @@ async fn agent_context_test_raise_cancelled(
 ///|
 async fn agent_context_test_thrown_cancel(
   _request : ClientRequest,
-) -> Result[@agent.AgentOutboundReply, @agent.AgentContextError] {
+) -> @agent.AgentOutboundReply raise Error {
   @async.with_task_group(group => {
     let task = group.spawn(() => {
       @async.pause()
@@ -350,13 +425,16 @@ async fn agent_context_test_thrown_cancel(
     task.cancel()
     task.wait()
   })
-  Err(AgentContextBrokerFailure(method_name="unreachable"))
+  let unreachable_failure : @agent.AgentContextError = AgentContextBrokerFailure(
+    method_name="unreachable_failure",
+  )
+  raise unreachable_failure
 }
 
 ///|
 async fn agent_context_test_raise_failure(
   _request : ClientRequest,
-) -> Result[@agent.AgentOutboundReply, @agent.AgentContextError] {
+) -> @agent.AgentOutboundReply raise Error {
   @async.pause()
   raise HandlerError::Application(message="secret payload")
 }
@@ -364,8 +442,10 @@ async fn agent_context_test_raise_failure(
 ///|
 async test "AgentContext distinguishes task cancellation from handler errors" {
   let cancelled = @agent.agent_context(
-    request_broker=agent_context_test_raise_cancelled,
-    notification_broker=agent_context_test_notifications,
+    request_broker=agent_context_test_broker(agent_context_test_raise_cancelled),
+    notification_broker=agent_context_test_notification_broker(
+      agent_context_test_notifications,
+    ),
   )
   try
     cancelled.request_permission(agent_context_test_permission_request())
@@ -378,8 +458,10 @@ async test "AgentContext distinguishes task cancellation from handler errors" {
   }
 
   let failed = @agent.agent_context(
-    request_broker=agent_context_test_raise_failure,
-    notification_broker=agent_context_test_notifications,
+    request_broker=agent_context_test_broker(agent_context_test_raise_failure),
+    notification_broker=agent_context_test_notification_broker(
+      agent_context_test_notifications,
+    ),
   )
   try failed.request_permission(agent_context_test_permission_request()) catch {
     AgentContextBrokerFailure(method_name~) =>
@@ -393,7 +475,7 @@ async test "AgentContext distinguishes task cancellation from handler errors" {
 ///|
 async fn agent_context_test_thrown_notification_failure(
   _notification : ClientNotification,
-) -> Result[Unit, @agent.AgentContextError] {
+) -> Unit raise Error {
   @async.pause()
   raise HandlerError::Application(message="notification secret")
 }
@@ -401,8 +483,10 @@ async fn agent_context_test_thrown_notification_failure(
 ///|
 async test "AgentContext maps thrown notification failures with method" {
   let context = @agent.agent_context(
-    request_broker=agent_context_test_all_requests,
-    notification_broker=agent_context_test_thrown_notification_failure,
+    request_broker=agent_context_test_broker(agent_context_test_all_requests),
+    notification_broker=agent_context_test_notification_broker(
+      agent_context_test_thrown_notification_failure,
+    ),
   )
   try context.session_update(agent_context_test_update_params()) catch {
     AgentContextBrokerFailure(method_name~) =>
@@ -416,8 +500,10 @@ async test "AgentContext maps thrown notification failures with method" {
 ///|
 async test "AgentContext maps actual task cancellation with method" {
   let context = @agent.agent_context(
-    request_broker=agent_context_test_thrown_cancel,
-    notification_broker=agent_context_test_notifications,
+    request_broker=agent_context_test_broker(agent_context_test_thrown_cancel),
+    notification_broker=agent_context_test_notification_broker(
+      agent_context_test_notifications,
+    ),
   )
   try
     context.request_permission(agent_context_test_permission_request())
@@ -433,41 +519,57 @@ async test "AgentContext maps actual task cancellation with method" {
 ///|
 async fn agent_context_test_first_context_request(
   request : ClientRequest,
-) -> Result[@agent.AgentOutboundReply, @agent.AgentContextError] {
+) -> @agent.AgentOutboundReply raise Error {
   @async.pause()
   match request {
     SessionRequestPermission(_) =>
-      Ok(AgentReplyRequestPermission({ outcome: Cancelled, meta: Omitted, }))
-    other => Err(AgentContextUnavailable(method_name=other.method_name()))
+      AgentReplyRequestPermission({ outcome: Cancelled, meta: Omitted, })
+    other => {
+      let unavailable : @agent.AgentContextError = AgentContextUnavailable(
+        method_name=other.method_name(),
+      )
+      raise unavailable
+    }
   }
 }
 
 ///|
 async fn agent_context_test_second_context_request(
   request : ClientRequest,
-) -> Result[@agent.AgentOutboundReply, @agent.AgentContextError] {
+) -> @agent.AgentOutboundReply raise Error {
   @async.pause()
   match request {
     SessionRequestPermission(_) =>
-      Ok(
-        AgentReplyRequestPermission({
-          outcome: Selected({ option_id: "allow", meta: Omitted, }),
-          meta: Omitted,
-        }),
+      AgentReplyRequestPermission({
+        outcome: Selected({ option_id: "allow", meta: Omitted, }),
+        meta: Omitted,
+      })
+    other => {
+      let unavailable : @agent.AgentContextError = AgentContextUnavailable(
+        method_name=other.method_name(),
       )
-    other => Err(AgentContextUnavailable(method_name=other.method_name()))
+      raise unavailable
+    }
   }
 }
 
 ///|
 async test "two AgentContext values keep caller transports isolated" {
   let first = @agent.agent_context(
-    request_broker=agent_context_test_first_context_request,
-    notification_broker=agent_context_test_notifications,
+    request_broker=agent_context_test_broker(
+      agent_context_test_first_context_request,
+    ),
+    notification_broker=agent_context_test_notification_broker(
+      agent_context_test_notifications,
+    ),
   )
   let second = @agent.agent_context(
-    request_broker=agent_context_test_second_context_request,
-    notification_broker=agent_context_test_notifications,
+    request_broker=agent_context_test_broker(
+      agent_context_test_second_context_request,
+    ),
+    notification_broker=agent_context_test_notification_broker(
+      agent_context_test_notifications,
+    ),
   )
   let first_result = first.request_permission(
     agent_context_test_permission_request(),
@@ -482,8 +584,10 @@ async test "two AgentContext values keep caller transports isolated" {
 ///|
 async test "AgentContext defaults the clientInfo accessor to Omitted" {
   let context = @agent.agent_context(
-    request_broker=agent_context_test_all_requests,
-    notification_broker=agent_context_test_notifications,
+    request_broker=agent_context_test_broker(agent_context_test_all_requests),
+    notification_broker=agent_context_test_notification_broker(
+      agent_context_test_notifications,
+    ),
   )
   assert_true((context.client_info)() is Omitted)
 }

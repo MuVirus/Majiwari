@@ -62,10 +62,13 @@
 
 | 键 | 默认值 | 含义 |
 | --- | --- | --- |
-| `MAJIWARI_ACP_COMMAND` | `opencode` | agent CLI。不可用时 `acp` 不进 backend 列表；`MAJIWARI_BACKEND=acp` 时网关拒绝启动 |
+| `MAJIWARI_ACP_AGENT` | `opencode` | ACP agent profile 名；内置 `opencode`，未知值拒绝启动 |
+| `MAJIWARI_ACP_COMMAND` | profile 的 command（`opencode`） | agent CLI。不可用时 `acp` 不进 backend 列表；`MAJIWARI_BACKEND=acp` 时网关拒绝启动 |
 | `MAJIWARI_ACP_MODE` | `acp` | 传给 agent CLI 的子命令 |
 | `MAJIWARI_ACP_CWD` | 网关启动目录 | agent 的默认工作目录，支持 `~` 前缀；必须是绝对路径且已存在，与 Majiwari 自身的启动目录无关 |
-| `MAJIWARI_ACP_MODEL` | 空，agent 自己的默认值 | agent 使用的模型 |
+| `MAJIWARI_ACP_MODEL` | profile 的默认 model（空，agent 自己的默认值） | agent 使用的模型 |
+
+`MAJIWARI_ACP_AGENT` 选中的 profile 提供 command、args、默认 model 与进度 `_meta` 键；`MAJIWARI_ACP_COMMAND`、`MAJIWARI_ACP_MODE`、`MAJIWARI_ACP_MODEL` 覆盖其中对应项。
 
 `MAJIWARI_ACP_CWD` 只是默认值；客户端可以在 `session.hello.workspace` 里为每个会话选择其他目录。建议显式设置 `MAJIWARI_ACP_MODEL`：agent CLI 的默认模型可能是限流的免费模型，任务会停在看不见尽头的 provider 重试里。
 

@@ -101,92 +101,136 @@ pub async fn agent_adapter_execute(
     AuthenticateInvocation(id~, params~) =>
       AuthenticateCompleted(
         id~,
-        result=agent_adapter_call(async fn() {
-          endpoint.authenticate(context, params)
-        }),
+        result=Ok(
+          agent_adapter_call(async fn() {
+            endpoint.authenticate(context, params)
+          }),
+        ) catch {
+          error => Err(error)
+        },
       )
     LogoutInvocation(id~, params~) =>
       LogoutCompleted(
         id~,
-        result=agent_adapter_call(async fn() {
-          endpoint.logout(context, params)
-        }),
+        result=Ok(
+          agent_adapter_call(async fn() { endpoint.logout(context, params) }),
+        ) catch {
+          error => Err(error)
+        },
       )
     SessionNewInvocation(id~, params~) =>
       SessionNewCompleted(
         id~,
-        result=agent_adapter_call(async fn() {
-          endpoint.new_session(context, params)
-        }),
+        result=Ok(
+          agent_adapter_call(async fn() {
+            endpoint.new_session(context, params)
+          }),
+        ) catch {
+          error => Err(error)
+        },
       )
     SessionLoadInvocation(id~, params~) =>
       SessionLoadCompleted(
         id~,
-        result=agent_adapter_call(async fn() {
-          endpoint.load_session(context, params)
-        }),
+        result=Ok(
+          agent_adapter_call(async fn() {
+            endpoint.load_session(context, params)
+          }),
+        ) catch {
+          error => Err(error)
+        },
       )
     SessionResumeInvocation(id~, params~) =>
       SessionResumeCompleted(
         id~,
-        result=agent_adapter_call(async fn() {
-          endpoint.resume_session(context, params)
-        }),
+        result=Ok(
+          agent_adapter_call(async fn() {
+            endpoint.resume_session(context, params)
+          }),
+        ) catch {
+          error => Err(error)
+        },
       )
     SessionForkInvocation(id~, params~) =>
       SessionForkCompleted(
         id~,
-        result=agent_adapter_call(async fn() {
-          endpoint.fork_session(context, params)
-        }),
+        result=Ok(
+          agent_adapter_call(async fn() {
+            endpoint.fork_session(context, params)
+          }),
+        ) catch {
+          error => Err(error)
+        },
       )
     SessionListInvocation(id~, params~) =>
       SessionListCompleted(
         id~,
-        result=agent_adapter_call(async fn() {
-          endpoint.list_sessions(context, params)
-        }),
+        result=Ok(
+          agent_adapter_call(async fn() {
+            endpoint.list_sessions(context, params)
+          }),
+        ) catch {
+          error => Err(error)
+        },
       )
     SessionDeleteInvocation(id~, params~) =>
       SessionDeleteCompleted(
         id~,
-        result=agent_adapter_call(async fn() {
-          endpoint.delete_session(context, params)
-        }),
+        result=Ok(
+          agent_adapter_call(async fn() {
+            endpoint.delete_session(context, params)
+          }),
+        ) catch {
+          error => Err(error)
+        },
       )
     SessionCloseInvocation(id~, params~) =>
       SessionCloseCompleted(
         id~,
-        result=agent_adapter_call(async fn() {
-          endpoint.close_session(context, params)
-        }),
+        result=Ok(
+          agent_adapter_call(async fn() {
+            endpoint.close_session(context, params)
+          }),
+        ) catch {
+          error => Err(error)
+        },
       )
     SessionSetModeInvocation(id~, params~) =>
       SessionSetModeCompleted(
         id~,
-        result=agent_adapter_call(async fn() {
-          endpoint.set_mode(context, params)
-        }),
+        result=Ok(
+          agent_adapter_call(async fn() { endpoint.set_mode(context, params) }),
+        ) catch {
+          error => Err(error)
+        },
       )
     SessionSetConfigOptionInvocation(id~, params~) =>
       SessionSetConfigOptionCompleted(
         id~,
-        result=agent_adapter_call(async fn() {
-          endpoint.set_config_option(context, params)
-        }),
+        result=Ok(
+          agent_adapter_call(async fn() {
+            endpoint.set_config_option(context, params)
+          }),
+        ) catch {
+          error => Err(error)
+        },
       )
     SessionPromptInvocation(id~, params~) =>
       SessionPromptCompleted(
         id~,
-        result=agent_adapter_call(async fn() {
-          endpoint.prompt(context, params)
-        }),
+        result=Ok(
+          agent_adapter_call(async fn() { endpoint.prompt(context, params) }),
+        ) catch {
+          error => Err(error)
+        },
       )
     SessionCancelInvocation(params~) =>
       SessionCancelCompleted(
-        result=agent_adapter_call(async fn() {
-          endpoint.cancel(context, params)
-        }),
+        result=Ok(
+          agent_adapter_call(async fn() { endpoint.cancel(context, params) }),
+        ) catch {
+          error => Err(error)
+        },
       )
   }
 }

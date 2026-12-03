@@ -123,7 +123,10 @@ fn experimental_v2_agent_context_exception(
   method_name~ : String,
   error : Error,
 ) -> ExperimentalV2AgentContextError {
-  if @async.is_cancellation_error(error) {
+  // `Task::wait` on a cancelled child raises this ordinary suberror; it is the
+  // pre-0.22 `is_cancellation_error` cancellation shape. A signal aimed at the
+  // current task is handled by `handle_cancellation` in the request caller.
+  if error is @async.WaitedTaskAlreadyCancelled {
     ContextCancelled(method_name~)
   } else {
     ContextBrokerFailure(method_name~)
@@ -136,14 +139,21 @@ async fn experimental_v2_agent_context_request(
   request : ExperimentalV2AgentOutboundRequest,
 ) -> ExperimentalV2AgentOutboundReply raise ExperimentalV2AgentContextError {
   let method_name = request.method_name()
-  let result = try (context.request_broker)(request) catch {
-    error => Err(experimental_v2_agent_context_exception(method_name~, error))
+  // Cancellation is a runtime signal, not a catchable error since
+  // `moonbitlang/async@0.22`; `handle_cancellation` turns it into `None` so a
+  // cancelled broker still maps to `ContextCancelled`.
+  let result = try
+    @async.handle_cancellation(() => (context.request_broker)(request))
+  catch {
+    error => raise experimental_v2_agent_context_exception(method_name~, error)
   } noraise {
     value => value
   }
   match result {
-    Ok(reply) => reply
-    Err(error) => raise error
+    None =>
+      raise ExperimentalV2AgentContextError::ContextCancelled(method_name~)
+    Some(Ok(reply)) => reply
+    Some(Err(error)) => raise error
   }
 }
 

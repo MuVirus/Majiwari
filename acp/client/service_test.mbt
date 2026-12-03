@@ -176,10 +176,14 @@ test "client services reject contradictory optional combinations" {
 
 ///|
 test "client spec validates implementation and required baseline service" {
-  let invalid = @client.client_spec(
-    info={ name: "", title: Omitted, version: "test", meta: Omitted, },
-    session=client_service_test_session(),
-  )
+  let invalid = Ok(
+    @client.client_spec(
+      info={ name: "", title: Omitted, version: "test", meta: Omitted, },
+      session=client_service_test_session(),
+    ),
+  ) catch {
+    error => Err(error)
+  }
   match invalid {
     Err(InvalidImplementation(reason="client name must not be empty")) => ()
     _ => fail("expected invalid client implementation")

@@ -145,28 +145,36 @@ pub extend ExperimentalV2AgentCompletion with @moonbitlang/core/debug.Debug::{
 /// a foreign exception gets the generic application message.
 async fn[T] experimental_v2_agent_execute_call(
   handler : async () -> T,
-) -> Result[T, ExperimentalV2AgentHandlerError] noraise {
-  try handler() catch {
+) -> T raise ExperimentalV2AgentHandlerError {
+  // Cancellation is a runtime signal, not a catchable error since
+  // `moonbitlang/async@0.22`; `handle_cancellation` turns it into `None` so a
+  // cancelled handler still completes as `Cancelled`.
+  let result = try @async.handle_cancellation(() => handler()) catch {
     error =>
-      if @async.is_cancellation_error(error) {
-        Err(Cancelled)
-      } else {
-        match error {
-          ExperimentalV2AgentHandlerError::Application(message~) =>
-            Err(Application(message~))
-          ExperimentalV2AgentHandlerError::InvalidParams(message~) =>
-            Err(InvalidParams(message~))
-          ExperimentalV2AgentHandlerError::Cancelled => Err(Cancelled)
-          ExperimentalV2AgentHandlerError::UnavailableOperation(method_name~) =>
-            Err(UnavailableOperation(method_name~))
-          _ =>
-            Err(
-              Application(message="agent handler failed: " + error.to_string()),
-            )
-        }
+      raise match error {
+        // `Task::wait` on a cancelled child raises this ordinary suberror;
+        // it is the pre-0.22 `is_cancellation_error` cancellation shape.
+        @async.WaitedTaskAlreadyCancelled =>
+          ExperimentalV2AgentHandlerError::Cancelled
+        ExperimentalV2AgentHandlerError::Application(message~) =>
+          ExperimentalV2AgentHandlerError::Application(message~)
+        ExperimentalV2AgentHandlerError::InvalidParams(message~) =>
+          ExperimentalV2AgentHandlerError::InvalidParams(message~)
+        ExperimentalV2AgentHandlerError::Cancelled =>
+          ExperimentalV2AgentHandlerError::Cancelled
+        ExperimentalV2AgentHandlerError::UnavailableOperation(method_name~) =>
+          ExperimentalV2AgentHandlerError::UnavailableOperation(method_name~)
+        _ =>
+          ExperimentalV2AgentHandlerError::Application(
+            message="agent handler failed: " + error.to_string(),
+          )
       }
   } noraise {
-    value => Ok(value)
+    value => value
+  }
+  match result {
+    None => raise ExperimentalV2AgentHandlerError::Cancelled
+    Some(value) => value
   }
 }
 
@@ -184,72 +192,112 @@ pub async fn experimental_v2_agent_execute(
     AuthLoginInvocation(id~, params~) =>
       AuthLoginCompleted(
         id~,
-        result=experimental_v2_agent_execute_call(async fn() {
-          endpoint.auth_login(context, params)
-        }),
+        result=Ok(
+          experimental_v2_agent_execute_call(async fn() {
+            endpoint.auth_login(context, params)
+          }),
+        ) catch {
+          error => Err(error)
+        },
       )
     AuthLogoutInvocation(id~, params~) =>
       AuthLogoutCompleted(
         id~,
-        result=experimental_v2_agent_execute_call(async fn() {
-          endpoint.auth_logout(context, params)
-        }),
+        result=Ok(
+          experimental_v2_agent_execute_call(async fn() {
+            endpoint.auth_logout(context, params)
+          }),
+        ) catch {
+          error => Err(error)
+        },
       )
     SessionNewInvocation(id~, params~) =>
       SessionNewCompleted(
         id~,
-        result=experimental_v2_agent_execute_call(async fn() {
-          endpoint.new_session(context, params)
-        }),
+        result=Ok(
+          experimental_v2_agent_execute_call(async fn() {
+            endpoint.new_session(context, params)
+          }),
+        ) catch {
+          error => Err(error)
+        },
       )
     SessionListInvocation(id~, params~) =>
       SessionListCompleted(
         id~,
-        result=experimental_v2_agent_execute_call(async fn() {
-          endpoint.list_sessions(context, params)
-        }),
+        result=Ok(
+          experimental_v2_agent_execute_call(async fn() {
+            endpoint.list_sessions(context, params)
+          }),
+        ) catch {
+          error => Err(error)
+        },
       )
     SessionResumeInvocation(id~, params~) =>
       SessionResumeCompleted(
         id~,
-        result=experimental_v2_agent_execute_call(async fn() {
-          endpoint.resume_session(context, params)
-        }),
+        result=Ok(
+          experimental_v2_agent_execute_call(async fn() {
+            endpoint.resume_session(context, params)
+          }),
+        ) catch {
+          error => Err(error)
+        },
       )
     SessionCloseInvocation(id~, params~) =>
       SessionCloseCompleted(
         id~,
-        result=experimental_v2_agent_execute_call(async fn() {
-          endpoint.close_session(context, params)
-        }),
+        result=Ok(
+          experimental_v2_agent_execute_call(async fn() {
+            endpoint.close_session(context, params)
+          }),
+        ) catch {
+          error => Err(error)
+        },
       )
     SessionPromptInvocation(id~, params~) =>
       SessionPromptCompleted(
         id~,
-        result=experimental_v2_agent_execute_call(async fn() {
-          endpoint.prompt(context, params)
-        }),
+        result=Ok(
+          experimental_v2_agent_execute_call(async fn() {
+            endpoint.prompt(context, params)
+          }),
+        ) catch {
+          error => Err(error)
+        },
       )
     SessionSetConfigOptionInvocation(id~, params~) =>
       SessionSetConfigOptionCompleted(
         id~,
-        result=experimental_v2_agent_execute_call(async fn() {
-          endpoint.set_config_option(context, params)
-        }),
+        result=Ok(
+          experimental_v2_agent_execute_call(async fn() {
+            endpoint.set_config_option(context, params)
+          }),
+        ) catch {
+          error => Err(error)
+        },
       )
     SessionDeleteInvocation(id~, params~) =>
       SessionDeleteCompleted(
         id~,
-        result=experimental_v2_agent_execute_call(async fn() {
-          endpoint.delete_session(context, params)
-        }),
+        result=Ok(
+          experimental_v2_agent_execute_call(async fn() {
+            endpoint.delete_session(context, params)
+          }),
+        ) catch {
+          error => Err(error)
+        },
       )
     SessionForkInvocation(id~, params~) =>
       SessionForkCompleted(
         id~,
-        result=experimental_v2_agent_execute_call(async fn() {
-          endpoint.fork_session(context, params)
-        }),
+        result=Ok(
+          experimental_v2_agent_execute_call(async fn() {
+            endpoint.fork_session(context, params)
+          }),
+        ) catch {
+          error => Err(error)
+        },
       )
   }
 }

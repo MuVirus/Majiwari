@@ -69,7 +69,7 @@ pub fn agent_session_capabilities_to_json(@MuVirus/acp/protocol.AgentSessionCapa
 
 pub fn agent_session_service(new_session~ : async (@agent.AgentContext, @session.NewSessionParams) -> @session.NewSessionResult, prompt~ : async (@agent.AgentContext, @session.PromptParams) -> @session.PromptResult, cancel~ : async (@agent.AgentContext, @session.CancelParams) -> Unit, load? : async (@agent.AgentContext, @session.LoadSessionParams) -> @session.LoadSessionResult, resume_session? : async (@agent.AgentContext, @session.ResumeSessionParams) -> @session.ResumeSessionResult, fork_session? : async (@agent.AgentContext, @session.ForkSessionParams) -> @session.ForkSessionResult, list? : async (@agent.AgentContext, @session.ListSessionsParams) -> @session.ListSessionsResult, delete? : async (@agent.AgentContext, @session.DeleteSessionParams) -> @session.DeleteSessionResult, close? : async (@agent.AgentContext, @session.CloseSessionParams) -> @session.CloseSessionResult, set_mode? : async (@agent.AgentContext, @session.SetSessionModeParams) -> @session.SetSessionModeResult, set_config_option? : async (@agent.AgentContext, @session.SetSessionConfigOptionParams) -> @session.SetSessionConfigOptionResult) -> @agent.AgentSessionService
 
-pub fn agent_spec(info~ : @MuVirus/acp/protocol.Implementation, sessions~ : @agent.AgentSessionService, support~ : @agent.AgentSupport, auth? : @agent.AgentAuthService) -> Result[@agent.AgentSpec, @error.AgentCompositionError]
+pub fn agent_spec(info~ : @MuVirus/acp/protocol.Implementation, sessions~ : @agent.AgentSessionService, support~ : @agent.AgentSupport, auth? : @agent.AgentAuthService) -> @agent.AgentSpec raise @error.AgentCompositionError
 
 pub fn agent_support(prompt_image? : Bool, prompt_audio? : Bool, prompt_embedded_context? : Bool, mcp_http? : Bool, mcp_sse? : Bool, additional_directories? : Bool) -> @agent.AgentSupport
 
@@ -161,7 +161,7 @@ pub fn client_session_service(session_update~ : async (@session.SessionUpdatePar
 
 pub fn client_session_service_with_request_id(session_update~ : async (@session.SessionUpdateParams) -> Unit, request_permission~ : async (@jsonrpc.RequestId, @MuVirus/acp/protocol.RequestPermissionRequest) -> @MuVirus/acp/protocol.RequestPermissionResponse) -> @client.ClientSessionService
 
-pub fn client_spec(info~ : @MuVirus/acp/protocol.Implementation, session~ : @client.ClientSessionService, file_system? : @client.ClientFileSystemService, terminal? : @client.ClientTerminalService, elicitation? : @client.ClientElicitationService) -> Result[@client.ClientSpec, @error.ClientCompositionError]
+pub fn client_spec(info~ : @MuVirus/acp/protocol.Implementation, session~ : @client.ClientSessionService, file_system? : @client.ClientFileSystemService, terminal? : @client.ClientTerminalService, elicitation? : @client.ClientElicitationService) -> @client.ClientSpec raise @error.ClientCompositionError
 
 pub fn client_terminal_service(create~ : async (@MuVirus/acp/protocol.TerminalCreateParams) -> @MuVirus/acp/protocol.TerminalCreateResult, output~ : async (@MuVirus/acp/protocol.TerminalOutputParams) -> @MuVirus/acp/protocol.TerminalOutputResult, wait_for_exit~ : async (@MuVirus/acp/protocol.TerminalWaitForExitParams) -> @MuVirus/acp/protocol.TerminalWaitForExitResult, kill~ : async (@MuVirus/acp/protocol.TerminalKillParams) -> @MuVirus/acp/protocol.TerminalKillResult, release~ : async (@MuVirus/acp/protocol.TerminalReleaseParams) -> @MuVirus/acp/protocol.TerminalReleaseResult) -> @client.ClientTerminalService
 

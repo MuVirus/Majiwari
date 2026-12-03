@@ -115,33 +115,39 @@ fn interop_client_handlers(
 fn interop_client_endpoint(
   recordings : InteropClientRecordings,
 ) -> @client.ClientEndpoint {
-  let spec = @client.client_spec(
-    info={
-      name: "interop-client",
-      title: Omitted,
-      version: "test",
-      meta: Omitted,
-    },
-    session=@client.client_session_service(
-      session_update=async fn(params : @session_protocol.SessionUpdateParams) {
-        @async.pause()
-        recordings.updates.push(params)
+  let spec = Ok(
+    @client.client_spec(
+      info={
+        name: "interop-client",
+        title: Omitted,
+        version: "test",
+        meta: Omitted,
       },
-      request_permission=async fn(
-        request : @protocol_data.RequestPermissionRequest,
-      ) -> @protocol_data.RequestPermissionResponse {
-        @async.pause()
-        recordings.permissions.push(request)
-        {
-          outcome: Selected({
-            option_id: request.options[0].option_id,
+      session=@client.client_session_service(
+        session_update=async fn(
+          params : @session_protocol.SessionUpdateParams,
+        ) {
+          @async.pause()
+          recordings.updates.push(params)
+        },
+        request_permission=async fn(
+          request : @protocol_data.RequestPermissionRequest,
+        ) -> @protocol_data.RequestPermissionResponse {
+          @async.pause()
+          recordings.permissions.push(request)
+          {
+            outcome: Selected({
+              option_id: request.options[0].option_id,
+              meta: Omitted,
+            }),
             meta: Omitted,
-          }),
-          meta: Omitted,
-        }
-      },
+          }
+        },
+      ),
     ),
-  )
+  ) catch {
+    error => Err(error)
+  }
   @reader.Reader::run(@client.client_program(@reader.Reader::pure(spec)), ()).unwrap()
 }
 
@@ -178,10 +184,10 @@ fn interop_client_new_session_params() -> @session_protocol.NewSessionParams {
 /// test on any typed rejection instead of silently skipping an update.
 fn interop_client_fold(
   recordings : InteropClientRecordings,
-) -> @protocol_data.SessionUpdateFold {
+) -> @protocol_data.SessionUpdateFold raise {
   let mut folded = @protocol_data.session_update_fold(known_modes=[])
   for update in recordings.updates {
-    folded = @protocol_data.session_update_apply(folded, update.update).unwrap()
+    folded = @protocol_data.session_update_apply(folded, update.update)
   }
   folded
 }

@@ -20,6 +20,7 @@ fn runtime_process_test_traces() -> Array[@runtime.RuntimeTraceEvent] {
 /// byte-for-byte with the expected frame.  `read_some` returns as soon as any
 /// data is available, so a frame may legally arrive in several chunks; EOF
 /// before completion, or excess bytes, fail the test instead of guessing.
+#cfg(not(platform="windows"))
 async fn runtime_process_test_read_exact(
   reader : @runtime.RuntimeReaderPort,
   want : Int32,

@@ -15,3 +15,8 @@ import {
   "moonbitlang/async/pipe" @async_pipe,
   "moonbitlang/core/json",
 } for "test"
+
+// @async_pipe is consumed by a non-Windows-only test; Windows builds see an
+// unused import alias. Keep the import for that test and silence the lint.
+
+warnings = "-unused_package"

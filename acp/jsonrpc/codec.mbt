@@ -479,7 +479,7 @@ fn jsonrpc_parse_int64_decimal(
     Some(index) => mantissa_end - index - 1
     None => 0
   }
-  let digits_builder = StringBuilder(size_hint=mantissa_end - start)
+  let digits_builder = StringBuilder(capacity=mantissa_end - start)
   let mut nonzero = false
   for index in start..<mantissa_end {
     let digit = chars[index]

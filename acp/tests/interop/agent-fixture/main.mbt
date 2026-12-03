@@ -60,21 +60,25 @@ fn interop_fixture_mode() -> String {
 /// test fixtures: immutable typed service values, capabilities derived from
 /// service presence, one fail-fast endpoint construction.
 fn interop_fixture_endpoint(mode : String) -> @agent.AgentEndpoint {
-  let spec = @agent.agent_spec(
-    info={
-      name: "interop-fixture-agent",
-      title: Omitted,
-      version: "fixture",
-      meta: Omitted,
-    },
-    sessions=@agent.agent_session_service(
-      new_session=interop_fixture_new_session,
-      prompt=interop_fixture_prompt(mode),
-      cancel=interop_fixture_cancel,
-      fork_session=interop_fixture_fork_session,
+  let spec = (Ok(
+    @agent.agent_spec(
+      info={
+        name: "interop-fixture-agent",
+        title: Omitted,
+        version: "fixture",
+        meta: Omitted,
+      },
+      sessions=@agent.agent_session_service(
+        new_session=interop_fixture_new_session,
+        prompt=interop_fixture_prompt(mode),
+        cancel=interop_fixture_cancel,
+        fork_session=interop_fixture_fork_session,
+      ),
+      support=@agent.agent_support(),
     ),
-    support=@agent.agent_support(),
-  ).unwrap()
+  ) catch {
+    error => Err(error)
+  }).unwrap()
   @agent.agent_endpoint_from_spec(spec)
 }
 

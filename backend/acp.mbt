@@ -26,6 +26,9 @@ pub(all) struct AcpConfig {
   /// Model ID to select through `session/set_config_option`. Empty leaves the
   /// agent's own default alone.
   model : String
+  /// `session_info_update._meta` keys the selected agent profile maps to
+  /// progress events. Comes from the profile, never from a literal here.
+  progress_meta_keys : Array[String]
 }
 
 ///|
@@ -130,6 +133,51 @@ pub fn AcpBackend::new(config : AcpConfig) -> AcpBackend {
 ///|
 pub fn AcpBackend::config(self : AcpBackend) -> AcpConfig {
   self.config
+}
+
+///|
+/// Build a launch config from an agent profile plus explicit overrides.
+///
+/// `None` keeps the profile default; a supplied value wins even when empty.
+/// Kept here so callers never repeat the progress-key mapping or the
+/// profile-to-config field mapping.
+pub fn AcpConfig::from_profile(
+  profile~ : @acp_profiles.AcpAgentProfile,
+  cwd~ : String,
+  inherit_env~ : Bool,
+  command_override~ : String?,
+  args_override~ : Array[String]?,
+  model_override~ : String?,
+) -> AcpConfig {
+  let command = match command_override {
+    Some(value) => value
+    None => profile.command
+  }
+  let args = match args_override {
+    Some(value) => value
+    None => profile.args
+  }
+  let model = match model_override {
+    Some(value) => value
+    None => profile.model.unwrap_or("")
+  }
+  {
+    command,
+    args,
+    cwd,
+    inherit_env,
+    model,
+    progress_meta_keys: profile.progress_meta_keys,
+  }
+}
+
+///|
+/// Resolve a built-in agent profile by id.
+///
+/// Re-exported so `cmd/` selects the agent by name without depending on the
+/// ACP fork directly (ADR 0007 decision 1).
+pub fn acp_profile_named(name : String) -> @acp_profiles.AcpAgentProfile? {
+  @acp_profiles.profile_named(name)
 }
 
 ///|
@@ -425,40 +473,43 @@ async fn AcpBackend::apply_session_update(
         _ => ()
       }
     @acp_protocol.SessionUpdate::SessionInfoUpdate(info) =>
-      // OpenCode hides model-call retries inside a prompt that never times out.
-      // Surface them as progress so a stalled provider is visible in the client
-      // instead of looking like an agent that is still thinking.
+      // Some agents hide model-call retries inside a prompt that never times
+      // out. Surface the meta keys declared by the active profile so a stalled
+      // provider is visible in the client instead of looking like an agent
+      // that is still thinking. Unknown keys are ignored.
       match info.meta {
         @acp_protocol.ProtocolNullable::Value(Json::Object(meta)) =>
-          match meta.get("opencode/retry") {
-            Some(Json::Object(retry)) => {
-              let attempt = match int_field(retry, "attempt") {
-                Some(value) => value
-                None => 0
-              }
-              if attempt > 0 {
-                let reason = match
-                  string_field(object_field(retry, "error"), "type") {
-                  Some(value) if value != "" => value
-                  _ => "provider error"
+          for key in self.config.progress_meta_keys {
+            match meta.get(key) {
+              Some(Json::Object(retry)) => {
+                let attempt = match int_field(retry, "attempt") {
+                  Some(value) => value
+                  None => 0
                 }
-                self
-                .queue(task_id)
-                .put(
-                  Some(
-                    @ports.BackendEvent::Progress(
-                      task_id~,
-                      text="模型调用失败（" +
-                        reason +
-                        "），正在重试第 " +
-                        attempt.to_string() +
-                        " 次",
+                if attempt > 0 {
+                  let reason = match
+                    string_field(object_field(retry, "error"), "type") {
+                    Some(value) if value != "" => value
+                    _ => "provider error"
+                  }
+                  self
+                  .queue(task_id)
+                  .put(
+                    Some(
+                      @ports.BackendEvent::Progress(
+                        task_id~,
+                        text="模型调用失败（" +
+                          reason +
+                          "），正在重试第 " +
+                          attempt.to_string() +
+                          " 次",
+                      ),
                     ),
-                  ),
-                )
+                  )
+                }
               }
+              _ => ()
             }
-            _ => ()
           }
         _ => ()
       }
@@ -539,15 +590,19 @@ fn AcpBackend::endpoint(self : AcpBackend) -> @acp.ClientEndpoint {
       self.await_permission(id, request)
     },
   )
-  let spec = @acp.client_spec(
-    info={
-      name: "majiwari",
-      title: @acp_protocol.ProtocolNullable::Value("Majiwari"),
-      version: @protocol.protocol_version,
-      meta: @acp_protocol.ProtocolNullable::Omitted,
-    },
-    session~,
-  ).unwrap()
+  let spec = (Ok(
+    @acp.client_spec(
+      info={
+        name: "majiwari",
+        title: @acp_protocol.ProtocolNullable::Value("Majiwari"),
+        version: @protocol.protocol_version,
+        meta: @acp_protocol.ProtocolNullable::Omitted,
+      },
+      session~,
+    ),
+  ) catch {
+    error => Err(error)
+  }).unwrap()
   @acp.client_program_from(fn(_env) { Ok(spec) }).run(()).unwrap()
 }
 

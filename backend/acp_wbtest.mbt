@@ -1,12 +1,15 @@
 ///|
 fn test_backend() -> AcpBackend {
-  AcpBackend::new({
-    command: "opencode",
-    args: ["acp"],
-    cwd: ".",
-    inherit_env: true,
-    model: "",
-  })
+  AcpBackend::new(
+    AcpConfig::from_profile(
+      profile=@acp_profiles.opencode_profile(),
+      cwd=".",
+      inherit_env=true,
+      command_override=None,
+      args_override=None,
+      model_override=None,
+    ),
+  )
 }
 
 ///|
@@ -261,6 +264,60 @@ async test "acp surfaces provider retries as progress" {
     meta: @acp_protocol.ProtocolNullable::Omitted,
   }
   backend.apply_session_update(cleared)
+  assert_eq(take_event(backend, "t-1"), None)
+}
+
+///|
+async test "acp maps only the progress meta keys named by the profile" {
+  let backend = AcpBackend::new(
+    AcpConfig::from_profile(
+      profile={
+        name: "probe",
+        command: "probe",
+        args: [],
+        model: None,
+        env: [],
+        progress_meta_keys: ["probe/retry"],
+      },
+      cwd=".",
+      inherit_env=true,
+      command_override=None,
+      args_override=None,
+      model_override=None,
+    ),
+  )
+  let _ = register_turn(backend, "t-1", "s-1")
+  let update : @acp_session.SessionUpdateParams = {
+    session_id: "s-1",
+    update: @acp_protocol.SessionUpdate::SessionInfoUpdate({
+      title: @acp_protocol.ProtocolNullable::Omitted,
+      updated_at: @acp_protocol.ProtocolNullable::Omitted,
+      meta: @acp_protocol.ProtocolNullable::Value(
+        Json::object({
+          "probe/retry": Json::object({
+            "attempt": Json::number(3),
+            "error": Json::object({ "type": Json::string("provider.busy") }),
+          }),
+          "opencode/retry": Json::object({
+            "attempt": Json::number(9),
+            "error": Json::object({ "type": Json::string("must.be.ignored") }),
+          }),
+        }),
+      ),
+    }),
+    meta: @acp_protocol.ProtocolNullable::Omitted,
+  }
+  backend.apply_session_update(update)
+  assert_eq(
+    take_event(backend, "t-1"),
+    Some(
+      @ports.BackendEvent::Progress(
+        task_id="t-1",
+        text="模型调用失败（provider.busy），正在重试第 3 次",
+      ),
+    ),
+  )
+  // The other agent's key is not in this profile: no second event.
   assert_eq(take_event(backend, "t-1"), None)
 }
 

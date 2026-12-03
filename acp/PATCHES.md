@@ -230,6 +230,108 @@ Locked by `runtime/process_test.mbt`: `stderr capture keeps only a bounded
 tail` and `process ports capture child stderr into the bounded buffer`
 (Windows; probe child writes to stderr).
 
+## 14. Native warning cleanup
+
+Completes the 0.22 migration begun in #5/#6. `moon check --target native`
+now reports no `result_error_return` warnings; see #16.
+
+- `connection/runtime.mbt`: `runtime_owner_execute_task`,
+  `runtime_reader_loop`, `runtime_writer_loop`,
+  `RuntimeOutboundChannel::submit_request`,
+  `RuntimeOutboundChannel::submit_notification` replace the dead
+  `is_cancellation_error` branch with `@async.is_being_cancelled()`, keeping
+  the original re-raise / silent-stop / failed-event paths.
+- `connection/broker/channel.mbt`: `broker_channel_agent_exception` and
+  `broker_channel_client_exception` classify the ordinary
+  `@async.WaitedTaskAlreadyCancelled` suberror; the request and notification
+  callers wrap submission in `@async.handle_cancellation` and map `None` to
+  the typed cancelled error.
+- `experimental/broker.mbt`: `experimental_v2_broker_agent_exception`,
+  `experimental_v2_broker_client_exception`, `experimental_v2_broker_agent_request`,
+  `experimental_v2_broker_agent_notification`,
+  `experimental_v2_broker_client_request`: same classifier + `handle_cancellation`
+  migration, preserving cancelled / completed / failed outcomes.
+- `experimental/agent_context.mbt`: `experimental_v2_agent_context_exception`,
+  `experimental_v2_agent_context_request`.
+- `experimental/client_connection.mbt`: `experimental_v2_client_connection_request`.
+- `experimental/agent_service.mbt`: `experimental_v2_agent_handler_error`,
+  `experimental_v2_agent_handler_call`; `experimental/client_service.mbt`:
+  `experimental_v2_client_handler_error`, `experimental_v2_client_handler_call`.
+- `experimental/agent_invocation.mbt`: `experimental_v2_agent_execute_call`;
+  `experimental/client_invocation.mbt`: `experimental_v2_client_execute_call`.
+- `jsonrpc/codec.mbt` (`jsonrpc_parse_int64_decimal`) and `protocol/common.mbt`
+  (`protocol_parse_uint64_decimal`, `protocol_parse_int64_decimal`):
+  `StringBuilder(size_hint=)` -> `capacity=`.
+- `connection/runtime.mbt`: `runtime_connection_engine_with_dispatch_of` runs
+  its exit drain under `@async.protect_from_cancel`, so cancellation during
+  teardown still replies to a stranded submission. Locked by
+  `connection/runtime_wbtest.mbt`: `cancellation does not interrupt the
+  stranded outbound drain`.
+- Windows-only dead code: `client/runtime_process_test.mbt`
+  (`client_process_test_owner_port`) and `runtime/process_test.mbt`
+  (`runtime_process_test_read_exact`) are gated `#cfg(not(platform="windows"))`
+  with their POSIX-only callers; `runtime/moon.pkg` silences `unused_package`
+  for `@async_pipe` (imported only by a POSIX test — `moon.pkg` `#cfg` accepts
+  `target` but not `platform`); `client/endpoint_test.mbt` drops the useless
+  `async` annotation on the id-aware permission callback.
+- `backend/moon.mod` was already `supported_targets = "native"` in HEAD; no
+  version or dependency line was touched.
+
+The `result_error_return` cleanup is recorded in #16.
+
+## 15. Agent profiles as data
+
+Agent-specific launch data now lives in this fork as a pure-data package,
+`MuVirus/acp/profiles` (`profiles.mbt`, `profiles_test.mbt`): `AcpAgentProfile`
+holds `name`, `command`, `args`, an optional `model`, extra `env` entries, and
+`progress_meta_keys`. The built-in `opencode` profile declares command
+`opencode`, args `["acp"]`, and `progress_meta_keys = ["opencode/retry"]`;
+`profile_named` resolves an id and returns `None` for unknown agents. The
+package does no IO, spawns nothing, and does not depend on `backend/`.
+
+This is decision 4 of ADR 0007: adding an agent is normally a new profile, not
+a new client module; only code-level behavior warrants `agent-<name>/`.
+`backend/` consumes the profile through `AcpConfig::from_profile` and iterates
+`progress_meta_keys` instead of naming the opencode key itself; the `cmd/`
+wiring selects the profile by `MAJIWARI_ACP_AGENT`.
+
+Locked by `acp/profiles/profiles_test.mbt`: `opencode profile carries the
+launch defaults as pure data` and `profile lookup finds opencode and rejects
+unknown ids`; and `backend/acp_wbtest.mbt`: `acp maps only the progress meta
+keys named by the profile`.
+
+## 16. Failable APIs use `T raise E`
+
+All 57 `result_error_return` sites are migrated from `Result[T, E]` to
+`T raise E`: 26 ACP fork APIs and 31 test helpers. Public APIs affected are
+`agent_spec` / `client_spec`, `agent_adapter_call` / `client_adapter_call`,
+`experimental_v2_agent_execute_call` / `experimental_v2_client_execute_call`,
+the fold APIs (`session_update_apply`, `experimental_v2_session_fold_apply`
+and its five internal helpers), the six `connection/broker/channel.mbt` and
+six `experimental/broker.mbt` broker helpers, and
+`RuntimeOutboundChannel::submit_notification_sync`.
+
+Error semantics are unchanged: typed errors still reach the caller and keep
+their category; foreign handler/channel errors still go through the same
+exception classifiers (`agent_context_exception`,
+`client_connection_exception`, `broker_channel_*_exception`,
+`experimental_v2_broker_*_exception`) before becoming typed failures.
+Completion enums still carry `result~ : Result[T, HandlerError]` as wire
+data, so handler-call sites rebuild that value with
+`try Ok(...) catch { error => Err(error) }`. Broker ports keep their
+`Result`-returning shape; raising test helpers are wrapped by small local
+adapters that preserve the same typed pass-through and foreign-error mapping.
+
+Callers now use `try` / `catch` (`noraise` for success-only assertions) instead
+of `match` / `unwrap`. `backend/acp.mbt` changed only its `client_spec` call
+site; no backend or cmd behavior or public shape changed. No site was left
+as `Result`.
+
+Effect: `moon check --target native` reports 0 errors and 0
+`result_error_return` warnings; `.mbti` interfaces regenerated via `moon info`;
+`moon test --target native` 821/821, `moon test -p gateway --target native`
+65/65.
+
 ## Windows test portability
 
 Five upstream tests (in three files) are POSIX-only and are compiled out on

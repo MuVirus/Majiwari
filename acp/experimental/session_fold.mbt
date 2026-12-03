@@ -416,7 +416,7 @@ fn experimental_v2_fold_tool_call_upsert(
 fn experimental_v2_fold_tool_call_chunk(
   state : ExperimentalV2SessionFold,
   chunk : ExperimentalV2ToolCallContentChunk,
-) -> Result[ExperimentalV2SessionFold, ExperimentalV2SessionFoldError] {
+) -> ExperimentalV2SessionFold raise ExperimentalV2SessionFoldError {
   match
     experimental_v2_fold_tool_call_index(state.tool_calls, chunk.tool_call_id) {
     Some(index) => {
@@ -431,9 +431,9 @@ fn experimental_v2_fold_tool_call_chunk(
         PatchOmitted | PatchNull => PatchValue([chunk.content])
       }
       calls[index] = { ..call, content, }
-      Ok({ ..state, tool_calls: calls, })
+      { ..state, tool_calls: calls, }
     }
-    None => Err(ChunkForUnknownToolCall(tool_call_id=chunk.tool_call_id))
+    None => raise ChunkForUnknownToolCall(tool_call_id=chunk.tool_call_id)
   }
 }
 
@@ -519,7 +519,7 @@ fn experimental_v2_fold_terminal_upsert(
 fn experimental_v2_fold_terminal_chunk(
   state : ExperimentalV2SessionFold,
   chunk : ExperimentalV2TerminalOutputChunk,
-) -> Result[ExperimentalV2SessionFold, ExperimentalV2SessionFoldError] {
+) -> ExperimentalV2SessionFold {
   let terminals = state.terminals.copy()
   match experimental_v2_fold_terminal_index(terminals, chunk.terminal_id) {
     Some(index) => {
@@ -527,12 +527,12 @@ fn experimental_v2_fold_terminal_chunk(
       let output_chunks = terminal.output_chunks.copy()
       output_chunks.push(chunk.data)
       terminals[index] = { ..terminal, output_chunks, }
-      Ok({ ..state, terminals, })
+      { ..state, terminals, }
     }
     None => {
       let terminal = experimental_v2_fold_terminal_defaults(chunk.terminal_id)
       terminals.push({ ..terminal, output_chunks: [chunk.data], })
-      Ok({ ..state, terminals, })
+      { ..state, terminals, }
     }
   }
 }
@@ -557,19 +557,19 @@ fn experimental_v2_fold_plan_index(
 /// a non-empty string one violates that rule and fails typed.
 fn experimental_v2_fold_raw_plan_id(
   raw : Json,
-) -> Result[String, ExperimentalV2SessionFoldError] {
+) -> String raise ExperimentalV2SessionFoldError {
   match raw {
     Object(fields) =>
       match fields.get("planId") {
         Some(String(plan_id)) =>
           if plan_id == "" {
-            Err(PlanVariantMissingPlanId)
+            raise PlanVariantMissingPlanId
           } else {
-            Ok(plan_id)
+            plan_id
           }
-        _ => Err(PlanVariantMissingPlanId)
+        _ => raise PlanVariantMissingPlanId
       }
-    _ => Err(PlanVariantMissingPlanId)
+    _ => raise PlanVariantMissingPlanId
   }
 }
 
@@ -579,30 +579,25 @@ fn experimental_v2_fold_raw_plan_id(
 fn experimental_v2_fold_plan_update(
   state : ExperimentalV2SessionFold,
   update : ExperimentalV2PlanUpdate,
-) -> Result[ExperimentalV2SessionFold, ExperimentalV2SessionFoldError] {
-  let keyed = match update.plan {
-    Known(PlanItemsContent(items)) => Ok(items.plan_id)
+) -> ExperimentalV2SessionFold raise ExperimentalV2SessionFoldError {
+  let plan_id = match update.plan {
+    Known(PlanItemsContent(items)) => items.plan_id
     Extension(tag~, raw~) | Future(tag~, raw~) => {
       ignore(tag)
       experimental_v2_fold_raw_plan_id(raw)
     }
   }
-  match keyed {
-    Err(error) => Err(error)
-    Ok(plan_id) => {
-      let plans = state.plans.copy()
-      let folded : ExperimentalV2FoldedPlan = {
-        plan_id,
-        content: update.plan,
-        meta: update.meta,
-      }
-      match experimental_v2_fold_plan_index(plans, plan_id) {
-        Some(index) => plans[index] = folded
-        None => plans.push(folded)
-      }
-      Ok({ ..state, plans, })
-    }
+  let plans = state.plans.copy()
+  let folded : ExperimentalV2FoldedPlan = {
+    plan_id,
+    content: update.plan,
+    meta: update.meta,
   }
+  match experimental_v2_fold_plan_index(plans, plan_id) {
+    Some(index) => plans[index] = folded
+    None => plans.push(folded)
+  }
+  { ..state, plans, }
 }
 
 ///|
@@ -615,24 +610,24 @@ fn experimental_v2_fold_plan_update(
 fn experimental_v2_fold_state_update(
   state : ExperimentalV2SessionFold,
   state_update : ExperimentalV2StateUpdate,
-) -> Result[ExperimentalV2SessionFold, ExperimentalV2SessionFoldError] {
+) -> ExperimentalV2SessionFold raise ExperimentalV2SessionFoldError {
   match state_update {
     Known(StateRunning(_)) =>
-      Ok({ ..state, phase: TurnRunning, stop_reason: None, })
+      { ..state, phase: TurnRunning, stop_reason: None, }
     Known(StateRequiresAction(_)) =>
       if state.phase is TurnIdle {
-        Err(IllegalStateTransition(from=state.phase, to=TurnRequiresAction))
+        raise IllegalStateTransition(from=state.phase, to=TurnRequiresAction)
       } else {
-        Ok({ ..state, phase: TurnRequiresAction, })
+        { ..state, phase: TurnRequiresAction, }
       }
     Known(StateIdle(idle)) =>
-      Ok({ ..state, phase: TurnIdle, stop_reason: idle.stop_reason, })
+      { ..state, phase: TurnIdle, stop_reason: idle.stop_reason, }
     Extension(..) | Future(..) => {
       // An unknown state cannot move the lifecycle; preserve the whole
       // update for replay and proxying.
       let preserved = state.preserved.copy()
       preserved.push(Known(UpdateState(state_update)))
-      Ok({ ..state, preserved, })
+      { ..state, preserved, }
     }
   }
 }
@@ -646,85 +641,82 @@ fn experimental_v2_fold_state_update(
 pub fn experimental_v2_session_fold_apply(
   state : ExperimentalV2SessionFold,
   update : ExperimentalV2SessionUpdate,
-) -> Result[ExperimentalV2SessionFold, ExperimentalV2SessionFoldError] {
+) -> ExperimentalV2SessionFold raise ExperimentalV2SessionFoldError {
   match update {
     Known(UpdateUserMessageChunk(chunk)) =>
-      Ok({
+      {
         ..state,
         user_messages: experimental_v2_fold_message_chunk(
           state.user_messages,
           chunk,
         ),
-      })
+      }
     Known(UpdateUserMessage(upsert)) =>
-      Ok({
+      {
         ..state,
         user_messages: experimental_v2_fold_message_upsert(
           state.user_messages,
           upsert,
         ),
-      })
+      }
     Known(UpdateAgentMessageChunk(chunk)) =>
-      Ok({
+      {
         ..state,
         agent_messages: experimental_v2_fold_message_chunk(
           state.agent_messages,
           chunk,
         ),
-      })
+      }
     Known(UpdateAgentMessage(upsert)) =>
-      Ok({
+      {
         ..state,
         agent_messages: experimental_v2_fold_message_upsert(
           state.agent_messages,
           upsert,
         ),
-      })
+      }
     Known(UpdateAgentThoughtChunk(chunk)) =>
-      Ok({
+      {
         ..state,
         agent_thoughts: experimental_v2_fold_message_chunk(
           state.agent_thoughts,
           chunk,
         ),
-      })
+      }
     Known(UpdateAgentThought(upsert)) =>
-      Ok({
+      {
         ..state,
         agent_thoughts: experimental_v2_fold_message_upsert(
           state.agent_thoughts,
           upsert,
         ),
-      })
+      }
     Known(UpdateState(state_update)) =>
       experimental_v2_fold_state_update(state, state_update)
     Known(UpdateToolCallContentChunk(chunk)) =>
       experimental_v2_fold_tool_call_chunk(state, chunk)
     Known(UpdateToolCall(update)) =>
-      Ok({
+      {
         ..state,
         tool_calls: experimental_v2_fold_tool_call_upsert(
           state.tool_calls,
           update,
         ),
-      })
+      }
     Known(UpdateTerminal(update)) =>
-      Ok({
+      {
         ..state,
         terminals: experimental_v2_fold_terminal_upsert(state.terminals, update),
-      })
+      }
     Known(UpdateTerminalOutputChunk(chunk)) =>
       experimental_v2_fold_terminal_chunk(state, chunk)
     Known(UpdatePlan(update)) => experimental_v2_fold_plan_update(state, update)
     Known(UpdateAvailableCommands(update)) =>
-      Ok({
-        ..state,
-        available_commands: Some(update.available_commands.copy()),
-      })
+      { ..state, available_commands: Some(update.available_commands.copy()), }
     Known(UpdateConfigOptions(update)) =>
-      Ok({ ..state, config_options: Some(update.config_options.copy()), })
+      { ..state, config_options: Some(update.config_options.copy()), }
     Known(UpdateSessionInfo(update)) =>
-      Ok({
+      {
         ..state,
         session_title: experimental_v2_fold_patch_slot(
           state.session_title,
@@ -738,12 +730,12 @@ pub fn experimental_v2_session_fold_apply(
           state.session_meta,
           update.meta,
         ),
-      })
-    Known(UpdateUsage(update)) => Ok({ ..state, usage: Some(update), })
+      }
+    Known(UpdateUsage(update)) => { ..state, usage: Some(update), }
     Extension(..) | Future(..) => {
       let preserved = state.preserved.copy()
       preserved.push(update)
-      Ok({ ..state, preserved, })
+      { ..state, preserved, }
     }
   }
 }

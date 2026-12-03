@@ -104,7 +104,7 @@ pub struct RuntimeOutboundChannel[C] {
   // private fields
 }
 pub async fn[C] RuntimeOutboundChannel::submit_notification(Self[C], method_name~ : String, params~ : @json.Json) -> Unit
-pub fn[C] RuntimeOutboundChannel::submit_notification_sync(Self[C], method_name~ : String, params~ : @json.Json) -> Result[Unit, @runtime.RuntimeError]
+pub fn[C] RuntimeOutboundChannel::submit_notification_sync(Self[C], method_name~ : String, params~ : @json.Json) -> Unit raise @runtime.RuntimeError
 pub async fn[C] RuntimeOutboundChannel::submit_request(Self[C], method_name~ : String, params~ : @json.Json, timeout_ms? : Int32) -> @jsonrpc.JsonRpcResponse
 
 pub struct RuntimeOwner[S, I] {

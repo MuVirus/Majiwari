@@ -259,13 +259,17 @@ fn client_matrix_test_registry_complete(
 ///|
 async test "matrix D02 session update delivers every variant typed without responses" {
   let received : Array[SessionUpdateParams] = []
-  let spec = @client.client_spec(
-    info=client_service_test_info("matrix-update"),
-    session=@client.client_session_service(
-      session_update=client_matrix_test_capture_updates(seen=received),
-      request_permission=client_service_test_permission,
+  let spec = Ok(
+    @client.client_spec(
+      info=client_service_test_info("matrix-update"),
+      session=@client.client_session_service(
+        session_update=client_matrix_test_capture_updates(seen=received),
+        request_permission=client_service_test_permission,
+      ),
     ),
-  )
+  ) catch {
+    error => Err(error)
+  }
   let endpoint = client_matrix_test_endpoint(spec)
   let state = client_adapter_test_state(endpoint)
   let fixtures : Array[(String, String)] = [
@@ -376,11 +380,15 @@ async test "matrix D03 fs read text file is typed gated and strict" {
   let files = try! @client.client_file_system_service(
     read=client_matrix_test_capture_read(seen~),
   )
-  let spec = @client.client_spec(
-    info=client_service_test_info("matrix-read"),
-    session=client_service_test_session(),
-    file_system=files,
-  )
+  let spec = Ok(
+    @client.client_spec(
+      info=client_service_test_info("matrix-read"),
+      session=client_service_test_session(),
+      file_system=files,
+    ),
+  ) catch {
+    error => Err(error)
+  }
   let endpoint = client_matrix_test_endpoint(spec)
   let state = client_adapter_test_state(endpoint)
   let read = client_adapter_test_round_trip(
@@ -448,11 +456,15 @@ async test "matrix D03 fs read text file is typed gated and strict" {
   let missing_files = try! @client.client_file_system_service(
     read=client_matrix_test_unavailable_read(),
   )
-  let missing_spec = @client.client_spec(
-    info=client_service_test_info("matrix-read-missing"),
-    session=client_service_test_session(),
-    file_system=missing_files,
-  )
+  let missing_spec = Ok(
+    @client.client_spec(
+      info=client_service_test_info("matrix-read-missing"),
+      session=client_service_test_session(),
+      file_system=missing_files,
+    ),
+  ) catch {
+    error => Err(error)
+  }
   let missing_endpoint = client_matrix_test_endpoint(missing_spec)
   let missing = client_adapter_test_round_trip(
     client_adapter_test_state(missing_endpoint),
@@ -472,11 +484,15 @@ async test "matrix D04 fs write text file is typed and failures stay visible" {
   let files = try! @client.client_file_system_service(
     write=client_matrix_test_capture_write(seen~),
   )
-  let spec = @client.client_spec(
-    info=client_service_test_info("matrix-write"),
-    session=client_service_test_session(),
-    file_system=files,
-  )
+  let spec = Ok(
+    @client.client_spec(
+      info=client_service_test_info("matrix-write"),
+      session=client_service_test_session(),
+      file_system=files,
+    ),
+  ) catch {
+    error => Err(error)
+  }
   let endpoint = client_matrix_test_endpoint(spec)
   let state = client_adapter_test_state(endpoint)
   let write = client_adapter_test_round_trip(
@@ -518,11 +534,15 @@ async test "matrix D04 fs write text file is typed and failures stay visible" {
   let failing_files = try! @client.client_file_system_service(
     write=client_matrix_test_failing_write(),
   )
-  let failing_spec = @client.client_spec(
-    info=client_service_test_info("matrix-write-failing"),
-    session=client_service_test_session(),
-    file_system=failing_files,
-  )
+  let failing_spec = Ok(
+    @client.client_spec(
+      info=client_service_test_info("matrix-write-failing"),
+      session=client_service_test_session(),
+      file_system=failing_files,
+    ),
+  ) catch {
+    error => Err(error)
+  }
   let failing_endpoint = client_matrix_test_endpoint(failing_spec)
   let failing = client_adapter_test_round_trip(
     client_adapter_test_state(failing_endpoint),
@@ -550,11 +570,15 @@ async test "matrix D05 terminal create validates shape and terminal id" {
     kill=client_service_test_kill,
     release=client_service_test_release,
   )
-  let spec = @client.client_spec(
-    info=client_service_test_info("matrix-create"),
-    session=client_service_test_session(),
-    terminal~,
-  )
+  let spec = Ok(
+    @client.client_spec(
+      info=client_service_test_info("matrix-create"),
+      session=client_service_test_session(),
+      terminal~,
+    ),
+  ) catch {
+    error => Err(error)
+  }
   let endpoint = client_matrix_test_endpoint(spec)
   let state = client_adapter_test_state(endpoint)
   let created = client_adapter_test_round_trip(
@@ -621,11 +645,15 @@ async test "matrix D05 terminal create validates shape and terminal id" {
     kill=client_service_test_kill,
     release=client_service_test_release,
   )
-  let degenerate_spec = @client.client_spec(
-    info=client_service_test_info("matrix-create-degenerate"),
-    session=client_service_test_session(),
-    terminal=degenerate,
-  )
+  let degenerate_spec = Ok(
+    @client.client_spec(
+      info=client_service_test_info("matrix-create-degenerate"),
+      session=client_service_test_session(),
+      terminal=degenerate,
+    ),
+  ) catch {
+    error => Err(error)
+  }
   let degenerate_endpoint = client_matrix_test_endpoint(degenerate_spec)
   let degenerate_step = client_adapter_test_round_trip(
     client_adapter_test_state(degenerate_endpoint),
@@ -652,11 +680,15 @@ async test "matrix D06 terminal output is repeatable and result shape is exact" 
     kill=client_service_test_kill,
     release=client_service_test_release,
   )
-  let spec = @client.client_spec(
-    info=client_service_test_info("matrix-output"),
-    session=client_service_test_session(),
-    terminal~,
-  )
+  let spec = Ok(
+    @client.client_spec(
+      info=client_service_test_info("matrix-output"),
+      session=client_service_test_session(),
+      terminal~,
+    ),
+  ) catch {
+    error => Err(error)
+  }
   let endpoint = client_matrix_test_endpoint(spec)
   let state = client_adapter_test_state(endpoint)
   let exit_cases : Array[(Int64, ProtocolNullable[UInt64])] = [
@@ -724,11 +756,15 @@ async test "matrix D07 terminal wait for exit returns the final status" {
     kill=client_service_test_kill,
     release=client_service_test_release,
   )
-  let spec = @client.client_spec(
-    info=client_service_test_info("matrix-wait"),
-    session=client_service_test_session(),
-    terminal~,
-  )
+  let spec = Ok(
+    @client.client_spec(
+      info=client_service_test_info("matrix-wait"),
+      session=client_service_test_session(),
+      terminal~,
+    ),
+  ) catch {
+    error => Err(error)
+  }
   let endpoint = client_matrix_test_endpoint(spec)
   let state = client_adapter_test_state(endpoint)
   let exited = client_adapter_test_round_trip(
@@ -800,11 +836,15 @@ async test "matrix D08 terminal kill terminates without releasing the id" {
     kill=client_service_test_kill,
     release=client_service_test_release,
   )
-  let spec = @client.client_spec(
-    info=client_service_test_info("matrix-kill"),
-    session=client_service_test_session(),
-    terminal~,
-  )
+  let spec = Ok(
+    @client.client_spec(
+      info=client_service_test_info("matrix-kill"),
+      session=client_service_test_session(),
+      terminal~,
+    ),
+  ) catch {
+    error => Err(error)
+  }
   let endpoint = client_matrix_test_endpoint(spec)
   let state = client_adapter_test_state(endpoint)
   let killed = client_adapter_test_round_trip(
@@ -889,11 +929,15 @@ async test "matrix D09 terminal release invalidates ids in the service" {
       released~,
     ),
   )
-  let spec = @client.client_spec(
-    info=client_service_test_info("matrix-release"),
-    session=client_service_test_session(),
-    terminal~,
-  )
+  let spec = Ok(
+    @client.client_spec(
+      info=client_service_test_info("matrix-release"),
+      session=client_service_test_session(),
+      terminal~,
+    ),
+  ) catch {
+    error => Err(error)
+  }
   let endpoint = client_matrix_test_endpoint(spec)
   let state = client_adapter_test_state(endpoint)
   let released_step = client_adapter_test_round_trip(
@@ -964,11 +1008,15 @@ async test "matrix D10 elicitation create outcomes are typed per mode" {
     let elicitation = try! @client.client_elicitation_service(
       form=client_matrix_test_form_result(result~, seen=form_seen),
     )
-    @client.client_spec(
-      info=client_service_test_info("matrix-elicitation-form"),
-      session=client_service_test_session(),
-      elicitation~,
-    )
+    Ok(
+      @client.client_spec(
+        info=client_service_test_info("matrix-elicitation-form"),
+        session=client_service_test_session(),
+        elicitation~,
+      ),
+    ) catch {
+      error => Err(error)
+    }
   }
   let accept_endpoint = client_matrix_test_endpoint(form_files_spec(accepted))
   let accept_state = client_adapter_test_state(accept_endpoint)
@@ -1019,11 +1067,15 @@ async test "matrix D10 elicitation create outcomes are typed per mode" {
     url=client_matrix_test_url_result(result=declined, seen=url_seen),
     complete=client_service_test_complete,
   )
-  let url_spec = @client.client_spec(
-    info=client_service_test_info("matrix-elicitation-url"),
-    session=client_service_test_session(),
-    elicitation=url_elicitation,
-  )
+  let url_spec = Ok(
+    @client.client_spec(
+      info=client_service_test_info("matrix-elicitation-url"),
+      session=client_service_test_session(),
+      elicitation=url_elicitation,
+    ),
+  ) catch {
+    error => Err(error)
+  }
   let url_endpoint = client_matrix_test_endpoint(url_spec)
   let url_state = client_adapter_test_state(url_endpoint)
   let url_delivered = client_adapter_test_round_trip(
@@ -1061,11 +1113,15 @@ async test "matrix D10 elicitation create outcomes are typed per mode" {
   let form_only_elicitation = try! @client.client_elicitation_service(
     form=client_service_test_form,
   )
-  let form_only_spec = @client.client_spec(
-    info=client_service_test_info("matrix-elicitation-form-only"),
-    session=client_service_test_session(),
-    elicitation=form_only_elicitation,
-  )
+  let form_only_spec = Ok(
+    @client.client_spec(
+      info=client_service_test_info("matrix-elicitation-form-only"),
+      session=client_service_test_session(),
+      elicitation=form_only_elicitation,
+    ),
+  ) catch {
+    error => Err(error)
+  }
   let form_only_endpoint = client_matrix_test_endpoint(form_only_spec)
   let url_denied = client_adapter_test_immediate(
     @client.client_adapter_admit(
@@ -1123,11 +1179,15 @@ async test "matrix D11 elicitation complete never finishes unknown ids" {
     url=client_service_test_url,
     complete=client_matrix_test_registry_complete(active~, completed~),
   )
-  let spec = @client.client_spec(
-    info=client_service_test_info("matrix-complete"),
-    session=client_service_test_session(),
-    elicitation~,
-  )
+  let spec = Ok(
+    @client.client_spec(
+      info=client_service_test_info("matrix-complete"),
+      session=client_service_test_session(),
+      elicitation~,
+    ),
+  ) catch {
+    error => Err(error)
+  }
   let endpoint = client_matrix_test_endpoint(spec)
   let state = client_adapter_test_state(endpoint)
   let known = client_adapter_test_round_trip(

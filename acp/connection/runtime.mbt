@@ -508,7 +508,9 @@ async fn[S, I, C, E] runtime_owner_execute_task(
 ) -> RuntimeOwnerTaskEventOf[C] {
   let completion = (port.execute)(task.invocation) catch {
     error => {
-      if @async.is_cancellation_error(error) {
+      // Cancellation is a signal since `moonbitlang/async@0.22`, so `catch`
+      // cannot observe it; let it unwind instead of fabricating a failure.
+      if @async.is_being_cancelled() {
         raise error
       }
       return RuntimeOwnerTaskFailed(
@@ -1592,8 +1594,10 @@ async fn[C] runtime_reader_loop(
 ) -> Unit {
   for ;; {
     let chunk = (port.read)(read_chunk_bytes) catch {
-      error => {
-        if @async.is_cancellation_error(error) {
+      _ => {
+        // A cancellation signal unwinds this task directly; `catch` only sees
+        // ordinary transport errors, which still publish ReaderFailed.
+        if @async.is_being_cancelled() {
           return
         }
         runtime_event_put(events, RuntimeReaderFailed(ReaderFailed), limit)
@@ -1644,8 +1648,10 @@ async fn[C] runtime_writer_loop(
       RuntimeFrame(frame) => {
         trace(runtime_trace_event("outbound", "writer_dequeue", "", "", ""))
         (port.write)(frame) catch {
-          error => {
-            if @async.is_cancellation_error(error) {
+          _ => {
+            // Match the queue catch above: cancellation stops the loop
+            // silently, ordinary failures still publish WriterFailed.
+            if @async.is_being_cancelled() {
               return
             }
             trace(
@@ -4064,8 +4070,9 @@ async fn[G, C, D] runtime_connection_engine_with_dispatch_of(
   // Loop exit — stop, error, or cancellation — strands any submission still
   // queued behind it: they can never be admitted, so reply to them on the way
   // out. Submissions already admitted were released by the close-path sweep,
-  // and release is exactly-once by registry removal.
-  defer runtime_outbound_drain_stranded(events)
+  // and release is exactly-once by registry removal. `protect_from_cancel`
+  // keeps those replies running even when this task exits by cancellation.
+  defer @async.protect_from_cancel(() => runtime_outbound_drain_stranded(events))
   for ;; {
     // One registry snapshot per loop turn, mirroring `state_ref`: the
     // threaded state stays immutable while command interpretation releases
@@ -4253,7 +4260,9 @@ pub async fn[C] RuntimeOutboundChannel::submit_request(
     )
     let answer = reply.get() catch {
       error => {
-        if @async.is_cancellation_error(error) {
+        // Cancellation is a signal since `moonbitlang/async@0.22`; keep the
+        // original re-raise intent for a task that is being cancelled.
+        if @async.is_being_cancelled() {
           raise error
         }
         raise @runtime.RuntimeError::EventQueueClosed
@@ -4324,7 +4333,9 @@ pub async fn[C] RuntimeOutboundChannel::submit_notification(
   )
   let answer = ack.get() catch {
     error => {
-      if @async.is_cancellation_error(error) {
+      // Cancellation is a signal since `moonbitlang/async@0.22`; keep the
+      // original re-raise intent for a task that is being cancelled.
+      if @async.is_being_cancelled() {
         raise error
       }
       raise @runtime.RuntimeError::EventQueueClosed
@@ -4356,19 +4367,19 @@ pub fn[C] RuntimeOutboundChannel::submit_notification_sync(
   self : RuntimeOutboundChannel[C],
   method_name~ : String,
   params~ : Json,
-) -> Result[Unit, RuntimeError] {
+) -> Unit raise RuntimeError {
   if self.shutdown.val {
-    return Err(EventQueueClosed)
+    raise EventQueueClosed
   }
   let accepted = self.events.try_put(
     RuntimeOutboundNotificationEnqueued(method_name~, params~),
   ) catch {
-    _ => return Err(EventQueueClosed)
+    _ => raise EventQueueClosed
   }
   if accepted {
-    Ok(())
+    ()
   } else {
-    Err(EventQueueBackpressure(limit=self.limit))
+    raise EventQueueBackpressure(limit=self.limit)
   }
 }
 
