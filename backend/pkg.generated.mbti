@@ -2,9 +2,9 @@
 package "MuVirus/backend"
 
 import {
+  "MuVirus/acp/client",
+  "MuVirus/acp/runtime",
   "MuVirus/ports",
-  "moonbitlang/core/async",
-  "moonbitlang/core/async/process",
   "moonbitlang/core/debug",
 }
 
@@ -22,10 +22,10 @@ pub let llm_event_capacity : Int32
 // Types and methods
 pub struct AcpBackend {
   config : AcpConfig
-  write_lock : @async.Mutex
-  mut child : @process.OrphanProcess?
-  mut next_id : Int64
+  mut connection : @client.ClientConnection?
+  mut process_ports : @runtime.RuntimeProcessPorts?
   mut initialized : Bool
+  mut start_error : String
   mut last_stderr : String
   mut closed : Bool
   // private fields

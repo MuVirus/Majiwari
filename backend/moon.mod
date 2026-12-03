@@ -15,6 +15,7 @@ supported_targets = "native"
 description = "Agent backends behind BackendPort (LLM, ACP, MCP)"
 
 import {
+  "MuVirus/acp@0.1.1",
   "MuVirus/ports@0.1.1",
   "MuVirus/protocol@0.1.1",
 }
