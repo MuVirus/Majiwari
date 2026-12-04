@@ -50,10 +50,11 @@ compile error, not a convention.
 | --- | --- | --- |
 | `MuVirus/protocol` (`protocol/`) | Wire types, JSON codec, version and capability constants | core only |
 | `MuVirus/ports` (`ports/`) | Traits that connect `gateway/` to providers and backends | `MuVirus/protocol` |
+| `MuVirus/client` (`client/`) | Portable client core: northbound event view, outbound envelopes, `ClientState` reducer, `Transport` trait. Consumed by `web/` and future desktop shells | `MuVirus/protocol` only |
 | `MuVirus/gateway` (`gateway/`) | HTTP/WS server, session lifecycle, event routing | `MuVirus/protocol`, `MuVirus/ports` |
 | `MuVirus/realtime` (`realtime/`) | Provider adapters (DashScope, OpenAI, Gemini, …) | `MuVirus/protocol`, `MuVirus/ports` |
 | `MuVirus/acp` (`acp/`) | ACP client fork: framing, methods, permissions, spawn | core + `moonbitlang/async`; only `MuVirus/backend` may depend on it |
-| `MuVirus/backend` (`backend/`) | Agent backends behind `BackendPort` (LLM, ACP, MCP) | `MuVirus/protocol`, `MuVirus/ports`, `MuVirus/acp` |
+| `MuVirus/backend` (`backend/`) | Agent backends behind `BackendPort` (ACP) | `MuVirus/protocol`, `MuVirus/ports`, `MuVirus/acp` |
 | `audio/` (planned, no module) | Capture, playback, resampling | core only |
 | `MuVirus/config` (`config/`) | Config directory discovery, dotenv parsing, limit parsing | core only |
 | `MuVirus/web` (`web/`) | Browser client compiled from MoonBit to generated JS | `moonbit-community/rabbita` |
@@ -147,7 +148,7 @@ A change is done only when all of these hold:
   map) and `AGENTS.md` (agent rules). Everything else lives in a
   subdirectory: `docs/contract/` (northbound promises — the single index),
   `docs/design/` (why the system is built this way and the verified wire
-  behavior: overview, realtime, backend, dashscope, acp, llm), `docs/guides/`
+  behavior: overview, realtime, backend, dashscope, acp), `docs/guides/`
   (steps for one task), `docs/reference/` (look-up tables: configuration keys
   and `glossary.md` — the only place a term is defined), `docs/decisions/`
   (why it was decided), `docs/plan/` (what is next). No registration index
@@ -168,16 +169,22 @@ A change is done only when all of these hold:
 
 ## Protocol change rules
 
-1. Read `docs/contract/` and decide: additive or breaking.
-2. Additive change → bump patch. Reserve minor bumps for coordinated
-   milestones so routine work does not walk the project toward 1.0. Add a
+While 0.x, the version is a compatibility signal, not a maturity score: patch
+means an internal fix with no wire change; minor means any client-visible
+change, including a breaking removal, with the migration documented in
+`docs/contract/`. Keep old clients working where possible by adding a
+capability ID and degrading on unknown capabilities. Major is reserved for
+declaring a stable 1.0.
+
+1. Read `docs/contract/` and decide: internal fix or client-visible change.
+2. Internal fix → bump patch. Client-visible change → bump minor and document
+   the migration in `docs/contract/`; do not bump major before 1.0. Add a
    capability ID when the feature is client-visible, and keep old clients
-   working.
-3. Breaking change → bump major and state the migration in the contract.
-4. Update the MoonBit types, the client SDK/types, and the contract in the same
+   working where possible.
+3. Update the MoonBit types, the client SDK/types, and the contract in the same
    change. They must never drift.
-5. Add a round-trip or golden-schema test and fill in `Locked by`.
-6. Unknown event types must be ignored, not fatal. Unknown capabilities must
+4. Add a round-trip or golden-schema test and fill in `Locked by`.
+5. Unknown event types must be ignored, not fatal. Unknown capabilities must
    degrade, not crash.
 
 ## Skills

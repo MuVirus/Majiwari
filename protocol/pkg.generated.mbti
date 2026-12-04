@@ -9,6 +9,8 @@ import {
 // Values
 pub fn all_capabilities() -> Array[String]
 
+pub let capability_agent_select : String
+
 pub let capability_audio_in : String
 
 pub let capability_audio_out : String
@@ -16,6 +18,8 @@ pub let capability_audio_out : String
 pub let capability_backend : String
 
 pub let capability_interrupt : String
+
+pub let capability_model_select : String
 
 pub let capability_permission : String
 
@@ -61,7 +65,7 @@ pub impl Show for ProtocolError
 // Types and methods
 #derive(Eq, @debug.Debug)
 pub(all) enum ClientEvent {
-  Hello(request_id~ : String, protocol_version~ : String, capabilities~ : Array[String], backend~ : String, workspace~ : String)
+  Hello(request_id~ : String, protocol_version~ : String, capabilities~ : Array[String], backend~ : String, workspace~ : String, agent~ : String, realtime_model~ : String?, realtime_voice~ : String?, acp_model~ : String?)
   AudioAppend(data~ : String, format~ : String, sample_rate~ : Int32, channels~ : Int32)
   Text(text~ : String)
   ImageAppend(data~ : String, mime_type~ : String)

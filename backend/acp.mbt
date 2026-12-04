@@ -181,6 +181,13 @@ pub fn acp_profile_named(name : String) -> @acp_profiles.AcpAgentProfile? {
 }
 
 ///|
+/// All built-in agent profiles, as data, so `cmd/` can build the client-facing
+/// catalog without duplicating ids or depending on the ACP fork directly.
+pub fn acp_profiles() -> Array[@acp_profiles.AcpAgentProfile] {
+  @acp_profiles.builtin_profiles()
+}
+
+///|
 /// True when the agent process is running and the handshake is done.
 pub fn AcpBackend::is_ready(self : AcpBackend) -> Bool {
   self.connection is Some(_) && self.initialized

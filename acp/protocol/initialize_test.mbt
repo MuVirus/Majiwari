@@ -338,6 +338,21 @@ test "client capabilities accept upstream unstable plan and auth fields" {
 }
 
 ///|
+test "agent capabilities ignore CodeBuddy extension fields" {
+  let capabilities = @protocol.agent_capabilities_from_json(
+    @protocol.protocol_parse_json(
+      "{\"loadSession\":true,\"promptCapabilities\":{\"image\":false},\"delegateToolsSupport\":true,\"mainAgentSupport\":true,\"multitaskSupport\":true,\"nonsense\":{\"anything\":1}}",
+    ),
+  )
+  guard capabilities.load_session is Value(true) else {
+    fail("expected loadSession to stay valid")
+  }
+  guard capabilities.prompt_capabilities is Value({ image: Value(false), .. }) else {
+    fail("expected promptCapabilities.image to stay valid")
+  }
+}
+
+///|
 test "agent session capabilities accept upstream unstable fork marker" {
   let capabilities = @protocol.agent_capabilities_from_json(
     @protocol.protocol_parse_json(

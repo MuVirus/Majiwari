@@ -19,6 +19,8 @@ pub let dashscope_default_turn_detection : String
 
 pub let dashscope_input_sample_rate : Int32
 
+pub fn dashscope_model_profiles() -> Array[ModelProfile]
+
 pub let dashscope_output_sample_rate : Int32
 
 pub fn encode_audio_append(String) -> @json.Json
@@ -108,6 +110,7 @@ pub impl @ports.RealtimeProvider for DashScopeSession
 pub(all) struct ModelProfile {
   model : String
   voice : String?
+  voices : Array[String]
   turn_detection : String
   supports_tools : Bool
 }

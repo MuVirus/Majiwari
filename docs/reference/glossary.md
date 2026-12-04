@@ -15,11 +15,11 @@
 | 网关（gateway） | 单一北向协议入口：终止客户端会话、按能力协商，把归一化事件路由到可替换的上游（provider 与 backend）。判据是「管边界、不管内容」：不做媒体转码或混流；模型推理与 agent 执行都在上游，网关只做编排 | [../design/](../design/) |
 | 编排框架（orchestration framework） | 产品类别：提供会话、任务、权限、播报的编排骨架与扩展点（ports），以单个网关进程交付，客户端通过协议接入 | [../design/](../design/) |
 | 主编排 agent（orchestrator agent） | 网关内核：把一次请求拆成任务、驱动子 agent、跟踪任务状态与进度、仲裁权限并调度播报；推理由实时模型发起，执行落在 backend | [../design/](../design/) |
-| 子 agent（sub-agent） | 被委派执行任务的上游 agent：会话选定的 LLM 或 ACP agent；任务在其上串行执行，上下文不跨会话共享 | [../design/backend.md](../design/backend.md) |
+| 子 agent（sub-agent） | 被委派执行任务的上游 agent：会话选定的 ACP agent；任务在其上串行执行，上下文不跨会话共享 | [../design/backend.md](../design/backend.md) |
 | `protocol/` | 事件类型与 JSON 编解码所在包，不含 IO，必须能编译到 native 和 wasm | [../design/](../design/) |
 | `ports/`（接口定义包） | 只放接口（trait）的包：规定网关能向上游要求什么，具体实现放在各适配器里 | [../design/](../design/) |
 | provider | 上游实时语音服务的适配器，住在 `realtime/`；当前是 DashScope Realtime | [../design/dashscope.md](../design/dashscope.md) |
-| backend | 处理委派任务的后端适配器（LLM、ACP），住在 `backend/` | [../design/backend.md](../design/backend.md) |
+| backend | 处理委派任务的后端适配器（ACP），住在 `backend/`；`none` 是不处理任务的纯语音降级 | [../design/backend.md](../design/backend.md) |
 | `BackendPort` | 所有 backend 实现的统一接口（trait）：`submit` / `cancel` / `respond_tool` / `respond_permission` / `next_event` / `close` | [../design/backend.md](../design/backend.md) |
 | 归一化事件 | provider 原始 JSON 翻译成的统一事件（`ProviderEvent`），与北向服务端事件同名同形 | [../design/realtime.md](../design/realtime.md) |
 | 泵（pump） | `bridge` 里驱动一个会话的常驻协程：client / provider / writer / announcer / flusher / ticker / tool_runner | [../design/workflows.md](../design/workflows.md) |
@@ -34,7 +34,7 @@
 | 会话（session） | 一条 WS 连接从 `session.hello` 到关闭的完整生命周期；一个会话绑定一个上游连接 | [../contract/](../contract/) |
 | 握手（handshake） | 连接后客户端先发 `session.hello`、服务端回 `session.ready` 的固定流程 | [../contract/](../contract/) |
 | 能力 ID | `realtime.audio-in` 这样的稳定字符串；客户端按它分支，不比较版本号 | [../contract/](../contract/) |
-| 上游（upstream） | 网关为会话连接的另一端：实时 provider（语音）或 backend 背后的 LLM/agent（任务） | [../design/](../design/) |
+| 上游（upstream） | 网关为会话连接的另一端：实时 provider（语音）或 backend 背后的 agent（任务） | [../design/](../design/) |
 | `transcript.partial` | 当前片段的累计文本（不是增量），客户端整行替换 | [../contract/](../contract/) |
 | `retryable` | 错误事件上的布尔字段，客户端决定要不要重连的唯一依据 | [../contract/](../contract/) |
 | Locked by | 契约表的一列，写锁定该承诺的测试文件；没有测试的行为不算承诺 | [../contract/](../contract/) |
@@ -46,7 +46,6 @@
 | ACP | Agent Client Protocol：编辑器与编码 agent 之间的 JSON-RPC 协议；Majiwari 扮演 client | [../design/acp.md](../design/acp.md) |
 | opencode | 一个 ACP agent CLI；`opencode acp` 是默认的 ACP agent 命令 | [../design/acp.md](../design/acp.md) |
 | agent profile | 一份描述 ACP agent 如何启动的数据：command、args、可选默认 model、子进程 env 与映射为进度的 `session_info_update._meta` 键；由配置覆盖 | [../design/acp.md](../design/acp.md) |
-| LLM backend | 把任务发给 OpenAI 兼容 chat completions 的最小 backend，只说话不执行操作 | [../design/llm.md](../design/llm.md) |
 | `none` | 纯语音 backend：不注册 `delegate_task`，只要对话 | [../contract/](../contract/) |
 | `delegate_task` | 网关注册给实时模型的工具；模型用它把用户口述的任务交给 backend | [../design/](../design/) |
 | `get_agent_task_status` / `cancel_agent_task` | 网关注册给实时模型的另外两个工具：语音查询任务、语音取消任务 | [../contract/](../contract/) |
@@ -86,8 +85,7 @@
 
 | 术语 | 意思 | 更多 |
 | --- | --- | --- |
-| DashScope | 阿里云模型服务：本项目用它提供实时音频（Qwen Realtime 系列）与 LLM（compatible-mode） | [../design/dashscope.md](../design/dashscope.md) |
-| OpenAI 兼容 | 模仿 OpenAI chat completions 的 REST 方言（compatible-mode）；换 base URL 即换 provider | [../design/llm.md](../design/llm.md) |
+| DashScope | 阿里云模型服务：本项目用它提供实时音频（Qwen Realtime 系列） | [../design/dashscope.md](../design/dashscope.md) |
 | native-first | 网关主目标编译到 native，浏览器做音频前端 | [../decisions/0001-native-first.md](../decisions/0001-native-first.md) |
 | P0–P4 | 旧 roadmap 的阶段编号（spike → 网关 MVP → backend 与权限 → 产品化 → 扩展），已废弃：现行路线图按功能组织，不再使用；仅存留于早期 ADR 的历史表述 | [../decisions/0001-native-first.md](../decisions/0001-native-first.md) |
 | clean-room | 只参考外部项目的设计，不包含其源码 | [sources.md](sources.md) |

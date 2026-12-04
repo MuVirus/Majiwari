@@ -15,7 +15,7 @@
 ## 前置条件
 
 - MoonBit `0.1.20261104` 或更新版本。没有或版本过旧时，按 MoonBit 官方文档（docs.moonbitlang.com）安装后回来继续。
-- 一个 DashScope API key：在阿里云百炼控制台（bailian.console.aliyun.com）创建，实时音频与 LLM backend 共用。key 是 `sk-` 开头的字符串，只填进配置文件，不提交、不贴进日志。
+- 一个 DashScope API key：在阿里云百炼控制台（bailian.console.aliyun.com）创建，用于实时音频。key 是 `sk-` 开头的字符串，只填进配置文件，不提交、不贴进日志。
 - 可选：`opencode` 在 `PATH` 上——agent 能力的入口，安装步骤见 [opencode-acp.md](opencode-acp.md)。没有它 backend 列表里没有 `acp`，其余功能不受影响。
 
 ## 完成标准
@@ -54,7 +54,7 @@ Windows PowerShell：
 Copy-Item .majiwari\config.example.env .majiwari\config.env
 ```
 
-然后编辑 `config.env`：必须改的只有一行 `DASHSCOPE_API_KEY=sk-...`，其余键都有可用默认值——示例里已带实时模型、监听地址（`127.0.0.1:8787`）和默认 backend（`llm`）。每个键的含义见 [../reference/configuration.md](../reference/configuration.md)。
+然后编辑 `config.env`：必须改的只有一行 `DASHSCOPE_API_KEY=sk-...`，其余键都有可用默认值——示例里已带实时模型、监听地址（`127.0.0.1:8787`）和默认 backend（`acp`，没有可用 agent 时回退 `none`）。每个键的含义见 [../reference/configuration.md](../reference/configuration.md)。
 
 ### 3. 启动网关
 
@@ -71,7 +71,7 @@ moon run cmd/main --target native
 [gateway] config file=D:\File\Project\Agent\Majiwari\.majiwari\config.env
 [gateway] model=qwen-audio-3.1-realtime-plus
 [gateway] voice=longanqian_v3.1
-[gateway] backend default=llm available=llm,acp,none
+[gateway] backend default=acp available=acp,none
 [gateway] web=web
 [gateway] workspace default=D:\File\Project\Agent\Majiwari
 [gateway] max sessions=16 max tasks/session=4 max running=2 progress announce=60s auth=off
@@ -100,7 +100,7 @@ moon run cmd/main --target native
 
 ### 5. 无浏览器验证（可选）
 
-不想开浏览器时，`cmd/` 下三个冒烟工具各验一条上游链路。它们只读进程环境变量、不读 `config.env`，所以先注入 key 再运行：
+不想开浏览器时，`cmd/` 下两个冒烟工具各验一条上游链路。它们只读进程环境变量、不读 `config.env`，所以先注入 key 再运行：
 
 ```powershell
 Set-Item Env:DASHSCOPE_API_KEY <你的key>
@@ -111,7 +111,6 @@ moon run cmd/dashscope-smoke --target native
 | --- | --- | --- |
 | `cmd/dashscope-smoke` | 连接、`session.update`、文本轮次、打断、音频上/下行（`MAJIWARI_SMOKE_PCM`、`MAJIWARI_SMOKE_TURN_DETECTION`） | 退出码 0 |
 | `cmd/dashscope-tools-probe` | 实时模型接受 `tools` 并完成一次函数调用往返（`MAJIWARI_PROBE_*`） | 退出码 0 |
-| `cmd/llm-smoke` | LLM backend 的流式回答（`MAJIWARI_LLM_QUESTION`） | 退出码 0 |
 
 工具只打印事件类型和转写文本；音频按字节数统计，key 永远不打印。
 

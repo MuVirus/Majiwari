@@ -17,7 +17,7 @@
 | --- | --- |
 | [AGENTS.md](AGENTS.md) | 给 agent 的分层与权威规则 |
 | [reference/glossary.md](reference/glossary.md) | 术语的定义（唯一权威） |
-| [design/](design/) | 为什么这样建 + 已验证 wire 行为（总览 / workflows / realtime / backend / dashscope / acp / llm） |
+| [design/](design/) | 为什么这样建 + 已验证 wire 行为（总览 / workflows / realtime / backend / dashscope / acp） |
 | [contract/](contract/) | 外部客户端可依赖的承诺 |
 | [guides/](guides/) | 完成某个任务的步骤 |
 | [reference/configuration.md](reference/configuration.md) | 配置键、默认值与启动校验 |

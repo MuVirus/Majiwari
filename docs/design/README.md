@@ -27,7 +27,7 @@ Majiwari 是一个实时交互 agent 编排框架：一个网关进程接收任�
 | --- | --- |
 | 模块有哪些、能依赖谁 | 根 [AGENTS.md](../../AGENTS.md) 的架构边界表；理由见 [0002-ports-package.md](../decisions/0002-ports-package.md) |
 | 进程由哪些部分组成、边界在哪 | [architecture.md](architecture.md) |
-| 当前实际接入了什么 | [dashscope.md](dashscope.md)、[backend.md](backend.md)、[acp.md](acp.md)、[llm.md](llm.md) |
+| 当前实际接入了什么 | [dashscope.md](dashscope.md)、[backend.md](backend.md)、[acp.md](acp.md) |
 | 一次交互怎么走完 | [workflows.md](workflows.md) |
 | 上游协议（wire）行为验证了什么 | [realtime.md](realtime.md) 与各上游协议页 |
 | 配置键与启动校验 | [configuration.md](../reference/configuration.md) |

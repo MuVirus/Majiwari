@@ -2,9 +2,15 @@
 package "MuVirus/acp/profiles"
 
 // Values
+pub fn builtin_profiles() -> Array[AcpAgentProfile]
+
+pub fn codebuddy_profile() -> AcpAgentProfile
+
 pub fn opencode_profile() -> AcpAgentProfile
 
 pub fn profile_named(String) -> AcpAgentProfile?
+
+pub fn profile_named_in(Array[AcpAgentProfile], String) -> AcpAgentProfile?
 
 // Errors
 

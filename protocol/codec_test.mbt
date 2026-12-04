@@ -6,10 +6,37 @@ test "hello round trip" {
     capabilities=[@protocol.capability_audio_in, @protocol.capability_audio_out],
     backend="acp",
     workspace="/work/project",
+    agent="",
+    realtime_model=None,
+    realtime_voice=None,
+    acp_model=None,
   )
   let decoded = @protocol.decode_client_event(
     @protocol.encode_client_event_string(event),
   )
+  assert_eq(decoded, Some(event))
+}
+
+///|
+test "hello with a selected agent round trips" {
+  let event = @protocol.ClientEvent::Hello(
+    request_id="c-2",
+    protocol_version=@protocol.protocol_version,
+    capabilities=[@protocol.capability_agent_select],
+    backend="acp",
+    workspace="/work/project",
+    agent="codebuddy",
+    realtime_model=None,
+    realtime_voice=None,
+    acp_model=None,
+  )
+  let wire = @protocol.encode_client_event(event)
+  let sent = match wire {
+    @json.Json::Object(map) => map.get("agent")
+    _ => None
+  }
+  assert_eq(sent, Some(@json.Json::string("codebuddy")))
+  let decoded = @protocol.decode_client_event(wire.stringify())
   assert_eq(decoded, Some(event))
 }
 
@@ -27,8 +54,106 @@ test "hello without backend or workspace decodes as defaults" {
         capabilities=[],
         backend="",
         workspace="",
+        agent="",
+        realtime_model=None,
+        realtime_voice=None,
+        acp_model=None,
       ),
     ),
+  )
+}
+
+///|
+test "hello with all model selections round trips" {
+  let event = @protocol.ClientEvent::Hello(
+    request_id="c-3",
+    protocol_version=@protocol.protocol_version,
+    capabilities=[@protocol.capability_model_select],
+    backend="acp",
+    workspace="",
+    agent="",
+    realtime_model=Some("qwen-audio-3.1-realtime-plus"),
+    realtime_voice=Some("longanqian_v3.1"),
+    acp_model=Some("opencode/deepseek-v4.1-flash-free"),
+  )
+  let wire = @protocol.encode_client_event(event)
+  match wire {
+    @json.Json::Object(map) => {
+      assert_eq(
+        map.get("realtimeModel"),
+        Some(@json.Json::string("qwen-audio-3.1-realtime-plus")),
+      )
+      assert_eq(
+        map.get("realtimeVoice"),
+        Some(@json.Json::string("longanqian_v3.1")),
+      )
+      assert_eq(
+        map.get("acpModel"),
+        Some(@json.Json::string("opencode/deepseek-v4.1-flash-free")),
+      )
+    }
+    _ => fail("hello must be an object")
+  }
+  let decoded = @protocol.decode_client_event(wire.stringify())
+  assert_eq(decoded, Some(event))
+}
+
+///|
+test "hello without model selections omits the keys and decodes as None" {
+  let event = @protocol.ClientEvent::Hello(
+    request_id="c-4",
+    protocol_version=@protocol.protocol_version,
+    capabilities=[],
+    backend="",
+    workspace="",
+    agent="",
+    realtime_model=None,
+    realtime_voice=None,
+    acp_model=None,
+  )
+  let wire = @protocol.encode_client_event_string(event)
+  assert_false(wire.contains("realtimeModel"))
+  assert_false(wire.contains("realtimeVoice"))
+  assert_false(wire.contains("acpModel"))
+  assert_eq(@protocol.decode_client_event(wire), Some(event))
+}
+
+///|
+test "hello with empty model fields normalizes to None" {
+  let raw = "{\"type\":\"session.hello\",\"requestId\":\"c-5\",\"protocolVersion\":\"0.7.0\",\"capabilities\":[],\"realtimeModel\":\"\",\"realtimeVoice\":\"\",\"acpModel\":\"\",\"futureKey\":true}"
+  let expected = @protocol.ClientEvent::Hello(
+    request_id="c-5",
+    protocol_version="0.7.0",
+    capabilities=[],
+    backend="",
+    workspace="",
+    agent="",
+    realtime_model=None,
+    realtime_voice=None,
+    acp_model=None,
+  )
+  // Unknown keys are ignored, not fatal.
+  assert_eq(@protocol.decode_client_event(raw), Some(expected))
+  let encoded = @protocol.encode_client_event(
+    @protocol.ClientEvent::Hello(
+      request_id="c-5",
+      protocol_version="0.7.0",
+      capabilities=[],
+      backend="",
+      workspace="",
+      agent="",
+      realtime_model=Some(""),
+      realtime_voice=Some(""),
+      acp_model=Some(""),
+    ),
+  )
+  assert_eq(@protocol.decode_client_event(encoded.stringify()), Some(expected))
+}
+
+///|
+test "model select capability is advertised" {
+  assert_true(
+    @protocol.all_capabilities().contains(@protocol.capability_model_select),
   )
 }
 

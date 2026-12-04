@@ -40,9 +40,9 @@ The goal is one orchestration core behind several ways to interact: text,
 voice, image, audio/video streaming, and sign language. Each has its own
 capabilities and events on the wire, and converges into one set of semantic
 events before the core. The core is designed as an orchestrator agent: it
-takes a goal, splits it into tasks, runs them through sub-agents — an LLM or
-an ACP agent — and tracks status and progress while the conversation
-continues. Text and voice work today; the full shape is on the
+takes a goal, splits it into tasks, runs them through ACP sub-agents, and
+tracks status and progress while the conversation continues. Text and voice
+work today; the full shape is on the
 [roadmap](#roadmap).
 
 ---
@@ -53,14 +53,15 @@ continues. Text and voice work today; the full shape is on the
   WebSocket; VAD and turn detection live in the gateway; barge-in clears
   playback immediately
 - **Background agent tasks**: say a task and the realtime model delegates it
-  through `delegate_task` to an LLM or ACP backend; the gateway confirms aloud,
+  through `delegate_task` to an ACP backend; the gateway confirms aloud,
   reports progress, and speaks the result in a later turn; the model can query
   or cancel tasks by voice
 - **Permission forwarding**: backend operations that need approval surface as
   client events with `allow_once` / `allow_task` / `allow_session` / `deny`
   plus timeouts; decisions are audited
-- **Pluggable backends**: `llm`, `acp`, or voice-only `none` — chosen per
-  session from `GET /api/backends`, not from config alone
+- **Pluggable backends**: `acp` or voice-only `none` — chosen per session from
+  `GET /api/backends`, not from config alone; the default is `acp` and falls
+  back to `none` when no agent is available
 - **Workspace selection**: browse the filesystem and pick the ACP agent's
   working directory per session
 - **Operational guards**: session cap and per-session task queues, startup
@@ -74,7 +75,7 @@ continues. Text and voice work today; the full shape is on the
 ### Prerequisites
 
 - MoonBit `0.1.20261104` or newer; make sure `moon version` works
-- A DashScope API key — realtime audio and the LLM backend share it
+- A DashScope API key for realtime audio
 - Optional: an ACP agent CLI such as `opencode` on `PATH`; without it the
   `acp` backend is simply absent
 
@@ -114,8 +115,8 @@ behavior in [docs/guides/](docs/guides/).
 
 ### Backends and permissions
 
-- `llm` delegates tasks to an OpenAI-compatible chat model; `acp` runs a real
-  agent process in the workspace you pick; `none` is voice-only.
+- `acp` runs a real agent process in the workspace you pick; `none` is
+  voice-only. The default is `acp` and degrades to `none` without an agent.
 - Backend and workspace are per-session choices made at the handshake;
   changing either means reconnecting.
 - Approval requests from the agent appear in the permission panel with four
@@ -126,7 +127,7 @@ Details: [docs/guides/client-tasks.md](docs/guides/client-tasks.md) and
 
 ### Smoke tools
 
-Three commands verify one upstream path each. They read only process
+Two commands verify one upstream path each. They read only process
 environment variables (not `config.env`) — inject the key first, then run:
 
 ```powershell
@@ -138,7 +139,6 @@ moon run cmd/dashscope-smoke --target native
 | --- | --- |
 | `cmd/dashscope-smoke` | TLS + auth connect, `session.update`, a text turn, interruption, audio up and down |
 | `cmd/dashscope-tools-probe` | The realtime model accepts `tools` and completes a function-call round trip |
-| `cmd/llm-smoke` | The LLM backend streams an answer from the OpenAI-compatible endpoint |
 
 They print event types and transcript text only; audio is counted, never
 printed, and the key is never printed.
@@ -149,7 +149,7 @@ printed, and the key is never printed.
 
 | Status | Direction | Item |
 | --- | --- | --- |
-| 🚧 | **Core engine** | Realtime voice conversation, task delegation, and the permission flow; the orchestrator agent splits a goal into dependent tasks and routes them to LLM or ACP sub-agents |
+| 🚧 | **Core engine** | Realtime voice conversation, task delegation, and the permission flow; the orchestrator agent splits a goal into dependent tasks and routes them to ACP sub-agents |
 | ⬜ | **Image input** | Clients send pictures into the session and the model can see and answer |
 | ⬜ | **Realtime video stream** | Picture and sound share one session; the model watches and listens at once |
 | ⬜ | **Sign language recognition** | Sign at the camera; it becomes timestamped text and joins the conversation like speech |

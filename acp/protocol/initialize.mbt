@@ -1093,13 +1093,8 @@ fn decode_agent_capabilities_fields(
   fields : Map[String, Json],
   path~ : String,
 ) -> AgentCapabilities raise ProtocolDecodeError {
-  protocol_reject_unknown(
-    fields,
-    [
-      "_meta", "loadSession", "promptCapabilities", "mcpCapabilities", "auth", "sessionCapabilities",
-    ],
-    prefix=path,
-  )
+  // Response decoding is lenient: ignore agent-specific extension keys while
+  // still validating every known field and its type (PATCHES.md #1).
   let load_session = init_nullable_bool(
     fields,
     "loadSession",

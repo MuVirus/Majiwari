@@ -157,6 +157,11 @@ pub extern "js" fn stop_track(track : MediaStreamTrack) =
 
 ///|
 #cfg(target="js")
+pub extern "js" fn track_label(track : MediaStreamTrack) -> String =
+  #| (track) => track.label || ""
+
+///|
+#cfg(target="js")
 pub extern "js" fn close_context(ctx : AudioContext) -> @js.Promise[Unit] =
   #| (ctx) => ctx.close()
 

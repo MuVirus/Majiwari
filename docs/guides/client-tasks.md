@@ -17,7 +17,7 @@
 
 - 完成 [client-voice.md](client-voice.md) 的握手
 - 握手 `capabilities` 里声明 `realtime.task`；需要权限界面再加 `realtime.permission`；需要选后端与目录就加 `realtime.backend`、`realtime.workspace`
-- 一个可用的 backend：`llm`（默认部署就有）或 `acp`（见 [opencode-acp.md](opencode-acp.md)）
+- 一个可用的 backend：`acp`（见 [opencode-acp.md](opencode-acp.md)）；没有 agent 时用 `none` 走纯语音
 
 ## 完成标准
 
@@ -35,7 +35,7 @@
 ```js
 // 配置了 MAJIWARI_AUTH_TOKEN 时带 Bearer 头，与 WS 用同一个 token
 const backends = await (await fetch("http://127.0.0.1:8787/api/backends", { headers })).json();
-// { default: "llm", backends: [{ id, label, requiresWorkspace }, ...] }
+// { default: "acp", backends: [{ id, label, requiresWorkspace }, ...] }
 ```
 
 - `id` 是稳定标识，只传 `id`，不能传命令或参数；`label` 只用于展示。

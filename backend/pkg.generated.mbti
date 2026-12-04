@@ -14,11 +14,9 @@ pub let acp_event_capacity : Int32
 
 pub fn acp_profile_named(String) -> @profiles.AcpAgentProfile?
 
+pub fn acp_profiles() -> Array[@profiles.AcpAgentProfile]
+
 pub let acp_protocol_version : Int32
-
-pub let default_llm_base_url : String
-
-pub let llm_event_capacity : Int32
 
 // Errors
 
@@ -59,34 +57,6 @@ pub fn AcpConfig::equal(Self, Self) -> Bool
 pub fn AcpConfig::from_profile(profile~ : @profiles.AcpAgentProfile, cwd~ : String, inherit_env~ : Bool, command_override~ : String?, args_override~ : Array[String]?, model_override~ : String?) -> Self
 pub fn AcpConfig::not_equal(Self, Self) -> Bool
 pub fn AcpConfig::to_repr(Self) -> @debug.Repr
-
-pub struct LlmBackend {
-  config : LlmConfig
-  mut closed : Bool
-  // private fields
-}
-pub fn LlmBackend::cancel(Self, String) -> Unit
-pub async fn LlmBackend::close(Self) -> Unit
-pub fn LlmBackend::config(Self) -> LlmConfig
-pub fn LlmBackend::new(LlmConfig) -> Self
-pub async fn LlmBackend::next_event(Self, String) -> @ports.BackendEvent?
-pub fn LlmBackend::respond_permission(Self, String, @ports.PermissionDecision) -> Unit
-pub fn LlmBackend::respond_tool(Self, String, String) -> Unit
-pub fn LlmBackend::run(Self) -> Unit
-pub async fn LlmBackend::submit(Self, String, String) -> Unit
-pub fn LlmBackend::warmup(Self) -> Unit
-pub impl @ports.BackendPort for LlmBackend
-
-#derive(Eq, @debug.Debug)
-pub(all) struct LlmConfig {
-  base_url : String
-  api_key : String
-  model : String
-  system_prompt : String
-}
-pub fn LlmConfig::equal(Self, Self) -> Bool
-pub fn LlmConfig::not_equal(Self, Self) -> Bool
-pub fn LlmConfig::to_repr(Self) -> @debug.Repr
 
 // Type aliases
 

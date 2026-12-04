@@ -10,6 +10,6 @@ license = "Apache-2.0"
 
 preferred_target = "native"
 
-supported_targets = "native"
+supported_targets = "native+js+wasm"
 
 description = "Wire types, JSON codec, version and capability constants"

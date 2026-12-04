@@ -1,12 +1,13 @@
 import {
   "moonbit-community/rabbita",
   "moonbit-community/rabbita/cmd",
+  "moonbit-community/rabbita/common",
   "moonbit-community/rabbita/html",
   "moonbit-community/rabbita/http",
   "moonbit-community/rabbita/js",
   "moonbit-community/rabbita/sub",
   "moonbit-community/rabbita/websocket",
-  "moonbitlang/core/json",
+  "MuVirus/client",
 }
 
 pkgtype(kind: "executable")

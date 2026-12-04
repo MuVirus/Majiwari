@@ -1,0 +1,125 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "MuVirus/client"
+
+import {
+  "moonbitlang/core/debug",
+  "moonbitlang/core/json",
+}
+
+// Values
+pub fn add_event_log(ClientState, String) -> Unit
+
+pub fn apply_event(ClientState, ServerEvent) -> Unit
+
+pub fn base64_decode(String) -> Bytes
+
+pub fn base64_encode(Bytes) -> String
+
+pub fn copy_state(ClientState) -> ClientState
+
+pub fn decode_server_event(String) -> ServerEvent
+
+pub fn encode_audio_append(data~ : String, sample_rate~ : Int32, channels~ : Int32) -> @json.Json
+
+pub fn encode_hello(request_id~ : String, capabilities~ : Array[String], backend~ : String, workspace~ : String, agent~ : String?, realtime_model? : String?, realtime_voice? : String?, acp_model? : String?) -> @json.Json
+
+pub fn encode_interrupt() -> @json.Json
+
+pub fn encode_permission_reply(request_id~ : String, decision~ : String) -> @json.Json
+
+pub fn encode_session_close() -> @json.Json
+
+pub fn encode_task_cancel(task_id~ : String) -> @json.Json?
+
+pub fn encode_text_input(text~ : String) -> @json.Json
+
+pub fn envelope_to_string(@json.Json) -> String
+
+pub fn find_task(ClientState, String) -> TaskEntry?
+
+pub fn initial_state() -> ClientState
+
+pub fn mark_closed(ClientState, String) -> Unit
+
+pub fn mark_connected(ClientState) -> Unit
+
+pub fn mark_failed(ClientState, String) -> Unit
+
+pub let max_event_log : Int32
+
+pub fn permission_options() -> Array[String]
+
+pub fn start_connecting(ClientState) -> Unit
+
+// Errors
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) struct ClientState {
+  mut connection : ConnectionStatus
+  mut fatal : Bool
+  mut session_id : String
+  mut backend : String
+  mut agent : String
+  mut workspace : String
+  mut realtime_model : String
+  mut realtime_voice : String
+  mut acp_model : String
+  mut tasks : Array[TaskEntry]
+  mut transcript : Array[TranscriptEntry]
+  mut permission : PermissionState?
+  mut events : Array[String]
+  mut revision : Int32
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum ConnectionStatus {
+  Disconnected
+  Connecting
+  Connected
+  Failed
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct PermissionState {
+  id : String
+  text : String
+  timeout_ms : Int32
+  options : Array[String]
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum ServerEvent {
+  Ready(session_id~ : String, capabilities~ : Array[String], backend~ : String, workspace~ : String)
+  TaskUpdated(task_id~ : String, status~ : String, step~ : String, text~ : String)
+  TextDelta(role~ : String, text~ : String, is_final~ : Bool)
+  PermissionRequest(id~ : String, text~ : String, timeout_ms~ : Int32, options~ : Array[String])
+  PermissionResolved(id~ : String, decision~ : String, source~ : String)
+  PlaybackClear(reason~ : String)
+  AudioDelta(data~ : String)
+  SessionClosed(reason~ : String)
+  ErrorEvent(code~ : String, message~ : String, retryable~ : Bool)
+  Unknown(kind~ : String)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct TaskEntry {
+  task_id : String
+  status : String
+  step : String
+  text : String
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct TranscriptEntry {
+  role : String
+  text : String
+  closed : Bool
+}
+
+// Type aliases
+
+// Traits
+pub(open) trait Transport {
+  fn send(Self, String) -> Unit
+}

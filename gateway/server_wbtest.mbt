@@ -108,25 +108,35 @@ async test "Workspaces disabled has no default" {
 
 ///|
 test "BackendCatalog resolves defaults and rejects unknown ids" {
-  let catalog = BackendCatalog::new("llm", [
-    { id: "llm", label: "LLM", requires_workspace: false, },
+  let catalog = BackendCatalog::new("acp", [
     { id: "acp", label: "ACP", requires_workspace: true, },
     { id: "none", label: "none", requires_workspace: false, },
   ])
-  assert_eq(catalog.default_id(), "llm")
+  assert_eq(catalog.default_id(), "acp")
   match catalog.resolve("") {
-    Ok(entry) => assert_eq(entry.id, "llm")
+    Ok(entry) => assert_eq(entry.id, "acp")
     Err(_) => fail("an empty id should select the default")
   }
-  match catalog.resolve("acp") {
-    Ok(entry) => assert_true(entry.requires_workspace)
-    Err(_) => fail("acp should be available")
+  match catalog.resolve("none") {
+    Ok(entry) => assert_false(entry.requires_workspace)
+    Err(_) => fail("none should be available")
   }
   match catalog.resolve("ghost") {
     Ok(_) => fail("an unknown backend must be rejected")
     Err(_) => ()
   }
   assert_true(catalog.any_requires_workspace())
+}
+
+///|
+test "BackendCatalog without an agent defaults to none" {
+  let catalog = BackendCatalog::disabled()
+  assert_eq(catalog.default_id(), "none")
+  match catalog.resolve("") {
+    Ok(entry) => assert_eq(entry.id, "none")
+    Err(_) => fail("an empty id should select the voice-only default")
+  }
+  assert_false(catalog.any_requires_workspace())
 }
 
 ///|
@@ -138,9 +148,32 @@ test "BackendCatalog payload lists ids and workspace requirements" {
   assert_eq(
     catalog.payload(),
     @json.parse(
-      "{\"default\":\"none\",\"backends\":[{\"id\":\"none\",\"label\":\"none\",\"requiresWorkspace\":false}]}",
+      "{\"default\":\"none\",\"backends\":[{\"id\":\"none\",\"label\":\"none\",\"requiresWorkspace\":false}],\"agentDefault\":\"\",\"agents\":[]}",
     ),
   )
+}
+
+///|
+test "AgentCatalog resolves defaults and rejects unknown ids" {
+  let catalog = AgentCatalog::new("opencode", [
+    { id: "opencode", label: "opencode", },
+    { id: "codebuddy", label: "codebuddy", },
+  ])
+  assert_eq(catalog.default_id(), "opencode")
+  assert_eq(catalog.entries().length(), 2)
+  match catalog.resolve("") {
+    Ok(id) => assert_eq(id, "opencode")
+    Err(_) => fail("an empty id should select the default agent")
+  }
+  match catalog.resolve("codebuddy") {
+    Ok(id) => assert_eq(id, "codebuddy")
+    Err(_) => fail("a listed agent should be available")
+  }
+  match catalog.resolve("ghost") {
+    Ok(_) => fail("an unknown agent must be rejected")
+    Err(_) => ()
+  }
+  assert_true(AgentCatalog::disabled().is_empty())
 }
 
 ///|
@@ -233,7 +266,12 @@ async test "static path with multiple separators" {
   @fs.mkdir(base + "/web/dist", recursive=true, allow_existing=true)
   @fs.write_text(base + "/web/dist/index.html", "ok")
   let root = base + "/web/dist"
-  let unused_factory : ProviderFactory = fn(_session_id, _tools) {
+  let unused_factory : ProviderFactory = fn(
+    _session_id,
+    _tools,
+    _model,
+    _voice,
+  ) {
     Err({
       code: @protocol.ErrorCode::ProviderUnavailable,
       message: "unused",

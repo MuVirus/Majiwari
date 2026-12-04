@@ -9,23 +9,11 @@ import {
   "moonbitlang/core/async",
   "moonbitlang/core/async/aqueue",
   "moonbitlang/core/debug",
-  "moonbitlang/core/async/http",
-  "moonbitlang/core/encoding/utf8",
-  "moonbitlang/core/json",
   "MuVirus/ports",
   "MuVirus/protocol",
 }
 
 supported_targets = "native"
-
-import {
-  "moonbitlang/core/async",
-  "moonbitlang/core/async/http",
-  "moonbitlang/core/async/socket",
-  "moonbitlang/core/encoding/utf8",
-  "MuVirus/ports",
-  "MuVirus/protocol",
-} for "test"
 
 options(
   "allow-experimental-packages": [

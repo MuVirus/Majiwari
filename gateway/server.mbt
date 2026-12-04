@@ -2,19 +2,23 @@
 /// Opens one upstream session for a client session.
 ///
 /// The second argument is the tool list the gateway wants registered, or `None`
-/// when no backend is configured. `cmd/` supplies this so `gateway/` never
-/// imports a provider package.
-pub type ProviderFactory = async (String, Json?) -> Result[
+/// when no backend is configured. The last two are the per-session realtime
+/// model and voice overrides (`""` means the process default). `cmd/` supplies
+/// this so `gateway/` never imports a provider package.
+pub type ProviderFactory = async (String, Json?, String, String) -> Result[
   &@ports.RealtimeProvider,
   @ports.ProviderFailure,
 ]
 
 ///|
 /// Opens one agent backend for a client session. The arguments are the session
-/// id, the resolved backend id, and the resolved working directory (`""` when
-/// the backend does not use one). `None` means the deployment has no backend and
-/// `delegate_task` is not offered to the model.
-pub type BackendFactory = async (String, String, String) -> Result[
+/// id, the resolved backend id, the resolved working directory (`""` when the
+/// backend does not use one), the resolved ACP agent profile id (`""` when the
+/// backend is not `acp` or the deployment has no agent catalog), and the
+/// per-session ACP model override (`""` means the process default). `None`
+/// means the deployment has no backend and `delegate_task` is not offered to
+/// the model.
+pub type BackendFactory = async (String, String, String, String, String) -> Result[
   &@ports.BackendPort,
   @ports.ProviderFailure,
 ]
@@ -42,6 +46,7 @@ pub async fn run_gateway(
   auth_token~ : String = "",
   workspaces~ : Workspaces = Workspaces::disabled(),
   backends~ : BackendCatalog = BackendCatalog::disabled(),
+  selections~ : SelectionCatalog = SelectionCatalog::disabled(),
 ) -> Unit {
   let addr = @socket.Addr::parse(bind)
   let server = @http.Server(addr)
@@ -61,6 +66,7 @@ pub async fn run_gateway(
         auth_token~,
         workspaces~,
         backends~,
+        selections~,
       )
     (Some(backend), None) =>
       serve(
@@ -75,6 +81,7 @@ pub async fn run_gateway(
         auth_token~,
         workspaces~,
         backends~,
+        selections~,
       )
     (None, Some(root)) =>
       serve(
@@ -89,6 +96,7 @@ pub async fn run_gateway(
         auth_token~,
         workspaces~,
         backends~,
+        selections~,
       )
     (None, None) =>
       serve(
@@ -102,6 +110,7 @@ pub async fn run_gateway(
         auth_token~,
         workspaces~,
         backends~,
+        selections~,
       )
   }
 }
@@ -122,12 +131,13 @@ pub async fn serve(
   auth_token~ : String = "",
   workspaces~ : Workspaces = Workspaces::disabled(),
   backends~ : BackendCatalog = BackendCatalog::disabled(),
+  selections~ : SelectionCatalog = SelectionCatalog::disabled(),
 ) -> Unit {
   let limiter = SessionLimiter::new(max_sessions)
   server.run_forever((request, conn) => {
     let path = route_path(request.path)
     match (request.meth, path) {
-      (Get, "/api/health") => handle_health(conn, limiter)
+      (Get, "/api/health") => handle_health(conn, limiter, selections)
       (Get, "/api/backends") =>
         if !request_authorized(request.path, request.headers, auth_token) {
           respond(
@@ -175,12 +185,13 @@ pub async fn serve(
                 progress_announce_ms,
                 workspaces,
                 backends,
+                selections,
                 open_backend=backend,
               )
             None =>
               handle_realtime(
                 request, conn, open_provider, limiter, max_tasks_per_session, max_running_tasks,
-                progress_flush_ms, progress_announce_ms, workspaces, backends,
+                progress_flush_ms, progress_announce_ms, workspaces, backends, selections,
               )
           }
         }
@@ -342,8 +353,15 @@ async fn respond(
 async fn handle_health(
   conn : @http.ServerConnection,
   limiter : SessionLimiter,
+  selections : SelectionCatalog,
 ) -> Unit {
-  respond(conn, 200, "OK", "application/json", health_json(limiter~))
+  respond(
+    conn,
+    200,
+    "OK",
+    "application/json",
+    health_json(limiter~, selections~),
+  )
 }
 
 ///|
@@ -457,6 +475,7 @@ async fn handle_realtime(
   progress_announce_ms : Int32,
   workspaces : Workspaces,
   backends : BackendCatalog,
+  selections : SelectionCatalog,
   open_backend? : BackendFactory,
 ) -> Unit {
   let ws = @websocket.from_http_server(request, conn) catch {
@@ -482,10 +501,18 @@ async fn handle_realtime(
             capabilities~,
             backend~,
             workspace~,
+            agent~,
+            realtime_model~,
+            realtime_voice~,
+            acp_model~,
           ),
         ),
       ),
-    ) => (request_id, protocol_version, capabilities, backend, workspace)
+    ) =>
+      (
+        request_id, protocol_version, capabilities, backend, workspace, agent, realtime_model,
+        realtime_voice, acp_model,
+      )
     Some(Ok(_)) => {
       send_error(
         ws,
@@ -502,6 +529,10 @@ async fn handle_realtime(
     client_capabilities,
     requested_backend,
     requested_workspace,
+    requested_agent,
+    requested_model,
+    requested_voice,
+    requested_acp_model,
   ) = hello
   if !@protocol.is_compatible_version(protocol_version) {
     send_error(
@@ -512,6 +543,32 @@ async fn handle_realtime(
     )
     return
   }
+  // Per-session selections are honored only when the client declares the
+  // capability. Old clients keep the process defaults exactly as before.
+  let (realtime_model, realtime_voice) = if client_capabilities.contains(
+      @protocol.capability_model_select,
+    ) {
+    match
+      selections.resolve(
+        requested_model.unwrap_or(""),
+        requested_voice.unwrap_or(""),
+      ) {
+      Ok(pair) => pair
+      Err(message) => {
+        send_error(ws, @protocol.ErrorCode::InvalidEvent, message, false)
+        return
+      }
+    }
+  } else {
+    ("", "")
+  }
+  let acp_model = if client_capabilities.contains(
+      @protocol.capability_model_select,
+    ) {
+    requested_acp_model.unwrap_or("")
+  } else {
+    ""
+  }
   let backend_entry = match backends.resolve(requested_backend) {
     Ok(entry) => entry
     Err(message) => {
@@ -520,13 +577,26 @@ async fn handle_realtime(
     }
   }
   // A workspace is only meaningful for backends that touch the filesystem. For
-  // `llm` and `none` the requested value is ignored so a stale client setting
+  // `none` the requested value is ignored so a stale client setting
   // never blocks a session.
   let workspace = if backend_entry.requires_workspace {
     match workspaces.resolve(requested_workspace) {
       Ok(path) => path
       Err(message) => {
         send_error(ws, @protocol.ErrorCode::WorkspaceDenied, message, false)
+        return
+      }
+    }
+  } else {
+    ""
+  }
+  // Agent selection is acp-only. Deployments without an advertised catalog
+  // keep their old behavior: a client that omits `agent` still connects.
+  let agent_id = if backend_entry.id == "acp" && !backends.agents.is_empty() {
+    match backends.agents.resolve(requested_agent) {
+      Ok(id) => id
+      Err(message) => {
+        send_error(ws, @protocol.ErrorCode::InvalidEvent, message, false)
         return
       }
     }
@@ -551,7 +621,8 @@ async fn handle_realtime(
   } else {
     match open_backend {
       Some(factory) =>
-        match factory(session_id, backend_entry.id, workspace) {
+        match
+          factory(session_id, backend_entry.id, workspace, agent_id, acp_model) {
           Ok(backend) => Some(backend)
           Err(failure) => {
             println(
@@ -568,7 +639,8 @@ async fn handle_realtime(
     Some(_) => Some(Json::array(task_tools()))
     None => None
   }
-  let provider = match open_provider(session_id, tools) {
+  let provider = match
+    open_provider(session_id, tools, realtime_model, realtime_voice) {
     Ok(provider) => provider
     Err(failure) => {
       match backend {

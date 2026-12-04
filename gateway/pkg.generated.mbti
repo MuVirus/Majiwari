@@ -29,9 +29,9 @@ pub let fs_entry_limit : Int32
 
 pub fn get_agent_task_status_tool() -> @json.Json
 
-pub fn health_json(limiter? : SessionLimiter) -> String
+pub fn health_json(limiter? : SessionLimiter, selections? : SelectionCatalog) -> String
 
-pub fn health_payload(limiter? : SessionLimiter) -> @json.Json
+pub fn health_payload(limiter? : SessionLimiter, selections? : SelectionCatalog) -> @json.Json
 
 pub fn is_absolute_path(String) -> Bool
 
@@ -53,18 +53,36 @@ pub async fn resolve_directory(String) -> Result[String, String]
 
 pub async fn roots_payload(String, Bool) -> @json.Json
 
-pub async fn run_gateway(String, async (String, @json.Json?) -> Result[&@ports.RealtimeProvider, @ports.ProviderFailure], open_backend? : async (String, String, String) -> Result[&@ports.BackendPort, @ports.ProviderFailure], static_root? : String, max_sessions? : Int32, max_tasks_per_session? : Int32, max_running_tasks? : Int32, progress_flush_ms? : Int32, progress_announce_ms? : Int32, auth_token? : String, workspaces? : Workspaces, backends? : BackendCatalog) -> Unit
+pub async fn run_gateway(String, async (String, @json.Json?, String, String) -> Result[&@ports.RealtimeProvider, @ports.ProviderFailure], open_backend? : async (String, String, String, String, String) -> Result[&@ports.BackendPort, @ports.ProviderFailure], static_root? : String, max_sessions? : Int32, max_tasks_per_session? : Int32, max_running_tasks? : Int32, progress_flush_ms? : Int32, progress_announce_ms? : Int32, auth_token? : String, workspaces? : Workspaces, backends? : BackendCatalog, selections? : SelectionCatalog) -> Unit
 
-pub async fn serve(@http.Server, async (String, @json.Json?) -> Result[&@ports.RealtimeProvider, @ports.ProviderFailure], open_backend? : async (String, String, String) -> Result[&@ports.BackendPort, @ports.ProviderFailure], static_root? : String, max_sessions? : Int32, max_tasks_per_session? : Int32, max_running_tasks? : Int32, progress_flush_ms? : Int32, progress_announce_ms? : Int32, auth_token? : String, workspaces? : Workspaces, backends? : BackendCatalog) -> Unit
+pub async fn serve(@http.Server, async (String, @json.Json?, String, String) -> Result[&@ports.RealtimeProvider, @ports.ProviderFailure], open_backend? : async (String, String, String, String, String) -> Result[&@ports.BackendPort, @ports.ProviderFailure], static_root? : String, max_sessions? : Int32, max_tasks_per_session? : Int32, max_running_tasks? : Int32, progress_flush_ms? : Int32, progress_announce_ms? : Int32, auth_token? : String, workspaces? : Workspaces, backends? : BackendCatalog, selections? : SelectionCatalog) -> Unit
 
 pub fn task_tools() -> Array[@json.Json]
 
 // Errors
 
 // Types and methods
+pub struct AgentCatalog {
+  default_id : String
+  entries : Array[AgentEntry]
+}
+pub fn AgentCatalog::default_id(Self) -> String
+pub fn AgentCatalog::disabled() -> Self
+pub fn AgentCatalog::entries(Self) -> Array[AgentEntry]
+pub fn AgentCatalog::is_empty(Self) -> Bool
+pub fn AgentCatalog::new(String, Array[AgentEntry]) -> Self
+pub fn AgentCatalog::payload(Self) -> @json.Json
+pub fn AgentCatalog::resolve(Self, String) -> Result[String, String]
+
+pub(all) struct AgentEntry {
+  id : String
+  label : String
+}
+
 pub struct BackendCatalog {
   default_id : String
   entries : Array[BackendEntry]
+  agents : AgentCatalog
 }
 pub fn BackendCatalog::any_requires_workspace(Self) -> Bool
 pub fn BackendCatalog::default_id(Self) -> String
@@ -72,7 +90,7 @@ pub fn BackendCatalog::disabled() -> Self
 pub fn BackendCatalog::entries(Self) -> Array[BackendEntry]
 pub fn BackendCatalog::find(Self, String) -> BackendEntry?
 pub fn BackendCatalog::json(Self) -> String
-pub fn BackendCatalog::new(String, Array[BackendEntry]) -> Self
+pub fn BackendCatalog::new(String, Array[BackendEntry], agents? : AgentCatalog) -> Self
 pub fn BackendCatalog::payload(Self) -> @json.Json
 pub fn BackendCatalog::resolve(Self, String) -> Result[BackendEntry, String]
 
@@ -95,6 +113,22 @@ pub struct FilesystemEntry {
   path : String
 }
 
+pub(all) struct RealtimeModelEntry {
+  id : String
+  voices : Array[String]
+}
+
+pub(all) struct SelectionCatalog {
+  realtime_models : Array[RealtimeModelEntry]
+  acp_models : Array[String]
+  default_realtime_model : String
+  default_realtime_voice : String
+}
+pub fn SelectionCatalog::disabled() -> Self
+pub fn SelectionCatalog::new(realtime_models~ : Array[RealtimeModelEntry], acp_models~ : Array[String], default_model? : String, default_voice? : String) -> Self
+pub fn SelectionCatalog::payload(Self) -> @json.Json
+pub fn SelectionCatalog::resolve(Self, String, String) -> Result[(String, String), String]
+
 pub struct SessionLimiter {
   max : Int32
   active : @ref.Ref[Int32]
@@ -114,8 +148,8 @@ pub fn Workspaces::new(String) -> Self
 pub async fn Workspaces::resolve(Self, String) -> Result[String, String]
 
 // Type aliases
-pub type BackendFactory = async (String, String, String) -> Result[&@ports.BackendPort, @ports.ProviderFailure]
+pub type BackendFactory = async (String, String, String, String, String) -> Result[&@ports.BackendPort, @ports.ProviderFailure]
 
-pub type ProviderFactory = async (String, @json.Json?) -> Result[&@ports.RealtimeProvider, @ports.ProviderFailure]
+pub type ProviderFactory = async (String, @json.Json?, String, String) -> Result[&@ports.RealtimeProvider, @ports.ProviderFailure]
 
 // Traits

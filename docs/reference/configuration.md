@@ -29,10 +29,10 @@
 
 | 键 | 默认值 | 含义 |
 | --- | --- | --- |
-| `DASHSCOPE_API_KEY` | 无，必填 | 实时音频和 LLM backend 共用 |
-| `MAJIWARI_REALTIME_MODEL` | `qwen-audio-3.1-realtime-plus` | 上游实时模型 |
+| `DASHSCOPE_API_KEY` | 无，必填 | 实时音频上游的鉴权 key |
+| `MAJIWARI_REALTIME_MODEL` | `qwen-audio-3.1-realtime-plus` | 上游实时模型，进程默认；可按会话用 `session.hello.realtimeModel` 覆盖 |
 | `MAJIWARI_REALTIME_ENDPOINT` | `wss://dashscope.aliyuncs.com/api-ws/v1/realtime` | 上游 WebSocket 地址 |
-| `MAJIWARI_REALTIME_VOICE` | `longanqian_v3.1` | 音色 |
+| `MAJIWARI_REALTIME_VOICE` | `longanqian_v3.1` | 音色，进程默认；可按会话用 `session.hello.realtimeVoice` 覆盖，且必须属于所选模型 |
 | `MAJIWARI_INSTRUCTIONS` | 见下文 | 发给实时模型的系统提示词 |
 
 `MAJIWARI_INSTRUCTIONS` 的默认值要求模型：把实际动作委派给 `delegate_task` 而不是假装完成；受理时先简短口头确认；用 `get_agent_task_status` 回答进度追问、用 `cancel_agent_task` 响应停止请求。覆盖它时会失去这些行为，自定义提示词需要自己重申。
@@ -48,31 +48,41 @@
 | `MAJIWARI_TASK_MAX_RUNNING` | `2` | 单会话同时执行的任务数，上限 8 |
 | `MAJIWARI_TASK_PROGRESS_SECONDS` | `60` | 长任务的语音进展播报间隔（秒）；`0` 关闭播报，任务结果始终播报 |
 | `MAJIWARI_AUTH_TOKEN` | 空，关闭 | 可选共享密钥，见下文「鉴权」 |
-| `MAJIWARI_BACKEND` | `llm` | 默认 backend，取值 `llm`、`acp`、`none`；只决定默认值，不限制客户端选择 |
-
-### LLM backend
-
-| 键 | 默认值 | 含义 |
-| --- | --- | --- |
-| `MAJIWARI_LLM_BASE_URL` | `https://dashscope.aliyuncs.com/compatible-mode/v1` | OpenAI 兼容 chat completions 地址 |
-| `MAJIWARI_LLM_MODEL` | `qwen-plus` | 委派任务用的对话模型 |
-| `MAJIWARI_LLM_SYSTEM` | `You are a concise voice assistant. Answer in one short sentence.` | backend 的系统提示词 |
+| `MAJIWARI_BACKEND` | `acp` | 默认 backend，取值 `acp`、`none`；只决定默认值，不限制客户端选择。未设置且没有可用 ACP agent 时回退为 `none` |
 
 ### ACP backend
 
 | 键 | 默认值 | 含义 |
 | --- | --- | --- |
-| `MAJIWARI_ACP_AGENT` | `opencode` | ACP agent profile 名；内置 `opencode`，未知值拒绝启动 |
+| `MAJIWARI_ACP_AGENT` | `opencode` | 默认的 ACP agent profile 名；内置 `opencode` 和 `codebuddy`，未知值拒绝启动。客户端可在 `session.hello.agent` 按会话覆盖 |
 | `MAJIWARI_ACP_COMMAND` | profile 的 command（`opencode`） | agent CLI。不可用时 `acp` 不进 backend 列表；`MAJIWARI_BACKEND=acp` 时网关拒绝启动 |
-| `MAJIWARI_ACP_MODE` | `acp` | 传给 agent CLI 的子命令 |
+| `MAJIWARI_ACP_MODE` | profile 的 args（`opencode`: acp；`codebuddy`: --acp） | 传给 agent CLI 的子命令 |
 | `MAJIWARI_ACP_CWD` | 网关启动目录 | agent 的默认工作目录，支持 `~` 前缀；必须是绝对路径且已存在，与 Majiwari 自身的启动目录无关 |
-| `MAJIWARI_ACP_MODEL` | profile 的默认 model（空，agent 自己的默认值） | agent 使用的模型 |
+| `MAJIWARI_ACP_MODEL` | profile 的默认 model（空，agent 自己的默认值） | agent 使用的模型，进程默认；可按会话用 `session.hello.acpModel` 覆盖 |
 
-`MAJIWARI_ACP_AGENT` 选中的 profile 提供 command、args、默认 model 与进度 `_meta` 键；`MAJIWARI_ACP_COMMAND`、`MAJIWARI_ACP_MODE`、`MAJIWARI_ACP_MODEL` 覆盖其中对应项。
+`MAJIWARI_ACP_AGENT` 选中的 profile 提供 command、args、默认 model 与进度 `_meta` 键；`MAJIWARI_ACP_COMMAND`、`MAJIWARI_ACP_MODE`、`MAJIWARI_ACP_MODEL` 覆盖其中对应项。环境变量只定义默认 profile 与覆盖值：`GET /api/backends` 公布可选的 profile id 和 `agentDefault`，Web 客户端选择 `acp` backend 时可用下拉框按会话切换 agent，选中的 id 经 `session.hello.agent` 传回网关；未发送该字段的客户端沿用默认 profile。环境变量的覆盖值对所有 profile 生效。
 
 `MAJIWARI_ACP_CWD` 只是默认值；客户端可以在 `session.hello.workspace` 里为每个会话选择其他目录。建议显式设置 `MAJIWARI_ACP_MODEL`：agent CLI 的默认模型可能是限流的免费模型，任务会停在看不见尽头的 provider 重试里。
 
 ACP 会话的生命周期、权限请求和目录校验见 [../design/acp.md](../design/acp.md)。
+
+## 进程级与按会话
+
+下表区分「进程启动时决定」和「握手时按会话决定」。只有客户端声明 `realtime.model-select` 时，三个新字段才生效；未声明或字段为空时继续使用进程默认。完整 wire 规则见 [../contract/](../contract/)。
+
+| 项 | 进程级来源 | 按会话覆盖 |
+| --- | --- | --- |
+| 实时模型 | `MAJIWARI_REALTIME_MODEL` | `session.hello.realtimeModel` |
+| 实时音色 | `MAJIWARI_REALTIME_VOICE` | `session.hello.realtimeVoice` |
+| ACP 模型 | `MAJIWARI_ACP_MODEL` | `session.hello.acpModel` |
+| ACP agent | `MAJIWARI_ACP_AGENT` | `session.hello.agent` |
+| ACP 工作目录 | `MAJIWARI_ACP_CWD` | `session.hello.workspace` |
+| API key | `DASHSCOPE_API_KEY` | 无 |
+| 上游地址 | `MAJIWARI_REALTIME_ENDPOINT` | 无 |
+| ACP 命令与参数 | `MAJIWARI_ACP_COMMAND` / `MAJIWARI_ACP_MODE` | 无 |
+| 提示词与任务上限 | `MAJIWARI_INSTRUCTIONS` / `MAJIWARI_MAX_TASKS` / `MAJIWARI_TASK_MAX_RUNNING` | 无 |
+
+不进入 wire 的项不会出现在 `GET /api/health`：那里只公布模型与音色的 id、以及 ACP 模型建议值，不含 key、地址、命令或参数。
 
 ## 启动校验
 
@@ -85,9 +95,9 @@ ACP 会话的生命周期、权限请求和目录校验见 [../design/acp.md](..
 | `MAJIWARI_MAX_SESSIONS must be a positive integer` | 同类的上限键不是正整数 |
 | `MAJIWARI_TASK_MAX_RUNNING must be at most 8` | 超过 8 |
 | `MAJIWARI_WEB_ROOT does not exist` | 静态目录不存在 |
-| `MAJIWARI_BACKEND must be llm, acp, or none` | 默认 backend 非法 |
+| `MAJIWARI_BACKEND must be acp or none` | 默认 backend 非法 |
 | `MAJIWARI_ACP_CWD must be an absolute path` 或 `does not exist` | ACP 默认目录非法 |
-| `MAJIWARI_ACP_COMMAND was not found` | 默认 backend 是 `acp`，但命令不可用 |
+| `MAJIWARI_ACP_COMMAND was not found; install the agent CLI or set MAJIWARI_ACP_COMMAND to its full path` | 显式配置 `MAJIWARI_BACKEND=acp`，但 agent 命令不可用（未配置时回退 `none`，不拒绝启动） |
 
 ## 鉴权
 
@@ -100,4 +110,4 @@ ACP 会话的生命周期、权限请求和目录校验见 [../design/acp.md](..
 
 ## 冒烟工具不读这里
 
-`cmd/` 下的三个工具只读进程环境变量，不读 `config.env`。它们的专属键（`MAJIWARI_SMOKE_*`、`MAJIWARI_PROBE_*`、`MAJIWARI_LLM_QUESTION`）见 [../guides/getting-started.md](../guides/getting-started.md) 的无浏览器验证一节。
+`cmd/` 下的两个工具只读进程环境变量，不读 `config.env`。它们的专属键（`MAJIWARI_SMOKE_*`、`MAJIWARI_PROBE_*`）见 [../guides/getting-started.md](../guides/getting-started.md) 的无浏览器验证一节。

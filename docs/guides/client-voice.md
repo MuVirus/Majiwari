@@ -49,7 +49,7 @@ const health = await (await fetch("http://127.0.0.1:8787/api/health")).json();
 console.log(health.protocolVersion, health.capabilities);
 ```
 
-`node check.mjs` 成功标志：打印 `0.6.5` 和能力数组，其中包含本篇需要的 `realtime.audio-in`、`realtime.audio-out`、`realtime.interrupt`、`realtime.playback-clear`。
+`node check.mjs` 成功标志：打印 `0.7.0` 和能力数组，其中包含本篇需要的 `realtime.audio-in`、`realtime.audio-out`、`realtime.interrupt`、`realtime.playback-clear`。
 
 ### 3. 握手
 
@@ -65,7 +65,7 @@ ws.on("open", () => {
   ws.send(JSON.stringify({
     type: "session.hello",
     requestId: "c-1",
-    protocolVersion: "0.6.5",
+    protocolVersion: "0.7.0",
     capabilities: [
       "realtime.audio-in",
       "realtime.audio-out",

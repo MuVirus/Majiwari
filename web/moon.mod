@@ -16,4 +16,5 @@ description = "Browser client compiled from MoonBit to generated JS"
 
 import {
   "moonbit-community/rabbita@0.17.2",
+  "MuVirus/client@0.1.1",
 }

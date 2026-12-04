@@ -11,7 +11,7 @@
 ## 决定
 
 1. 删除 `docs/` 下全部 `AGENTS.md` 登记文件（6 个）。索引职能归 [../README.md](../README.md) 的文档地图，断链由检查脚本的链接检查兜底。
-2. 设计内容合并进 [design/](../design/) 目录：README 总览 + realtime.md（provider 适配）+ backend.md + 已验证 wire 参考（dashscope.md、acp.md、llm.md）；`backends/`、`providers/` 目录取消。
+2. 设计内容合并进 [design/](../design/) 目录：README 总览 + realtime.md（provider 适配）+ backend.md + 已验证 wire 参考（dashscope.md、acp.md）；`backends/`、`providers/` 目录取消。原 llm.md 已随 LLM backend 移除，见 [0009](0009-remove-llm-backend.md)。
 3. 新增 [glossary.md](../reference/glossary.md) 作为术语的唯一权威定义位置；新术语先登记到术语表再使用。
 4. `scripts/check-docs.mbtx` 瘦身：保留链接与锚点、代码块语言、决策状态行、根 README 双语配对四项检查；删除目录登记检查与 guide 五段式检查。
 5. guide 五段式降级为可选模板（`.agents/skills/write-docs/references/guide.md`），不再强制，也不再限制约 80 行。

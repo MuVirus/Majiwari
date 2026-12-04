@@ -1,10 +1,10 @@
 ///|
 /// The protocol version this package implements.
 ///
-/// Additive changes bump the patch; reserve minor bumps for coordinated
-/// milestones. Any breaking change to a client-visible event or field bumps the
-/// major. See `docs/contract.md`.
-pub let protocol_version : String = "0.6.5"
+/// While 0.x: patch is an internal fix with no wire change; minor is any
+/// client-visible change, including breaking removals (migration documented in
+/// `docs/contract/`); major is reserved for a stable 1.0.
+pub let protocol_version : String = "0.7.0"
 
 ///|
 /// Capability IDs are the only stable feature check for clients.
@@ -48,11 +48,24 @@ pub let capability_workspace : String = "realtime.workspace"
 pub let capability_backend : String = "realtime.backend"
 
 ///|
+/// The client may choose an ACP agent profile in `session.hello.agent` from
+/// the catalog served by `GET /api/backends`. An empty id selects the
+/// deployment default. Other backends ignore the field.
+pub let capability_agent_select : String = "realtime.agent-select"
+
+///|
+/// The client may select a realtime model, voice, and ACP model per session in
+/// `session.hello`. Values are only honored when this capability is declared;
+/// omitted or empty values keep the process defaults. Enumerations come from
+/// `GET /api/health`.
+pub let capability_model_select : String = "realtime.model-select"
+
+///|
 pub fn all_capabilities() -> Array[String] {
   [
     capability_session, capability_audio_in, capability_audio_out, capability_text_in,
     capability_interrupt, capability_playback_clear, capability_task, capability_permission,
-    capability_workspace, capability_backend,
+    capability_workspace, capability_backend, capability_agent_select, capability_model_select,
   ]
 }
 
@@ -137,12 +150,21 @@ pub(all) enum ClientEvent {
   /// `workspace` selects the agent working directory. An empty string asks for
   /// the deployment default. Any other value must be an absolute, existing
   /// directory; it is only used by backends that need a filesystem.
+  /// `agent` selects an ACP agent profile from `GET /api/backends`; an empty
+  /// string asks for the deployment default. It is only used by `acp`.
+  /// `realtime_model` / `realtime_voice` / `acp_model` are optional per-session
+  /// overrides. A missing or empty value asks for the process default. They are
+  /// honored only when `realtime.model-select` is declared.
   Hello(
     request_id~ : String,
     protocol_version~ : String,
     capabilities~ : Array[String],
     backend~ : String,
     workspace~ : String,
+    agent~ : String,
+    realtime_model~ : String?,
+    realtime_voice~ : String?,
+    acp_model~ : String?,
   )
   AudioAppend(
     data~ : String,

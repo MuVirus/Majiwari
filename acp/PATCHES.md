@@ -285,9 +285,18 @@ Agent-specific launch data now lives in this fork as a pure-data package,
 `MuVirus/acp/profiles` (`profiles.mbt`, `profiles_test.mbt`): `AcpAgentProfile`
 holds `name`, `command`, `args`, an optional `model`, extra `env` entries, and
 `progress_meta_keys`. The built-in `opencode` profile declares command
-`opencode`, args `["acp"]`, and `progress_meta_keys = ["opencode/retry"]`;
-`profile_named` resolves an id and returns `None` for unknown agents. The
-package does no IO, spawns nothing, and does not depend on `backend/`.
+`opencode`, args `["acp"]`, and `progress_meta_keys = ["opencode/retry"]`.
+`builtin_profiles()` returns the built-ins as data; `profile_named_in(profiles,
+name)` looks an id up in any caller-supplied list, and `profile_named` just
+delegates to it over `builtin_profiles()` — no per-agent `if` branch, so adding
+an agent that only needs launch defaults is a new array entry. Unknown agents
+return `None`. The package does no IO, spawns nothing, and does not depend on
+`backend/`. Profiles are one file per agent: the built-in `opencode` profile
+lives in `profiles/opencode.mbt`, the built-in `codebuddy` profile (command
+`codebuddy`, args `["--acp"]`, no progress meta keys) in
+`profiles/codebuddy.mbt`, while `profiles.mbt` holds the shared type and lookup
+helpers. A new agent is normally a new `profiles/<agent>.mbt` file plus one
+entry in `builtin_profiles()`; `moon.pkg` needs no change.
 
 This is decision 4 of ADR 0007: adding an agent is normally a new profile, not
 a new client module; only code-level behavior warrants `agent-<name>/`.
@@ -296,9 +305,13 @@ a new client module; only code-level behavior warrants `agent-<name>/`.
 wiring selects the profile by `MAJIWARI_ACP_AGENT`.
 
 Locked by `acp/profiles/profiles_test.mbt`: `opencode profile carries the
-launch defaults as pure data` and `profile lookup finds opencode and rejects
-unknown ids`; and `backend/acp_wbtest.mbt`: `acp maps only the progress meta
-keys named by the profile`.
+launch defaults as pure data`, `profile lookup finds opencode and rejects
+unknown ids`, `builtin profiles expose opencode as data`, `profile lookup finds
+the right entry in builtin profiles`, `profile lookup works over a
+caller-supplied array`, `codebuddy profile carries the verified ACP launch
+defaults as pure data`, and `profile lookup finds codebuddy with the verified
+command and args`; and `backend/acp_wbtest.mbt`: `acp maps only the progress
+meta keys named by the profile`.
 
 ## 16. Failable APIs use `T raise E`
 
@@ -331,6 +344,25 @@ Effect: `moon check --target native` reports 0 errors and 0
 `result_error_return` warnings; `.mbti` interfaces regenerated via `moon info`;
 `moon test --target native` 821/821, `moon test -p gateway --target native`
 65/65.
+
+## 17. Lenient agent capability decoding
+
+`protocol/initialize.mbt`: `decode_agent_capabilities_fields` no longer calls
+`protocol_reject_unknown`, so agent-specific extra keys in an `initialize`
+response's `agentCapabilities` object — CodeBuddy's `delegateToolsSupport`,
+`mainAgentSupport`, `multitaskSupport`, and any other extension — are ignored.
+This applies the response-decoding policy of #1 to this decoder; request
+parameter decoding stays strict. Known fields (`loadSession`,
+`promptCapabilities`, `mcpCapabilities`, `auth`, `sessionCapabilities`) and
+their types are still validated by the `init_nullable_*` helpers, and `_meta`
+still parses. Without this change CodeBuddy's handshake failed with
+`ClientConnectionReplyMismatch(actual="malformed_result")`.
+
+Locked by `protocol/initialize_test.mbt`: `agent capabilities ignore CodeBuddy
+extension fields` decodes the three CodeBuddy keys plus a nonsense key and
+asserts the known fields survive. A real `codebuddy --acp` handshake through
+the client then completes both `initialize` (protocol version 1) and
+`session/new` (session id, `mcpServers: []`).
 
 ## Windows test portability
 

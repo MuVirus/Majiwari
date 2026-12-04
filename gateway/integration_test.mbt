@@ -11,6 +11,9 @@ struct FakeProvider {
   mut interrupted : Bool
   tool_results : Array[(String, String, Bool)]
   mut tools : Json?
+  /// Overrides passed by the gateway at session start.
+  mut model : String
+  mut voice : String
   events : @aqueue.Queue[@ports.RealtimeEvent?]
 }
 
@@ -23,6 +26,8 @@ fn FakeProvider::new() -> FakeProvider {
     interrupted: false,
     tool_results: [],
     tools: None,
+    model: "",
+    voice: "",
     events: @aqueue.Queue(kind=Blocking(16)),
   }
 }
@@ -111,8 +116,10 @@ pub impl @ports.RealtimeProvider for FakeProvider with fn output_sample_rate(
 
 ///|
 fn fake_factory(provider : FakeProvider) -> @gateway.ProviderFactory {
-  fn(_session_id, tools) {
+  fn(_session_id, tools, model, voice) {
     provider.tools = tools
+    provider.model = model
+    provider.voice = voice
     Ok(provider as &@ports.RealtimeProvider)
   }
 }
@@ -318,16 +325,15 @@ pub impl @ports.BackendPort for FakeBackend with fn close(_self) {
 
 ///|
 fn fake_backend_factory(backend : FakeBackend) -> @gateway.BackendFactory {
-  fn(_session_id, _backend_id, _workspace) {
+  fn(_session_id, _backend_id, _workspace, _agent, _model) {
     Ok(backend as &@ports.BackendPort)
   }
 }
 
 ///|
-/// The catalog used by tests: all three ids exist, `acp` needs a workspace.
+/// The catalog used by tests: both ids exist, `acp` needs a workspace.
 fn test_backends(default_id : String) -> @gateway.BackendCatalog {
   @gateway.BackendCatalog::new(default_id, [
-    { id: "llm", label: "LLM", requires_workspace: false, },
     { id: "acp", label: "ACP", requires_workspace: true, },
     { id: "none", label: "none", requires_workspace: false, },
   ])
@@ -367,6 +373,10 @@ async fn hello(ws : @websocket.Conn) -> Unit {
       ],
       backend="",
       workspace="",
+      agent="",
+      realtime_model=None,
+      realtime_voice=None,
+      acp_model=None,
     ),
   )
 }
@@ -385,6 +395,10 @@ async fn hello_with_permission(ws : @websocket.Conn) -> Unit {
       ],
       backend="",
       workspace="",
+      agent="",
+      realtime_model=None,
+      realtime_voice=None,
+      acp_model=None,
     ),
   )
 }
@@ -446,7 +460,7 @@ async fn with_gateway_backend(
             server,
             fake_factory(provider),
             open_backend=fake_backend_factory(backend),
-            backends=test_backends("llm"),
+            backends=test_backends("acp"),
             progress_flush_ms=flush,
             max_running_tasks=runners,
             progress_announce_ms=announce,
@@ -455,7 +469,7 @@ async fn with_gateway_backend(
           @gateway.serve(
             server,
             fake_factory(provider),
-            backends=test_backends("llm"),
+            backends=test_backends("acp"),
             progress_flush_ms=flush,
             max_running_tasks=runners,
             progress_announce_ms=announce,
@@ -471,6 +485,9 @@ async fn with_gateway_backend(
 
 ///|
 async test "handshake returns ready with negotiated capabilities" {
+  // Old-style hello: none of the three model fields and no
+  // `realtime.model-select` capability. This is the compatibility lock for
+  // clients that predate v0.7.0.
   let provider = FakeProvider::new()
   with_gateway(provider, async fn(ws) {
     hello(ws)
@@ -520,6 +537,10 @@ async test "unsupported major version is rejected" {
         capabilities=[],
         backend="",
         workspace="",
+        agent="",
+        realtime_model=None,
+        realtime_voice=None,
+        acp_model=None,
       ),
     )
     match read_event(ws) {
@@ -1578,9 +1599,14 @@ async fn with_gateway_custom(
   auth_token : String,
   body : async (Int32) -> Unit,
   open_backend? : @gateway.BackendFactory,
+  selections? : @gateway.SelectionCatalog,
 ) -> Unit {
   let server = @http.Server(@socket.Addr::parse("127.0.0.1:0"))
   let port = server.local_addr().port
+  let catalog = match selections {
+    Some(value) => value
+    None => @gateway.SelectionCatalog::disabled()
+  }
   @async.with_task_group() <| group => {
     group.spawn_bg(no_wait=true) <| () => {
       match open_backend {
@@ -1592,6 +1618,7 @@ async fn with_gateway_custom(
             backends~,
             auth_token~,
             open_backend=factory,
+            selections=catalog,
           )
         None =>
           @gateway.serve(
@@ -1600,6 +1627,7 @@ async fn with_gateway_custom(
             workspaces~,
             backends~,
             auth_token~,
+            selections=catalog,
           )
       }
     }
@@ -1621,6 +1649,10 @@ async fn hello_in(ws : @websocket.Conn, workspace : String) -> Unit {
       ],
       backend="acp",
       workspace~,
+      agent="",
+      realtime_model=None,
+      realtime_voice=None,
+      acp_model=None,
     ),
   )
 }
@@ -1643,6 +1675,10 @@ async fn hello_pair(
       ],
       backend~,
       workspace~,
+      agent="",
+      realtime_model=None,
+      realtime_voice=None,
+      acp_model=None,
     ),
   )
 }
@@ -1665,7 +1701,7 @@ async test "hello accepts an existing directory and echoes it" {
         fake_factory(provider),
         workspaces~,
         backends=test_backends("acp"),
-        open_backend=fn(_session_id, _backend_id, workspace) {
+        open_backend=fn(_session_id, _backend_id, workspace, _agent, _model) {
           seen.push(workspace)
           Ok(FakeBackend::new() as &@ports.BackendPort)
         },
@@ -1811,6 +1847,8 @@ async test "hello selects and echoes a backend" {
     _session_id,
     backend_id,
     workspace,
+    _agent,
+    _model,
   ) {
     seen_backends.push(backend_id)
     seen_workspaces.push(workspace)
@@ -1819,7 +1857,7 @@ async test "hello selects and echoes a backend" {
   with_gateway_custom(
     provider,
     @gateway.Workspaces::new(resolved),
-    test_backends("llm"),
+    test_backends("none"),
     "",
     async fn(port) {
       let ws = @websocket.connect("ws://127.0.0.1:\{port}/api/realtime")
@@ -1846,7 +1884,7 @@ async test "hello rejects an unknown backend" {
   with_gateway_custom(
     provider,
     @gateway.Workspaces::disabled(),
-    test_backends("llm"),
+    test_backends("none"),
     "",
     async fn(port) {
       let ws = @websocket.connect("ws://127.0.0.1:\{port}/api/realtime")
@@ -1871,6 +1909,8 @@ async test "none skips the backend and ignores a workspace" {
     _session_id,
     backend_id,
     _workspace,
+    _agent,
+    _model,
   ) {
     called.push(backend_id)
     Ok(FakeBackend::new() as &@ports.BackendPort)
@@ -1878,7 +1918,7 @@ async test "none skips the backend and ignores a workspace" {
   with_gateway_custom(
     provider,
     @gateway.Workspaces::disabled(),
-    test_backends("llm"),
+    test_backends("none"),
     "",
     async fn(port) {
       let ws = @websocket.connect("ws://127.0.0.1:\{port}/api/realtime")
@@ -1903,18 +1943,18 @@ async test "a non-filesystem backend ignores a stale workspace" {
   with_gateway_custom(
     provider,
     @gateway.Workspaces::disabled(),
-    test_backends("llm"),
+    test_backends("none"),
     "",
     async fn(port) {
       let ws = @websocket.connect("ws://127.0.0.1:\{port}/api/realtime")
       defer ws.close()
-      hello_pair(ws, "llm", "/definitely/not/here")
+      hello_pair(ws, "none", "/definitely/not/here")
       match read_event(ws) {
         Some(@protocol.ServerEvent::Ready(backend~, workspace~, ..)) => {
-          assert_eq(backend, "llm")
+          assert_eq(backend, "none")
           assert_eq(workspace, "")
         }
-        _ => fail("llm should accept a stale workspace and ignore it")
+        _ => fail("none should accept a stale workspace and ignore it")
       }
     },
   )
@@ -1944,6 +1984,245 @@ async test "backends endpoint requires the token and lists ids" {
       Some(@json.Json::Array(items)) => items
       _ => fail("backends must be an array")
     }
-    assert_eq(entries.length(), 3)
+    assert_eq(entries.length(), 2)
   })
+}
+
+///|
+/// Handshake selecting an ACP agent profile.
+async fn hello_agent(ws : @websocket.Conn, agent : String) -> Unit {
+  send_client(
+    ws,
+    @protocol.ClientEvent::Hello(
+      request_id="c-1",
+      protocol_version=@protocol.protocol_version,
+      capabilities=[
+        @protocol.capability_audio_in, @protocol.capability_agent_select,
+      ],
+      backend="acp",
+      workspace="",
+      agent~,
+      realtime_model=None,
+      realtime_voice=None,
+      acp_model=None,
+    ),
+  )
+}
+
+///|
+async test "hello selects an ACP agent and rejects an unknown profile" {
+  let base = @fs.tmpdir(prefix="majiwari-agent-")
+  let resolved = @fs.realpath(base) catch { _ => base }
+  let provider = FakeProvider::new()
+  let seen_agents : Array[String] = []
+  let agents = @gateway.AgentCatalog::new("opencode", [
+    { id: "opencode", label: "opencode", },
+    { id: "codebuddy", label: "codebuddy", },
+  ])
+  let backends = @gateway.BackendCatalog::new(
+    "acp",
+    [
+      { id: "acp", label: "ACP", requires_workspace: true, },
+      { id: "none", label: "none", requires_workspace: false, },
+    ],
+    agents~,
+  )
+  with_gateway_custom(
+    provider,
+    @gateway.Workspaces::new(resolved),
+    backends,
+    "",
+    async fn(port) {
+      let (_, body) = get_text("http://127.0.0.1:\{port}/api/backends")
+      let map = match @json.parse(body) {
+        @json.Json::Object(map) => map
+        _ => fail("backends response must be an object")
+      }
+      assert_eq(map.get("agentDefault"), Some(@json.Json::string("opencode")))
+      let ws = @websocket.connect("ws://127.0.0.1:\{port}/api/realtime")
+      defer ws.close()
+      hello_agent(ws, "codebuddy")
+      match read_event(ws) {
+        Some(@protocol.ServerEvent::Ready(..)) => ()
+        _ => fail("a known agent profile should complete the handshake")
+      }
+      let unknown = @websocket.connect("ws://127.0.0.1:\{port}/api/realtime")
+      defer unknown.close()
+      hello_agent(unknown, "ghost")
+      match read_event(unknown) {
+        Some(@protocol.ServerEvent::Error(code~, retryable~, ..)) => {
+          assert_eq(code, @protocol.ErrorCode::InvalidEvent)
+          assert_false(retryable)
+        }
+        _ => fail("an unknown agent profile should be rejected")
+      }
+    },
+    open_backend=fn(_session_id, _backend_id, _workspace, agent, _model) {
+      seen_agents.push(agent)
+      Ok(FakeBackend::new() as &@ports.BackendPort)
+    },
+  )
+  assert_eq(seen_agents, ["codebuddy"])
+  @fs.remove(base, recursive=true, allow_missing=true)
+}
+
+///|
+/// Handshake that carries the optional model fields.
+async fn hello_select(
+  ws : @websocket.Conn,
+  capabilities : Array[String],
+  model : String?,
+  voice : String?,
+  acp_model : String?,
+) -> Unit {
+  send_client(
+    ws,
+    @protocol.ClientEvent::Hello(
+      request_id="c-1",
+      protocol_version=@protocol.protocol_version,
+      capabilities~,
+      backend="acp",
+      workspace="",
+      agent="",
+      realtime_model=model,
+      realtime_voice=voice,
+      acp_model~,
+    ),
+  )
+}
+
+///|
+/// The catalog used by selection tests: one model, one verified voice.
+fn test_selection_catalog() -> @gateway.SelectionCatalog {
+  @gateway.SelectionCatalog::new(
+    realtime_models=[{ id: "qwen3.5-omni-flash-realtime", voices: ["Ethan"], }],
+    acp_models=[],
+  )
+}
+
+///|
+async test "hello with model selections passes overrides to both factories" {
+  let base = @fs.tmpdir(prefix="majiwari-model-")
+  let resolved = @fs.realpath(base) catch { _ => base }
+  let provider = FakeProvider::new()
+  let seen_acp : Array[String] = []
+  with_gateway_custom(
+    provider,
+    @gateway.Workspaces::new(resolved),
+    test_backends("acp"),
+    "",
+    async fn(port) {
+      let ws = @websocket.connect("ws://127.0.0.1:\{port}/api/realtime")
+      defer ws.close()
+      hello_select(
+        ws,
+        [@protocol.capability_model_select],
+        Some("qwen3.5-omni-flash-realtime"),
+        Some("Ethan"),
+        Some("opencode/deepseek-v4.1-flash-free"),
+      )
+      match read_event(ws) {
+        Some(@protocol.ServerEvent::Ready(..)) => ()
+        _ => fail("a valid model selection should reach session.ready")
+      }
+    },
+    open_backend=fn(_session_id, _backend_id, _workspace, _agent, model) {
+      seen_acp.push(model)
+      Ok(FakeBackend::new() as &@ports.BackendPort)
+    },
+    selections=test_selection_catalog(),
+  )
+  assert_eq(provider.model, "qwen3.5-omni-flash-realtime")
+  assert_eq(provider.voice, "Ethan")
+  assert_eq(seen_acp, ["opencode/deepseek-v4.1-flash-free"])
+  @fs.remove(base, recursive=true, allow_missing=true)
+}
+
+///|
+async test "hello ignores model fields without the model select capability" {
+  let provider = FakeProvider::new()
+  with_gateway_custom(
+    provider,
+    @gateway.Workspaces::disabled(),
+    test_backends("none"),
+    "",
+    async fn(port) {
+      let ws = @websocket.connect("ws://127.0.0.1:\{port}/api/realtime")
+      defer ws.close()
+      hello_select(
+        ws,
+        [@protocol.capability_audio_in],
+        Some("qwen3.5-omni-flash-realtime"),
+        Some("Ethan"),
+        Some("opencode/deepseek-v4.1-flash-free"),
+      )
+      match read_event(ws) {
+        Some(@protocol.ServerEvent::Ready(..)) => ()
+        _ => fail("a client without the capability should still connect")
+      }
+    },
+    selections=test_selection_catalog(),
+  )
+  assert_eq(provider.model, "")
+  assert_eq(provider.voice, "")
+}
+
+///|
+async test "hello rejects an unknown realtime model" {
+  let provider = FakeProvider::new()
+  with_gateway_custom(
+    provider,
+    @gateway.Workspaces::disabled(),
+    test_backends("none"),
+    "",
+    async fn(port) {
+      let ws = @websocket.connect("ws://127.0.0.1:\{port}/api/realtime")
+      defer ws.close()
+      hello_select(
+        ws,
+        [@protocol.capability_model_select],
+        Some("ghost-model"),
+        None,
+        None,
+      )
+      match read_event(ws) {
+        Some(@protocol.ServerEvent::Error(code~, retryable~, ..)) => {
+          assert_eq(code, @protocol.ErrorCode::InvalidEvent)
+          assert_false(retryable)
+        }
+        _ => fail("an unknown realtime model should be rejected")
+      }
+    },
+    selections=test_selection_catalog(),
+  )
+  assert_eq(provider.model, "")
+}
+
+///|
+async test "hello rejects a voice not allowed for the selected model" {
+  let provider = FakeProvider::new()
+  with_gateway_custom(
+    provider,
+    @gateway.Workspaces::disabled(),
+    test_backends("none"),
+    "",
+    async fn(port) {
+      let ws = @websocket.connect("ws://127.0.0.1:\{port}/api/realtime")
+      defer ws.close()
+      hello_select(
+        ws,
+        [@protocol.capability_model_select],
+        Some("qwen3.5-omni-flash-realtime"),
+        Some("longanqian_v3.1"),
+        None,
+      )
+      match read_event(ws) {
+        Some(@protocol.ServerEvent::Error(code~, ..)) =>
+          assert_eq(code, @protocol.ErrorCode::InvalidEvent)
+        _ => fail("an unknown voice should be rejected")
+      }
+    },
+    selections=test_selection_catalog(),
+  )
+  assert_eq(provider.model, "")
 }

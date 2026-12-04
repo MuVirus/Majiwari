@@ -60,17 +60,17 @@ MAJIWARI_ACP_MODEL=<model-id>
 改完重启网关。成功标志——启动日志里出现：
 
 ```text
-[gateway] backend default=llm available=llm,acp,none
+[gateway] backend default=acp available=acp,none
 [gateway] workspace default=D:\work\playground
 ```
 
-`available=` 出现 `acp` 即接入成功；只有 `llm,none` 说明命令没找到，见常见坑第 1 条。
+`available=` 出现 `acp` 即接入成功；只有 `none` 说明命令没找到，默认后端已回退为纯语音，见常见坑第 1 条。
 
 ### 4. 在客户端选后端与工作目录
 
 刷新浏览器页面（`http://127.0.0.1:8787/`）：
 
-1. backend 下拉选 `ACP（opencode）`。
+1. backend 下拉选 `ACP`。
 2. 点「浏览…」：对话框列出盘符（Windows）作为起点，逐级点进目录，「上一级」返回，选中后点「选择」。
 3. 成功标志：页面日志区出现 `workspace selected: D:\work\playground`，路径输入框显示所选目录。
 4. 点「开始」。状态栏出现 `已连接`；后端与目录在本会话内固定，换任何一个都要重连。

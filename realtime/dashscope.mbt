@@ -26,6 +26,9 @@ pub(all) struct ModelProfile {
   /// Default voice, or `None` when the model is unknown and the configured
   /// voice should be used as-is.
   voice : String?
+  /// Voices verified for this model. Empty for unknown models, which have no
+  /// advertised enumeration.
+  voices : Array[String]
   turn_detection : String
   supports_tools : Bool
 }
@@ -48,6 +51,7 @@ pub fn resolve_model_profile(model : String) -> ModelProfile {
       {
         model,
         voice: Some("longanqian_v3.1"),
+        voices: ["longanqian_v3.1"],
         turn_detection: "smart_turn_v2",
         supports_tools: true,
       }
@@ -57,6 +61,7 @@ pub fn resolve_model_profile(model : String) -> ModelProfile {
       {
         model,
         voice: Some("longanqian_v3.1"),
+        voices: ["longanqian_v3.1"],
         turn_detection: "smart_turn_v2",
         supports_tools: false,
       }
@@ -64,6 +69,7 @@ pub fn resolve_model_profile(model : String) -> ModelProfile {
       {
         model,
         voice: Some("longanqian"),
+        voices: ["longanqian"],
         turn_detection: "smart_turn",
         supports_tools: true,
       }
@@ -71,6 +77,7 @@ pub fn resolve_model_profile(model : String) -> ModelProfile {
       {
         model,
         voice: Some("longanqian"),
+        voices: ["longanqian"],
         turn_detection: "smart_turn",
         supports_tools: true,
       }
@@ -78,6 +85,7 @@ pub fn resolve_model_profile(model : String) -> ModelProfile {
       {
         model,
         voice: Some("Ethan"),
+        voices: ["Ethan"],
         turn_detection: "semantic_vad",
         supports_tools: true,
       }
@@ -85,6 +93,7 @@ pub fn resolve_model_profile(model : String) -> ModelProfile {
       {
         model,
         voice: Some("Ethan"),
+        voices: ["Ethan"],
         turn_detection: "semantic_vad",
         supports_tools: true,
       }
@@ -92,6 +101,7 @@ pub fn resolve_model_profile(model : String) -> ModelProfile {
       {
         model,
         voice: Some("Tina"),
+        voices: ["Tina"],
         turn_detection: "semantic_vad",
         supports_tools: true,
       }
@@ -99,10 +109,27 @@ pub fn resolve_model_profile(model : String) -> ModelProfile {
       {
         model,
         voice: None,
+        voices: [],
         turn_detection: dashscope_default_turn_detection,
         supports_tools: false,
       }
   }
+}
+
+///|
+/// The models with a verified profile. Their ids and voices are the only
+/// values safe to advertise to clients; unknown models get conservative
+/// defaults and are deliberately absent from this catalogue.
+pub fn dashscope_model_profiles() -> Array[ModelProfile] {
+  [
+    resolve_model_profile("qwen-audio-3.1-realtime-plus"),
+    resolve_model_profile("qwen-audio-3.1-realtime-flash"),
+    resolve_model_profile("qwen-audio-3.0-realtime-plus"),
+    resolve_model_profile("qwen-audio-3.0-realtime-flash"),
+    resolve_model_profile("qwen3.5-omni-flash-realtime"),
+    resolve_model_profile("qwen3.5-omni-plus-realtime"),
+    resolve_model_profile("qwen3.8-omni-flash-realtime"),
+  ]
 }
 
 ///|

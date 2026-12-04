@@ -36,6 +36,93 @@ fn env_override(loaded : @config.LoadedConfig, key : String) -> String? {
 }
 
 ///|
+/// Client-facing label for the ACP backend. The agent is a separate setting,
+/// so the label stays plain `ACP` without a command suffix.
+fn acp_backend_label() -> String {
+  "ACP"
+}
+
+///|
+/// Resolve the deployment default backend. An absent config selects `acp`;
+/// without an available ACP agent that implicit default degrades to `none`.
+/// An explicit `acp` request keeps the startup gate instead of degrading.
+fn resolve_default_backend(
+  requested : String?,
+  acp_available : Bool,
+) -> Result[String, String] {
+  let kind = match requested {
+    Some(value) => value
+    None => "acp"
+  }
+  if !["acp", "none"].contains(kind) {
+    return Err("MAJIWARI_BACKEND must be acp or none, got " + kind)
+  }
+  if kind == "acp" && !acp_available {
+    return match requested {
+      Some(_) =>
+        Err(
+          "MAJIWARI_ACP_COMMAND was not found; install the agent CLI or set MAJIWARI_ACP_COMMAND to its full path",
+        )
+      None => Ok("none")
+    }
+  }
+  Ok(kind)
+}
+
+///|
+/// Build the launch config for one agent profile. Env overrides win over the
+/// profile defaults, and every session gets its own config.
+fn acp_config_for(
+  loaded : @config.LoadedConfig,
+  agent_name : String,
+  cwd : String,
+  session_model? : String,
+) -> @backend.AcpConfig? {
+  let profile = match @backend.acp_profile_named(agent_name) {
+    Some(profile) => profile
+    None => return None
+  }
+  let model_override = match session_model {
+    Some(value) if value != "" => Some(value)
+    _ => env_override(loaded, "MAJIWARI_ACP_MODEL")
+  }
+  Some(
+    @backend.AcpConfig::from_profile(
+      profile~,
+      cwd~,
+      inherit_env=true,
+      command_override=env_override(loaded, "MAJIWARI_ACP_COMMAND"),
+      args_override=match env_override(loaded, "MAJIWARI_ACP_MODE") {
+        Some(mode) => Some([mode])
+        None => None
+      },
+      model_override~,
+    ),
+  )
+}
+
+///|
+/// The client-facing catalog, derived from the profile registry. Profiles whose
+/// effective command is unavailable are not advertised.
+async fn agent_catalog(
+  loaded : @config.LoadedConfig,
+  default_name : String,
+) -> @gateway.AgentCatalog {
+  let entries : Array[@gateway.AgentEntry] = []
+  let command_override = env_override(loaded, "MAJIWARI_ACP_COMMAND")
+  for profile in @backend.acp_profiles() {
+    let command = match command_override {
+      Some(value) => value
+      None => profile.command
+    }
+    if command_available(command) {
+      entries.push({ id: profile.name, label: profile.name, })
+    }
+  }
+  @gateway.AgentCatalog::new(default_name, entries)
+}
+
+///|
 let default_instructions : String = "You are a concise voice assistant. Answer in one short sentence. When the user asks you to actually do something, call delegate_task instead of pretending to do it; call the tool before answering. The tool result may say the work was accepted, not finished: in that case tell the user briefly that you are working on it and do not claim it is done. A later background result will arrive as a system notice; report its actual outcome. If the user asks how that work is going, call get_agent_task_status instead of guessing. If the user asks you to stop it, call cancel_agent_task."
 
 ///|
@@ -79,16 +166,6 @@ async fn main {
       "MAJIWARI_REALTIME_ENDPOINT", @realtime.dashscope_default_endpoint,
     ),
     voice: loaded.get_or("MAJIWARI_REALTIME_VOICE", "longanqian_v3.1"),
-  }
-  let llm_config = @backend.LlmConfig::{
-    base_url: loaded.get_or(
-      "MAJIWARI_LLM_BASE_URL", @backend.default_llm_base_url,
-    ),
-    api_key: config.api_key,
-    model: loaded.get_or("MAJIWARI_LLM_MODEL", "qwen-plus"),
-    system_prompt: loaded.get_or(
-      "MAJIWARI_LLM_SYSTEM", "You are a concise voice assistant. Answer in one short sentence.",
-    ),
   }
   let bind = loaded.get_or("MAJIWARI_BIND", "127.0.0.1:8787")
   let _ = @socket.Addr::parse(bind) catch {
@@ -181,14 +258,6 @@ async fn main {
     )
     return
   }
-  let backend_kind = loaded.get_or("MAJIWARI_BACKEND", "llm")
-  if !["llm", "acp", "none"].contains(backend_kind) {
-    println(
-      "[gateway] MAJIWARI_BACKEND must be llm, acp, or none, got " +
-      backend_kind,
-    )
-    return
-  }
   let configured_cwd = match loaded.get("MAJIWARI_ACP_CWD") {
     Some(value) if value != "" =>
       @config.expand_home(value, @config.home_directory())
@@ -212,46 +281,39 @@ async fn main {
   // catalog tells clients which ids exist and which need a directory.
   let workspaces = @gateway.Workspaces::new(acp_cwd)
   let agent_name = loaded.get_or("MAJIWARI_ACP_AGENT", "opencode")
-  let profile = match @backend.acp_profile_named(agent_name) {
-    Some(profile) => profile
+  let acp_config = match acp_config_for(loaded, agent_name, acp_cwd) {
+    Some(config) => config
     None => {
       println("[gateway] unknown MAJIWARI_ACP_AGENT: " + agent_name)
       return
     }
   }
-  let acp_config : @backend.AcpConfig = @backend.AcpConfig::from_profile(
-    profile~,
-    cwd=acp_cwd,
-    inherit_env=true,
-    command_override=env_override(loaded, "MAJIWARI_ACP_COMMAND"),
-    args_override=match env_override(loaded, "MAJIWARI_ACP_MODE") {
-      Some(mode) => Some([mode])
-      None => None
-    },
-    model_override=env_override(loaded, "MAJIWARI_ACP_MODEL"),
-  )
+  let agents = agent_catalog(loaded, agent_name)
   let acp_available = command_available(acp_config.command)
-  if backend_kind == "acp" && !acp_available {
-    println(
-      "[gateway] MAJIWARI_ACP_COMMAND was not found: " + acp_config.command,
-    )
-    println(
-      "[gateway] install the agent CLI or set MAJIWARI_ACP_COMMAND to its full path",
-    )
-    return
+  let backend_kind = match
+    resolve_default_backend(
+      env_override(loaded, "MAJIWARI_BACKEND"),
+      acp_available,
+    ) {
+    Ok(kind) => kind
+    Err(message) => {
+      println("[gateway] " + message)
+      return
+    }
   }
   if !acp_available {
     println(
-      "[gateway] ACP is not available; " + acp_config.command + " was not found",
+      "[gateway] ACP is not available; " +
+      acp_config.command +
+      " was not found; using backend " +
+      backend_kind,
     )
   }
-  let backend_entries : Array[@gateway.BackendEntry] = [
-    { id: "llm", label: "LLM（仅对话）", requires_workspace: false, },
-  ]
+  let backend_entries : Array[@gateway.BackendEntry] = []
   if acp_available {
     backend_entries.push({
       id: "acp",
-      label: "ACP（" + acp_config.command + "）",
+      label: acp_backend_label(),
       requires_workspace: true,
     })
   }
@@ -260,7 +322,23 @@ async fn main {
     label: "无后台代理（仅语音对话）",
     requires_workspace: false,
   })
-  let backends = @gateway.BackendCatalog::new(backend_kind, backend_entries)
+  let backends = @gateway.BackendCatalog::new(
+    backend_kind,
+    backend_entries,
+    agents~,
+  )
+  let realtime_models : Array[@gateway.RealtimeModelEntry] = []
+  for profile in @realtime.dashscope_model_profiles() {
+    realtime_models.push({ id: profile.model, voices: profile.voices, })
+  }
+  let selections = @gateway.SelectionCatalog::new(
+    realtime_models~,
+    // Verified in docs/decisions/0007-acp-client-fork.md; a suggestion only.
+    acp_models=["opencode/deepseek-v4.1-flash-free"],
+    // The same values the session uses when the client sends no override.
+    default_model=config.model,
+    default_voice=config.voice,
+  )
   println("[gateway] model=" + config.model)
   println("[gateway] voice=" + config.voice)
   let mut available_ids = ""
@@ -293,11 +371,32 @@ async fn main {
     }) +
     (if auth_token == "" { " auth=off" } else { " auth=on" }),
   )
-  let open_provider : @gateway.ProviderFactory = async fn(session_id, tools) {
+  let open_provider : @gateway.ProviderFactory = async fn(
+    session_id,
+    tools,
+    model,
+    voice,
+  ) {
+    // Only model and voice are per-session: key, endpoint, and instructions
+    // stay process-wide. Empty overrides keep the process defaults.
+    let session_config = @realtime.ProviderConfig::{
+      api_key: config.api_key,
+      model: if model != "" {
+        model
+      } else {
+        config.model
+      },
+      endpoint: config.endpoint,
+      voice: if voice != "" {
+        voice
+      } else {
+        config.voice
+      },
+    }
     let session = match tools {
       Some(tool_list) =>
         @realtime.DashScopeSession::open(
-          config,
+          session_config,
           session_id,
           instructions,
           tools=tool_list,
@@ -310,7 +409,9 @@ async fn main {
             })
         }
       None =>
-        @realtime.DashScopeSession::open(config, session_id, instructions) catch {
+        @realtime.DashScopeSession::open(
+          session_config, session_id, instructions,
+        ) catch {
           error =>
             return Err(@ports.ProviderFailure::{
               code: error.to_error_code(),
@@ -325,23 +426,23 @@ async fn main {
     _session_id,
     backend_id,
     workspace,
+    agent_id,
+    acp_model,
   ) {
     if backend_id == "acp" {
-      let session_config : @backend.AcpConfig = {
-        command: acp_config.command,
-        args: acp_config.args,
-        cwd: if workspace != "" {
-          workspace
-        } else {
-          acp_config.cwd
-        },
-        inherit_env: acp_config.inherit_env,
-        model: acp_config.model,
-        progress_meta_keys: acp_config.progress_meta_keys,
+      let name = if agent_id == "" { agent_name } else { agent_id }
+      let cwd = if workspace != "" { workspace } else { acp_cwd }
+      let session_config = match
+        acp_config_for(loaded, name, cwd, session_model=acp_model) {
+        Some(config) => config
+        None =>
+          return Err(@ports.ProviderFailure::{
+            code: @protocol.ErrorCode::BackendUnavailable,
+            message: "ACP agent " + name + " is not available",
+            retryable: false,
+          })
       }
       Ok(@backend.AcpBackend::new(session_config) as &@ports.BackendPort)
-    } else if backend_id == "llm" {
-      Ok(@backend.LlmBackend::new(llm_config) as &@ports.BackendPort)
     } else {
       Err(@ports.ProviderFailure::{
         code: @protocol.ErrorCode::BackendUnavailable,
@@ -362,5 +463,6 @@ async fn main {
     auth_token~,
     workspaces~,
     backends~,
+    selections~,
   )
 }

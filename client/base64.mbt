@@ -1,5 +1,6 @@
-// Base64 is implemented in MoonBit so no authored JavaScript is needed for
-// the wire payloads.
+// Base64 in MoonBit so no authored JavaScript is needed for wire payloads.
+// Kept here because it is target-agnostic: both shells encode audio the same
+// way, and the browser shell no longer carries its own copy.
 
 ///|
 let alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"

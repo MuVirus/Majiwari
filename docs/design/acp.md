@@ -14,7 +14,7 @@
 
 ACP 客户端是工作区内的 fork `MuVirus/acp`，代码在 `acp/`；上游版本与逐条本地改动见 [`acp/PATCHES.md`](../../acp/PATCHES.md)。`backend/acp.mbt` 只把连接事件和权限请求映射成 `BackendEvent`，不再自己处理 JSON-RPC 帧、进程启动或命令解析。
 
-agent profile（`MuVirus/acp/profiles`）以数据提供 command、args、默认 model 与 `session_info_update._meta` 进度键；[配置](../reference/configuration.md)里的 `MAJIWARI_ACP_AGENT` 选择 profile，`MAJIWARI_ACP_COMMAND` / `MAJIWARI_ACP_MODE` / `MAJIWARI_ACP_MODEL` 覆盖对应默认值。
+agent profile（`MuVirus/acp/profiles`）以数据提供 command、args、默认 model 与 `session_info_update._meta` 进度键；[配置](../reference/configuration.md)里的 `MAJIWARI_ACP_AGENT` 选择默认 profile，`MAJIWARI_ACP_COMMAND` / `MAJIWARI_ACP_MODE` / `MAJIWARI_ACP_MODEL` 覆盖对应默认值。网关从 profile 注册表生成 `GET /api/backends` 的 agent 列表，客户端在握手时通过 `session.hello.agent` 为单个会话选择 profile；`cmd/main` 按选中的 profile 重建 `AcpConfig`。一个会话一个 agent 进程，变量覆盖始终优先于 profile 默认值。选择规则与未知 id 的错误路径见[契约](../contract/)的 `realtime.agent-select`。
 
 ## 启动与会话
 
@@ -101,3 +101,5 @@ agent 没有提供匹配项时回 `{"outcome":{"outcome":"cancelled"}}`，绝不
 | `permission.request` / `permission.resolved` 的 JSON 形状 | `protocol/codec_test.mbt` |
 | 工作目录路径解析、目录枚举、排序、百分号解码 | `gateway/server_wbtest.mbt` |
 | 握手选择目录、默认目录、`workspace_denied`、`GET /api/fs/*` 鉴权与错误码 | `gateway/integration_test.mbt` |
+| 握手选择 agent profile、未知 id 拒绝、agent 列表响应、id 校验 | `gateway/integration_test.mbt`、`gateway/server_wbtest.mbt` |
+| `session.hello.agent` 的 JSON 往返 | `protocol/codec_test.mbt` |

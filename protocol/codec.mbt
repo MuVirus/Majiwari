@@ -59,6 +59,32 @@ fn optional_string_field(map : Map[String, Json], key : String) -> String {
 }
 
 ///|
+/// Read an optional string as `None`. Missing, null, and empty values all mean
+/// "use the process default", so an older peer's hello stays valid.
+fn optional_string_opt(map : Map[String, Json], key : String) -> String? {
+  let value = optional_string_field(map, key)
+  if value == "" {
+    None
+  } else {
+    Some(value)
+  }
+}
+
+///|
+/// Append a string field only when it carries a value. This keeps the wire
+/// free of empty overrides and lets old peers ignore the key entirely.
+fn add_optional_string(
+  fields : Array[(String, Json)],
+  key : String,
+  value : String?,
+) -> Unit {
+  match value {
+    Some(text) if text != "" => fields.push((key, Json::string(text)))
+    _ => ()
+  }
+}
+
+///|
 fn int_field(
   map : Map[String, Json],
   key : String,
@@ -115,15 +141,31 @@ fn check_audio_format(map : Map[String, Json]) -> Unit raise ProtocolError {
 ///|
 pub fn encode_client_event(event : ClientEvent) -> Json {
   match event {
-    Hello(request_id~, protocol_version~, capabilities~, backend~, workspace~) =>
-      make_object([
+    Hello(
+      request_id~,
+      protocol_version~,
+      capabilities~,
+      backend~,
+      workspace~,
+      agent~,
+      realtime_model~,
+      realtime_voice~,
+      acp_model~,
+    ) => {
+      let fields = [
         ("type", Json::string("session.hello")),
         ("requestId", Json::string(request_id)),
         ("protocolVersion", Json::string(protocol_version)),
         ("capabilities", strings_to_json(capabilities)),
         ("backend", Json::string(backend)),
         ("workspace", Json::string(workspace)),
-      ])
+        ("agent", Json::string(agent)),
+      ]
+      add_optional_string(fields, "realtimeModel", realtime_model)
+      add_optional_string(fields, "realtimeVoice", realtime_voice)
+      add_optional_string(fields, "acpModel", acp_model)
+      make_object(fields)
+    }
     AudioAppend(data~, format~, sample_rate~, channels~) =>
       make_object([
         ("type", Json::string("input.audio.append")),
@@ -178,6 +220,10 @@ pub fn decode_client_event(input : String) -> ClientEvent? raise ProtocolError {
           capabilities=string_array_field(map, "capabilities"),
           backend=optional_string_field(map, "backend"),
           workspace=optional_string_field(map, "workspace"),
+          agent=optional_string_field(map, "agent"),
+          realtime_model=optional_string_opt(map, "realtimeModel"),
+          realtime_voice=optional_string_opt(map, "realtimeVoice"),
+          acp_model=optional_string_opt(map, "acpModel"),
         ),
       )
     }

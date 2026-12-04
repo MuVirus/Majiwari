@@ -2,7 +2,7 @@
 
 本文件是外部客户端（Web、桌面、CLI、第三方集成）**唯一**可以依赖的承诺清单。未列出的内容——内部模块路径、数据库结构、配置目录里的文件、日志格式——都不是契约，可以随时改变。
 
-状态：`v0.6.5`。之后的协议变更必须升版本并更新此表；项目进度见 [../plan/roadmap.md](../plan/roadmap.md)。
+状态：`v0.7.0`。之后的协议变更必须升版本并更新此表；项目进度见 [../plan/roadmap.md](../plan/roadmap.md)。
 
 范围：当前契约只覆盖实时音频。视频复用同一会话与事件模型，尚未进入契约。
 
@@ -14,16 +14,25 @@
 
 ```json
 {
-  "protocolVersion": "0.6.5",
-  "capabilities": ["realtime.audio-in", "realtime.audio-out"],
+  "protocolVersion": "0.7.0",
+  "capabilities": ["realtime.audio-in", "realtime.audio-out", "realtime.model-select"],
   "status": "ok",
   "sessions": 1,
-  "maxSessions": 16
+  "maxSessions": 16,
+  "realtimeModels": [
+    { "id": "qwen-audio-3.1-realtime-plus", "voices": ["longanqian_v3.1"] },
+    { "id": "qwen3.5-omni-flash-realtime", "voices": ["Ethan"] }
+  ],
+  "realtimeDefault": {
+    "model": "qwen-audio-3.1-realtime-plus",
+    "voice": "longanqian_v3.1"
+  },
+  "acpModels": ["opencode/deepseek-v4.1-flash-free"]
 }
 ```
 
 - `sessions` 是当前已准入的客户端会话数，`maxSessions` 是本次进程的并发上限。两者都是聚合值，不包含会话 ID、用户或来源信息。
-- 版本遵循 SemVer：兼容的增量修复或字段补充只升 patch；只有协调里程碑才升 minor；破坏任一已列端点或事件升 major。
+- 0.x 阶段的版本策略：patch 是内部修复、不产生 wire 变化；minor 是任何客户端可见变化，包括破坏性移除，迁移路径写在本文件；major 只在宣布稳定 1.0 时升。
 - 客户端按 **能力 ID** 分支，不比较产品版本号。未知能力必须降级，不能崩溃。
 - 未知事件类型必须忽略，不能断开连接。
 
@@ -39,14 +48,16 @@
 | `realtime.permission` | 服务端可要求客户端批准后台操作 | `gateway/integration_test.mbt` |
 | `realtime.workspace` | 客户端可在 `session.hello` 中选择 agent 工作目录，并通过 `GET /api/fs/*` 浏览目录 | `gateway/integration_test.mbt` |
 | `realtime.backend` | 客户端可在 `session.hello` 中从 `GET /api/backends` 选择后端 | `gateway/integration_test.mbt` |
+| `realtime.agent-select` | 客户端可在 `session.hello.agent` 中从 `GET /api/backends` 选择 ACP agent profile | `gateway/integration_test.mbt` |
+| `realtime.model-select` | 客户端可在 `session.hello` 中按会话选择实时模型、音色和 ACP 模型 | `protocol/codec_test.mbt`、`gateway/integration_test.mbt` |
 
-事件的 JSON 形状由 `protocol/codec_test.mbt` 锁定；`GET /api/health` 的响应形状（含 `sessions` / `maxSessions`）由 `gateway/gateway_test.mbt` 锁定；token 解析与 `SessionLimiter` 由 `gateway/server_wbtest.mbt` 锁定，超限拒绝对端的行为由 `gateway/integration_test.mbt` 锁定。工作目录的路径解析与目录枚举由 `gateway/server_wbtest.mbt` 锁定，`GET /api/backends`、`GET /api/fs/roots` 与 `GET /api/fs/list` 的鉴权、响应和错误码由 `gateway/integration_test.mbt` 锁定。
+事件的 JSON 形状由 `protocol/codec_test.mbt` 锁定（含 `session.hello.agent` 的往返）；`GET /api/health` 的响应形状（含 `sessions` / `maxSessions`）由 `gateway/gateway_test.mbt` 锁定；token 解析与 `SessionLimiter` 由 `gateway/server_wbtest.mbt` 锁定，超限拒绝对端的行为由 `gateway/integration_test.mbt` 锁定。工作目录的路径解析与目录枚举由 `gateway/server_wbtest.mbt` 锁定，agent id 的校验与 `GET /api/backends` 的 agent 列表由 `gateway/server_wbtest.mbt` 锁定，`GET /api/backends`、`GET /api/fs/roots` 与 `GET /api/fs/list` 的鉴权、响应和错误码由 `gateway/integration_test.mbt` 锁定。默认后端 `acp` 与无 agent 时降级 `none` 由 `cmd/main/main_wbtest.mbt` 和 `gateway/server_wbtest.mbt` 锁定。三个选择字段的编解码（含缺失与空串归一化为未提供）由 `protocol/codec_test.mbt` 锁定，`GET /api/health` 的枚举和未知模型/音色的 `invalid_event` 拒绝由 `gateway/gateway_test.mbt` 与 `gateway/integration_test.mbt` 锁定。
 
 ## 端点
 
 ### `GET /api/health`
 
-无需认证。返回 `protocolVersion`、`capabilities`、`status`、`sessions`、`maxSessions`。用于客户端启动时探测，不能用于判断具体功能是否可用——那要看能力列表。
+无需认证。返回 `protocolVersion`、`capabilities`、`status`、`sessions`、`maxSessions`，以及 `realtimeModels`（`{id, voices}[]`）、`realtimeDefault`（`{model, voice}`）与 `acpModels`（`string[]`）。`realtimeDefault` 是本进程在客户端不发送覆盖值时实际使用的模型与音色，客户端应据此预选，不能拿 `realtimeModels[0]` 当默认。用于客户端启动时探测，不能用于判断具体功能是否可用——那要看能力列表。枚举只含 id；不含 API key、上游地址、ACP 命令/参数或工作目录。`acpModels` 只是建议值，不是校验白名单；旧部署可能省略枚举字段，客户端应降级为空数组/空串。
 
 ### `GET /api/backends`
 
@@ -56,9 +67,13 @@
 {
   "default": "acp",
   "backends": [
-    { "id": "llm", "label": "LLM（仅对话）", "requiresWorkspace": false },
-    { "id": "acp", "label": "ACP（opencode）", "requiresWorkspace": true },
+    { "id": "acp", "label": "ACP", "requiresWorkspace": true },
     { "id": "none", "label": "无后台代理（仅语音对话）", "requiresWorkspace": false }
+  ],
+  "agentDefault": "opencode",
+  "agents": [
+    { "id": "opencode", "label": "opencode" },
+    { "id": "codebuddy", "label": "codebuddy" }
   ]
 }
 ```
@@ -67,6 +82,7 @@
 - `label` 只用于展示，可能随部署变化。
 - `requiresWorkspace` 为 `true` 时，该 backend 需要工作目录；为 `false` 时不使用。
 - `default` 是 `session.hello` 不传 `backend` 时使用的 id。
+- `agents` 列出可选择的 ACP agent profile id，来自服务端的 profile 注册表；命令不可用的 profile 不出现。`agentDefault` 是 `session.hello` 不传 `agent` 时使用的 id。旧部署可能省略这两个字段，客户端必须降级为不发送 `agent`。
 - 命令不可用的 backend 不会出现在列表里；`none` 始终存在。
 
 ### `GET /api/fs/roots`
@@ -141,21 +157,25 @@
 {
   "type": "session.hello",
   "requestId": "c-1",
-  "protocolVersion": "0.6.5",
+  "protocolVersion": "0.7.0",
   "capabilities": ["realtime.audio-in", "realtime.audio-out"],
   "backend": "acp",
-  "workspace": "D:\\work\\beta"
+  "workspace": "D:\\work\\beta",
+  "agent": "codebuddy",
+  "realtimeModel": "qwen3.5-omni-flash-realtime",
+  "realtimeVoice": "Ethan",
+  "acpModel": "opencode/deepseek-v4.1-flash-free"
 }
 ```
 
-`backend` 可以省略或为空字符串，表示使用 `GET /api/backends` 的 `default`。`workspace` 同样可以省略，表示使用 `GET /api/fs/roots` 的 `default`。服务端回复：
+`backend` 可以省略或为空字符串，表示使用 `GET /api/backends` 的 `default`。`workspace` 同样可以省略，表示使用 `GET /api/fs/roots` 的 `default`。`agent` 可以省略或为空字符串，表示使用 `GET /api/backends` 的 `agentDefault`；旧客户端不发送该字段时，继续使用服务端配置的默认 profile。`realtimeModel`、`realtimeVoice`、`acpModel` 可以省略或为空字符串，表示使用进程默认；它们只在客户端声明 `realtime.model-select` 时被读取。服务端回复：
 
 ```json
 {
   "type": "session.ready",
   "requestId": "c-1",
   "sessionId": "s-1",
-  "protocolVersion": "0.6.5",
+  "protocolVersion": "0.7.0",
   "capabilities": ["realtime.audio-in", "realtime.audio-out"],
   "backend": "acp",
   "workspace": "D:\\work\\beta"
@@ -170,6 +190,9 @@
 - `backend` 必须是 `/api/backends` 列出的 id；否则收到 `error`（`code = "backend_unavailable"`，`retryable = false`）并关闭。
 - `workspace` 只在所选 backend 的 `requiresWorkspace = true` 时使用。此时它必须是绝对路径、存在且是目录，否则收到 `error`（`code = "workspace_denied"`，`retryable = false`）并关闭。其他 backend 会忽略该字段并在 `session.ready` 回传 `""`。
 - `session.ready.backend` 和 `session.ready.workspace` 是服务端**解析后**的值。未请求时应使用这里的值，而不是假设它们为空。
+- `agent` 只在 `backend = "acp"` 时有意义；其他 backend 忽略它。服务端公布了 agent 列表时，未知 id 收到 `error`（`code = "invalid_event"`，`retryable = false`）并关闭；未公布列表的部署忽略该字段，保持旧行为。
+- `realtimeModel` / `realtimeVoice` / `acpModel` 只在客户端声明 `realtime.model-select` 时生效；未声明时服务端完全忽略这三个字段，行为与旧版本一致。未知的实时模型、不属于该模型的音色、以及只给音色不给模型，均返回 `error`（`code = "invalid_event"`，`retryable = false`），不创建会话。
+- `session.ready` 不回传这三个选择值；它们只影响本次会话的上游连接。进程默认仍由配置决定，见 [../reference/configuration.md](../reference/configuration.md)。
 
 ### 后端选择
 
@@ -177,15 +200,36 @@
 
 - 客户端通过 `GET /api/backends` 获取可用 id 和默认值，把选中的 id 放进 `session.hello.backend`。
 - `id` 对应服务端配置，客户端不能传命令或参数。命令不可用的 ACP 不会出现在列表里。
-- `none` 表示只要语音对话，不注册 `delegate_task`；`llm` 用 LLM 处理委派任务；`acp` 启动真实的 agent 进程。
-- `MAJIWARI_BACKEND` 只设置默认值，不限制客户端选择。可用 backend 仍由部署配置决定。
+- `none` 表示只要语音对话，不注册 `delegate_task`；`acp` 启动真实的 agent 进程。
+- `MAJIWARI_BACKEND` 只设置默认值，不限制客户端选择。可用 backend 仍由部署配置决定；未设置时默认 `acp`，没有可用 ACP agent 时回退为 `none`。
+- 迁移（`v0.6.7`）：`llm` 已移除。硬编码该 id 的旧客户端会收到 `backend_unavailable`；应从 `GET /api/backends` 重新取 id，或改用 `acp` / `none`。默认后端同时从 `llm` 变为 `acp`（无 agent 时为 `none`），客户端应使用 `session.ready.backend` 的回传值。
 - `/api/backends` 与实时连接使用同一个 token。
+
+### ACP agent 选择
+
+ACP agent profile 决定启动哪个 agent、用什么命令与模型。选择发生在握手时，一个会话固定一个 profile；要换 agent 就关闭当前连接重连。
+
+- 客户端通过 `GET /api/backends` 的 `agents` 获取可选 id 和 `agentDefault`，把选中的 id 放进 `session.hello.agent`。只传 id，不传命令或参数。
+- 只有 `acp` backend 使用该字段；`agentDefault` 对应服务端 `MAJIWARI_ACP_AGENT` 的默认值，环境变量仍决定每个 profile 的命令、模式与模型覆盖。
+- `MAJIWARI_ACP_AGENT` 只设置默认值，不限制客户端选择。
+- 未知 id 返回 `invalid_event`，不创建会话；省略字段的旧客户端继续使用默认 profile。
+- 由 `gateway/integration_test.mbt` 的 “hello selects an ACP agent and rejects an unknown profile” 锁定。
+
+### 模型与音色选择
+
+客户端声明 `realtime.model-select` 后，可在 `session.hello` 按会话选择实时模型、音色和 ACP 模型；一个会话固定一组值，要换就关闭重连。
+
+- `GET /api/health` 的 `realtimeModels` 列出可选实时模型及其已验证音色，`realtimeDefault` 给出进程默认的模型与音色。`realtimeModel` 必须是其中一个 id，`realtimeVoice` 必须是所选模型的 `voices` 之一；不合法时返回 `invalid_event`。
+- 省略或空字符串使用进程默认。客户端未修改选择时不应发送这两个字段；用户显式选择后才发送覆盖值。切换模型时，客户端应把音色重置为该模型列出的值，避免把旧模型的音色发给新模型。
+- `acpModel` 直接传给 ACP 的 `session/set_config_option`（`config_id = "model"`）。没有可校验的 ACP 模型目录，`acpModels` 只是输入建议，不校验也不拒绝其他值。
+- 当前只有 DashScope 有实时适配器，提供商不可按会话选择；API key、上游地址、ACP 命令/参数/工作目录、任务上限与提示词都是进程级配置，不上 wire。
+- 由 `protocol/codec_test.mbt`、`gateway/gateway_test.mbt`、`gateway/integration_test.mbt` 锁定。
 
 ### 工作目录选择
 
 工作目录决定 ACP agent 在哪个目录里读写文件、执行命令。选择发生在握手时，一个会话一个目录，会话内不能更换；要换目录就关闭当前连接，用新地址重连。
 
-- 只有 `requiresWorkspace = true` 的 backend（当前是 `acp`）使用工作目录。选择 `llm` 或 `none` 时，`workspace` 被忽略并回传 `""`。
+- 只有 `requiresWorkspace = true` 的 backend（当前是 `acp`）使用工作目录。选择 `none` 时，`workspace` 被忽略并回传 `""`。
 - 浏览范围是整个文件系统，没有配置白名单。客户端通过 `GET /api/fs/roots` 获取起点，再用 `GET /api/fs/list` 逐级进入目录，把选中的绝对路径放进 `session.hello.workspace`。
 - 服务端在握手时校验：绝对路径、存在、是目录。通过后使用 `realpath` 规范化，并把它作为 `session.ready.workspace` 返回。
 - `MAJIWARI_ACP_CWD` 是 agent 的默认目录，与 Majiwari 自身的启动目录无关；它必须是绝对路径且启动时存在，否则拒绝启动。未设置时才回退到启动目录。

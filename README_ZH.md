@@ -32,7 +32,7 @@ MoonBit 原生的实时交互 agent 编排框架
 
 Majiwari 是用 MoonBit 写的 agent 编排框架，以单个网关进程交付。进程对外只有一条与 provider 无关的协议：客户端的媒体与文本归一为事件，按能力协商后交给可替换的实时 provider 与 agent backend；媒体从哪来、放到哪里，由客户端决定。
 
-目标是文本、语音、图像、音视频与手语等交互形态共用一套编排内核：各形态在北向有各自的能力与事件，进入内核之前收敛成同一套语义事件。内核按主编排 agent 设计——接收目标、拆成任务、交给子 agent（LLM 或 ACP）执行，并在对话继续的同时跟踪状态与进度。其中文本与语音已经可用，完整形态见[开发路线图](#开发路线图)。
+目标是文本、语音、图像、音视频与手语等交互形态共用一套编排内核：各形态在北向有各自的能力与事件，进入内核之前收敛成同一套语义事件。内核按主编排 agent 设计——接收目标、拆成任务、交给 ACP 子 agent 执行，并在对话继续的同时跟踪状态与进度。其中文本与语音已经可用，完整形态见[开发路线图](#开发路线图)。
 
 ---
 
@@ -40,13 +40,13 @@ Majiwari 是用 MoonBit 写的 agent 编排框架，以单个网关进程交付�
 
 - **实时语音回路**：上行 PCM16 16 kHz 单声道、下行 24 kHz 单声道，一条
   WebSocket；VAD 与轮次检测在网关侧；打断立即清空播放
-- **后台代理任务**：说一句话，实时模型经 `delegate_task` 委派给 LLM 或 ACP
+- **后台代理任务**：说一句话，实时模型经 `delegate_task` 委派给 ACP
   backend；网关先口头确认、按节奏播报进展、完成后另起一轮播报结果；模型还能
   语音查询或取消任务
 - **权限转发**：需要批准的后台操作变成客户端事件，`allow_once` /
   `allow_task` / `allow_session` / `deny` 四种决定加超时；批准行为进审计日志
-- **可插拔后端**：`llm`、`acp` 或纯语音 `none`——每个会话从 `GET /api/backends`
-  选择，而不是只由配置决定
+- **可插拔后端**：`acp` 或纯语音 `none`——每个会话从 `GET /api/backends`
+  选择，而不是只由配置决定；默认是 `acp`，没有可用 agent 时降级为 `none`
 - **工作目录选择**：浏览文件系统，按会话为 ACP agent 指定工作目录
 - **运行防护**：并发会话上限与会话内任务队列；启动自检，配置非法直接拒绝启动
   而不是带病运行；可选 bearer token 鉴权
@@ -58,7 +58,7 @@ Majiwari 是用 MoonBit 写的 agent 编排框架，以单个网关进程交付�
 ### 环境准备
 
 - MoonBit `0.1.20261104` 或更新版本；`moon version` 能正常输出版本
-- 一个 DashScope API key——实时音频和 LLM backend 共用
+- 一个 DashScope API key——用于实时音频
 - 可选：ACP agent CLI（如 `opencode`）在 `PATH` 上；没有它 `acp` backend 不
   出现，其余不受影响
 
@@ -95,8 +95,8 @@ moon run cmd/main --target native
 
 ### 后端与权限
 
-- `llm` 把任务委派给 OpenAI 兼容的对话模型；`acp` 在你选的目录里运行真实 agent
-  进程；`none` 只要语音对话。
+- `acp` 在你选的目录里运行真实 agent 进程；`none` 只要语音对话。默认是
+  `acp`，没有可用 agent 时降级为 `none`。
 - backend 与工作目录都是握手时的会话级选择；换任何一个都意味着重连。
 - agent 的批准请求出现在权限面板，四种决定；超时未回答按拒绝处理。
 
@@ -105,7 +105,7 @@ moon run cmd/main --target native
 
 ### 冒烟工具
 
-三个命令各自验证一条上游链路。它们只读进程环境变量（不读 `config.env`），先
+两个命令各自验证一条上游链路。它们只读进程环境变量（不读 `config.env`），先
 注入 key 再运行：
 
 ```powershell
@@ -117,7 +117,6 @@ moon run cmd/dashscope-smoke --target native
 | --- | --- |
 | `cmd/dashscope-smoke` | TLS + 鉴权连接、`session.update`、文本轮次、打断、音频上/下行 |
 | `cmd/dashscope-tools-probe` | 实时模型接受 `tools` 并完成一次函数调用往返 |
-| `cmd/llm-smoke` | LLM backend 从 OpenAI 兼容端点流式回答 |
 
 工具只打印事件类型和转写文本；音频按字节数统计，key 永远不打印。
 
@@ -127,7 +126,7 @@ moon run cmd/dashscope-smoke --target native
 
 | 状态 | 方向 | 条目 |
 | --- | --- | --- |
-| 🚧 | **核心引擎** | 实时语音对话、任务委派、权限流；主编排 agent 把目标拆成有依赖的任务，分派给 LLM 或 ACP 子 agent |
+| 🚧 | **核心引擎** | 实时语音对话、任务委派、权限流；主编排 agent 把目标拆成有依赖的任务，分派给 ACP 子 agent |
 | ⬜ | **图像输入** | 客户端把图片送进会话，模型能看见并回应 |
 | ⬜ | **实时视频流** | 画面与声音共用一条会话，模型同时看和听 |
 | ⬜ | **手语识别** | 在摄像头前打手语，转成带时间戳的文本，像说话一样进入对话 |
