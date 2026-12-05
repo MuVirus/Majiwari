@@ -1,0 +1,17 @@
+Vendored ACP v1 schema fixtures
+===============================
+
+Source: agentclientprotocol/typescript-sdk, release tag v2.0.0
+Commit: dbbe157eec813ab64b5199d6660540e5da513f22
+
+Files:
+  schema/v1/meta.json          https://raw.githubusercontent.com/agentclientprotocol/typescript-sdk/v2.0.0/schema/v1/meta.json
+  schema/v1/schema.json        https://raw.githubusercontent.com/agentclientprotocol/typescript-sdk/v2.0.0/schema/v1/schema.json
+  schema/v1/meta.unstable.json https://raw.githubusercontent.com/agentclientprotocol/typescript-sdk/v2.0.0/schema/v1/meta.unstable.json
+
+These files are vendored verbatim as test fixtures for the spec drift gates in
+acp/method/manifest_test.mbt. The upstream did not carry a spec/LOCK.md pin
+into this fork, so the pin above is recorded here instead.
+
+Upstream copyright: Copyright 2025 Zed Industries, Inc. and contributors.
+Licensed under the Apache License, Version 2.0; see LICENSE in this directory.

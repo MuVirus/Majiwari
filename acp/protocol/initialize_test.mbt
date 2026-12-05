@@ -195,6 +195,19 @@ test "initialize params and result round trip version negotiation data" {
 }
 
 ///|
+/// Spec prerequisite: the Agent's chosen protocol version must survive
+/// decoding so the Client can compare it with the version it supports
+/// (initialization, version negotiation). This fork still fails fast on a
+/// mismatch instead of closing the connection and informing the user; that
+/// deviation is pinned separately in the ClientConnection tests.
+test "initialize result keeps the agent-chosen version for negotiation" {
+  let result = @protocol.initialize_result_from_json(
+    @protocol.protocol_parse_json("{\"protocolVersion\":2}"),
+  )
+  assert_eq(result.protocol_version, 2)
+}
+
+///|
 test "initialize versions and required fields fail explicitly" {
   try
     @protocol.initialize_params_from_json(

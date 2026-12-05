@@ -103,3 +103,95 @@ agent 没有提供匹配项时回 `{"outcome":{"outcome":"cancelled"}}`，绝不
 | 握手选择目录、默认目录、`workspace_denied`、`GET /api/fs/*` 鉴权与错误码 | `gateway/integration_test.mbt` |
 | 握手选择 agent profile、未知 id 拒绝、agent 列表响应、id 校验 | `gateway/integration_test.mbt`、`gateway/server_wbtest.mbt` |
 | `session.hello.agent` 的 JSON 往返 | `protocol/codec_test.mbt` |
+
+## 与官方规范的对照
+
+本节只对照规范语义，不描述实现。判定列中「一致」指本地 wire 与规范语义相同；「有意偏离」指 fork 的既定取舍，理由只说明规范层面的取舍。
+
+来源固定如下，未跟踪 `main`：
+
+- `agentclientprotocol/rust-sdk` tag `v5.6.1`（commit `4656755a625c6747ecde84b3358a0a9e8af9f9b0`）：
+  - `src/agent-client-protocol/src/v1.rs`（该 tag 的 `v1.rs` 是 v1 API 门面，协议类型经 `pub use agent_client_protocol_schema::v1 as schema` 再导出，类型定义在 `agent-client-protocol-schema` crate）
+  - `src/agent-client-protocol/src/error.rs`
+  - `src/agent-client-protocol/src/jsonrpc.rs`
+- `agentclientprotocol/typescript-sdk` tag `v2.12.1`（commit `89a878b2319725fba8542b10e37d42c08d86a824`）：`src/v1/methods.ts`、`schema/v1/meta.json`、`schema/v1/schema.json`
+- 规范页面（无固定 tag，访问于 2026-12-05）：[overview](https://agentclientprotocol.com/protocol/v1/overview)、[initialization](https://agentclientprotocol.com/protocol/v1/initialization)、[error](https://agentclientprotocol.com/protocol/v1/error)、[cancellation](https://agentclientprotocol.com/protocol/v1/cancellation)、[tool-calls](https://agentclientprotocol.com/protocol/v1/tool-calls)
+
+### 方法名与方向
+
+方向以 `meta.json` 的 handler 侧为准：`agentMethods` 为 Client→Agent，`clientMethods` 为 Agent→Client，`protocolMethods` 为双向；类型由 `schema.json` 的 `x-method` / `x-side` 标注数量判定（一个标注为通知，两个为请求）。
+
+| 方法 | 规范方向 / 类型 | 判定 |
+| --- | --- | --- |
+| `initialize` | Client→Agent / 请求 | 一致 |
+| `authenticate` | Client→Agent / 请求 | 一致 |
+| `logout` | Client→Agent / 请求 | 一致 |
+| `session/new` | Client→Agent / 请求 | 一致 |
+| `session/load` | Client→Agent / 请求 | 一致 |
+| `session/resume` | Client→Agent / 请求 | 一致 |
+| `session/list` | Client→Agent / 请求 | 一致 |
+| `session/delete` | Client→Agent / 请求 | 一致 |
+| `session/close` | Client→Agent / 请求 | 一致 |
+| `session/set_mode` | Client→Agent / 请求 | 一致 |
+| `session/set_config_option` | Client→Agent / 请求 | 一致 |
+| `session/prompt` | Client→Agent / 请求 | 一致 |
+| `session/cancel` | Client→Agent / 通知 | 一致 |
+| `session/request_permission` | Agent→Client / 请求 | 一致 |
+| `fs/read_text_file` | Agent→Client / 请求 | 一致 |
+| `fs/write_text_file` | Agent→Client / 请求 | 一致 |
+| `terminal/create` | Agent→Client / 请求 | 一致 |
+| `terminal/output` | Agent→Client / 请求 | 一致 |
+| `terminal/wait_for_exit` | Agent→Client / 请求 | 一致 |
+| `terminal/kill` | Agent→Client / 请求 | 一致 |
+| `terminal/release` | Agent→Client / 请求 | 一致 |
+| `elicitation/create` | Agent→Client / 请求 | 一致 |
+| `session/update` | Agent→Client / 通知 | 一致 |
+| `elicitation/complete` | Agent→Client / 通知 | 一致 |
+| `$/cancel_request` | 双向 / 通知 | 一致 |
+
+共 25 个稳定方法，逐项与固定的 `meta.json` / `schema.json` 表相同。v2 与 unstable overlay 方法不在稳定集合内。
+
+### 8 个错误码
+
+| 码 | 规范含义 | 判定 |
+| --- | --- | --- |
+| `-32700` | Parse error | 一致 |
+| `-32600` | Invalid request | 一致 |
+| `-32601` | Method not found | 一致 |
+| `-32602` | Invalid params | 一致 |
+| `-32603` | Internal error | 一致 |
+| `-32800` | Request cancelled | 一致 |
+| `-32000` | Authentication required | 一致 |
+| `-32002` | Resource not found | 一致 |
+
+八个码值与官方 `error.rs` 的 `ErrorCode` 常量、规范页面表格逐项相同。默认文案中 `Invalid Request` 与规范表格的 `Invalid request` 只有大小写差异，不影响码值。
+
+### initialize 字段
+
+| 位置 | 规范字段 | 判定 |
+| --- | --- | --- |
+| 请求 `params` | `protocolVersion`（必填整数）、`clientCapabilities`、`clientInfo`（`name`/`title`/`version`）、`_meta` | 一致 |
+| 结果 `result` | `protocolVersion`、`agentCapabilities`、`authMethods`、`agentInfo`、`_meta` | 一致 |
+| 能力缺省 | 未提供的能力一律视为不支持 | 一致 |
+| 版本协商 | Agent 返回选定版本；客户端不支持该版本时 **SHOULD** 关闭连接并告知用户 | 有意偏离：本项目只实现单一 v1，选择立即失败；关闭连接与用户告知属于 gateway 生命周期，不在本 fork 的规范范围。见本文「已知限制」的版本条目 |
+| 版本取值 | 单个 MAJOR 整数，当前为 `1` | 一致 |
+
+### 权限选项
+
+| 项 | 规范 | 判定 |
+| --- | --- | --- |
+| `PermissionOption` 字段 | `optionId`、`name`（必填）、`kind`（必填提示） | 一致 |
+| `kind` 取值 | `allow_once` / `allow_always` / `reject_once` / `reject_always` | 一致 |
+| `outcome` | `selected`（带 `optionId`）或 `cancelled` | 一致 |
+| 取消时的权限回答 | prompt turn 被取消时 **MUST** 回 `cancelled` | 一致 |
+
+`kind` 规范上只是 UI 提示，记住决定的范围由 Agent 负责；客户端按用户设置自动选择属于规范允许的策略。
+
+### 取消与 `$/cancel_request`
+
+| 项 | 规范 | 判定 |
+| --- | --- | --- |
+| `session/cancel` | Client→Agent 通知，无响应 | 一致 |
+| `$/cancel_request` | 双向协议通知，参数 `requestId` 必填，可带 `_meta` | 一致 |
+| 收到取消后的应答 | 原请求必须回有效结果（`cancelled` stop reason / `cancelled` outcome）或 `-32800` | 一致 |
+| 内部取消 | 执行方 **SHOULD** 同样回 `-32800` | 一致 |

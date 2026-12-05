@@ -264,6 +264,33 @@ test "all standard error codes map to their wire integers" {
 }
 
 ///|
+/// Spec lock: ACP uses -32600 for a request that arrives before
+/// initialization and -32601 for an unimplemented method (error page).
+/// Pin both codes on the serialized response, not only in the enum.
+test "spec error codes for pre-initialize requests and unknown methods are on the wire" {
+  let invalid_request = @jsonrpc.JsonRpcMessage::response(
+    @jsonrpc.JsonRpcResponse::error(
+      id=Number(1),
+      error=@jsonrpc.JsonRpcError::invalid_request(),
+    ),
+  )
+  assert_eq(
+    @jsonrpc.jsonrpc_encode(invalid_request),
+    "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32600,\"message\":\"Invalid Request\"}}",
+  )
+  let method_not_found = @jsonrpc.JsonRpcMessage::response(
+    @jsonrpc.JsonRpcResponse::error(
+      id=Number(2),
+      error=@jsonrpc.JsonRpcError::method_not_found(),
+    ),
+  )
+  assert_eq(
+    @jsonrpc.jsonrpc_encode(method_not_found),
+    "{\"jsonrpc\":\"2.0\",\"id\":2,\"error\":{\"code\":-32601,\"message\":\"Method not found\"}}",
+  )
+}
+
+///|
 test "standard error constructors produce structured wire errors" {
   let errors = [
     @jsonrpc.JsonRpcError::parse_error(),

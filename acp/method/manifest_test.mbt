@@ -426,10 +426,6 @@ fn pinned_v1_kind_from_count(
 /// schema's x-method/x-side annotated payload-def cardinality), never from
 /// the hand-written manifest, and both sources must agree with each other
 /// before the manifest comparison runs.
-// Skipped: this fork does not vendor the external `spec/schema/v1` bytes
-// (only `spec/` was present upstream), so the drift gate has no input here.
-// Vendoring the pinned files restores the test; inventing data would defeat it.
-#skip("pinned spec/schema/v1 bytes are not vendored in this fork")
 async test "stable v1 manifest is the exact method set of the pinned v1 schema and meta bytes" {
   let meta = @fs.read_file("spec/schema/v1/meta.json").json()
   let schema = @fs.read_file("spec/schema/v1/schema.json").json()
@@ -489,9 +485,6 @@ async test "stable v1 manifest is the exact method set of the pinned v1 schema a
 /// ClientToAgent/Request direction and kind, and the stable manifest must keep
 /// excluding it.  Any shape deviation aborts instead of guessing, reusing the
 /// stable pinned-meta parser's defensive rules.
-// Skipped: this fork does not vendor the pinned `spec/schema/v1` bytes, so
-// the membership gate has no input here.
-#skip("pinned spec/schema/v1 bytes are not vendored in this fork")
 async test "unstable v1 manifest is a session/fork subset of the vendored unstable meta" {
   let meta = @fs.read_file("spec/schema/v1/meta.unstable.json").json()
   let unstable_agent_names : Array[String] = []
