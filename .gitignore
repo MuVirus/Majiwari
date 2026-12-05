@@ -16,3 +16,6 @@ target
 # Generated browser client (MoonBit -> JS via Rabbita/Warren)
 web/dist/
 web/**/pkg.generated.mbti
+
+# 参考项目：可在工程目录内下载源码或部署，但不进版本库
+/reference/

@@ -13,7 +13,7 @@ description: 新增或修改 Majiwari 的 realtime 音频/视频 provider 适配
 
 - `docs/design/` —— 为什么 provider 细节止步于适配器。
 - `docs/contract/` —— 允许发出的归一化服务端事件。
-- 目标 provider 的参考实现：`D:\File\Reference\project\qwen-audio-agent\server\src\voice\providers\`。
+- 目标 provider 的参考实现：参考项目的 `server/src/voice/providers/` 目录（见 `docs/reference/sources.md`）。
 
 适配器的职责是翻译。它不拥有会话、HTTP、静态文件或客户端 socket。
 

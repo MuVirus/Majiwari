@@ -8,7 +8,7 @@ media stream. The current focus is realtime audio; video stays out until its
 ADR is accepted.
 
 It is a clean-room reimplementation inspired by `qwen-audio-agent`
-(`D:\File\Reference\project\qwen-audio-agent`, Apache-2.0). The reference
+(Apache-2.0; see [sources](docs/reference/sources.md)). The reference
 project is a design source, never a dependency.
 
 This file is the project's operating contract for humans and agents. Read it
@@ -201,7 +201,7 @@ Project skills live in `.agents/skills/<id>/SKILL.md`. Load one with the
 
 ## Reference project
 
-`D:\File\Reference\project\qwen-audio-agent` is read-only reference material.
-When porting a design, record the source path in the commit or ADR. Preserve
-the Apache-2.0 `NOTICE` and attribution when code is derived rather than
-reimplemented.
+`qwen-audio-agent` is read-only reference material; see
+[sources](docs/reference/sources.md). When porting a design, record the
+source path in the commit or ADR. Preserve the Apache-2.0 `NOTICE` and
+attribution when code is derived rather than reimplemented.

@@ -12,8 +12,9 @@ events map to normalized events.
 
 - `docs/design/` — why provider details stop at the adapter.
 - `docs/contract/` — normalized server events you may emit.
-- The reference implementation for the target provider:
-  `D:\File\Reference\project\qwen-audio-agent\server\src\voice\providers\`.
+- The reference implementation for the target provider: the reference
+  project's `server/src/voice/providers/` directory (see
+  `docs/reference/sources.md`).
 
 The adapter's job is translation. It does not own sessions, HTTP, static
 files, or client sockets.
