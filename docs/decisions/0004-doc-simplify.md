@@ -21,6 +21,7 @@
 ## 后果
 
 - 新增文档文件不需要登记，写完跑检查即可；目录里只有内容文件。
+- 废除的是**登记索引类** `AGENTS.md`，不是规则类：第 7 条「仅一份」限定 `docs/` 根级，子目录承载实质 agent 规则的 `AGENTS.md` 允许存在，如 [../plan/AGENTS.md](../plan/AGENTS.md)。
 - 术语有了统一入口，新人可以先读术语表再读设计与契约。
 - `design/` 同时承载设计叙述与已验证 wire 参考，入口是 `design/README.md`；术语解释统一走 [glossary.md](../reference/glossary.md)。
 - 0003 中仍然成立的原则（一个事实一个权威位置、双语根 README 对、决策记录、`Doc impact:` 行）不受影响。
