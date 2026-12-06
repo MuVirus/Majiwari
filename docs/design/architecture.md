@@ -1,6 +1,6 @@
 # 架构：网关在系统中的位置
 
-本页用一张图回答 Majiwari 这个进程由哪些部分组成、边界在哪；模块名称与允许的依赖边见根 [AGENTS.md](../../AGENTS.md) 的架构边界表，设计理由见 [../decisions/](../decisions/)，术语见 [../reference/glossary.md](../reference/glossary.md)。
+Majiwari 进程由 gateway、ports、livesched 与可替换的上游实现组成，边界落在北向协议上；模块名称与允许的依赖边见根 [AGENTS.md](../../AGENTS.md) 的架构边界表，设计理由见 [../decisions/](../decisions/)，术语见 [../reference/glossary.md](../reference/glossary.md)。
 
 ```text
 web/ · 未来桌面外壳

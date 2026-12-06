@@ -10,8 +10,7 @@ copying.
 
 ## Workflow
 
-1. Pick the page from the layout in `docs/AGENTS.md`, and say in its opening
-   paragraph which question it answers.
+1. Pick the page from the layout in `docs/AGENTS.md`; keep one page to one question.
 2. Write it with the reference for that type, below.
 3. Using a term the glossary does not define yet? Add it to
    `docs/reference/glossary.md` in the same change — one plain-language
@@ -29,11 +28,7 @@ reference, not here.
 
 ## Links
 
-- Never write "below" or "as above"; link to the target instead.
-- Do not create bilingual copies such as `foo.zh.md`; the root README pair is
-  the only exception.
-- No per-page change logs in `docs/`, and no repeated tasks or agent rules
-  there either — those belong in `.agents/skills/` and `AGENTS.md`.
+General documentation rules live in the root `AGENTS.md` under "Documentation rules"; apply them here too.
 
 ## Pointer chains
 
@@ -41,7 +36,9 @@ When a page's lead line is mostly see-also pointers, keep one summary sentence
 and put each pointer on its own bullet line:
 
 ```markdown
-This page answers X. Further reading:
+The gateway owns no audio buffers; clients capture and play back.
+
+Further reading:
 
 - Glossary: [../reference/glossary.md](../reference/glossary.md)
 - Contract: [../contract/](../contract/)

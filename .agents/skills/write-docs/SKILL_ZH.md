@@ -9,7 +9,7 @@ description: 写或更新 docs/ 或根 README，包括承诺的行为发生改�
 
 ## 工作流
 
-1. 按 `docs/AGENTS.md` 的布局选页面，并在开头段落说明这页回答哪个问题。
+1. 按 `docs/AGENTS.md` 的布局选页面，一页只答一个问题。
 2. 按下方该类型的 reference 写作。
 3. 用到术语表还没收录的术语？在同一次改动里加进 `docs/reference/glossary.md`——一句人话定义 + 权威页链接。
 
@@ -24,16 +24,16 @@ references 保持英文；只针对一类页面的规则写进对应的 referenc
 
 ## 链接
 
-- 不用「下面」「如上」这类方位词；用链接指过去。
-- 不要给文档页建双语副本（如 `foo.zh.md`）；根 README 对照对是唯一例外。
-- `docs/` 里不放逐页变更记录，也不放重复任务或面向 agent 的规则——它们属于 `.agents/skills/` 与 `AGENTS.md`。
+通用文档规则见根 `AGENTS.md` 的「Documentation rules」。
 
 ## 指路链
 
 页面开头若主要是一串「见 X；…在 Y；…见 Z」，保留一句总结，其余每条指路单独一行：
 
 ```markdown
-本页回答 X。延伸阅读：
+网关不持有音频缓冲；采集与播放归客户端。
+
+延伸阅读：
 
 - 术语：[../reference/glossary.md](../reference/glossary.md)
 - 契约：[../contract/](../contract/)

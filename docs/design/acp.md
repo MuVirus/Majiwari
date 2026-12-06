@@ -1,6 +1,6 @@
 # ACP backend
 
-本页只回答一个问题：`backend/` 里的 ACP adapter 与 `opencode acp` 之间的 wire 行为是什么。
+`backend/` 的 ACP adapter 与 `opencode acp` 之间只走固定的 initialize / session/new / session/prompt 帧序列，事件与权限按表翻译，不在此处做决策。
 
 延伸阅读：
 

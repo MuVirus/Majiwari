@@ -1,6 +1,6 @@
 # DashScope Realtime
 
-本页只回答一个问题：DashScope Realtime 的 wire 行为是什么，以及 `realtime/` 如何映射它。适配器为什么这样设计（转写编码统一、结果注入、打断状态）在 [realtime.md](realtime.md)。
+DashScope Realtime 的 wire 行为已实测固定，`realtime/` 只把它的事件映射成归一化事件。适配器为什么这样设计（转写编码统一、结果注入、打断状态）在 [realtime.md](realtime.md)。
 
 验证环境：MoonBit `0.1.20261104`，Windows，端点 `wss://dashscope.aliyuncs.com/api-ws/v1/realtime`。验证程序是 `cmd/dashscope-smoke`（音频往返）和 `cmd/dashscope-tools-probe`（function calling），它们只打印事件类型、工具参数和转写文本，不打印 key 和音频内容。
 

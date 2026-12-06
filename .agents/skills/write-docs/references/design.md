@@ -12,34 +12,7 @@ behavior. Two page kinds:
   upstream): verified wire facts — connect/session setup, event-to-normalized
   mapping tables, interrupt/cancel semantics, and known limitations.
 
-## Standard skeleton
-
-Every design page opens with one paragraph that names the single question it
-answers and links to where the rest lives (wire pages, contract, glossary,
-configuration). After that, follow the skeleton for its kind — do not invent a
-new section order per page.
-
-Narrative page:
-
-```markdown
-# <主题>：<为什么这样建>
-一段话：本页回答什么；wire 事实、契约、配置分别链接到哪。
-## <一个决定>        ← 每节回答一个「为什么」，几句话说清
-## 已知限制          ← 当前真实存在的取舍；没有就省略
-```
-
-Wire reference page:
-
-```markdown
-# <上游名>
-一段话：本页只回答 wire 行为是什么；设计理由链接到 narrative 页。
-验证环境：<工具与协议版本、MoonBit 版本、验证程序>
-## 启动/连接与会话    ← 帧序列 + 每个请求的超时
-## 事件映射          ← 双侧命名表格（上游事件 → 归一化事件）
-## 权限/取消/打断（如适用）
-## 已知限制
-## 测试              ← 行为 → 锁定测试文件
-```
+## 页面骨架以 [docs/design/AGENTS.md](../../../../docs/design/AGENTS.md) 为准，本文件不复制模板。
 
 Sequence diagrams use `text` fences, name the parties on their own lines, and
 show one workflow per diagram; the arrow labels stay provider-neutral and raw

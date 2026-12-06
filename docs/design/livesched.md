@@ -1,33 +1,69 @@
-# livesched：会话内实时任务调度内核
+# livesched：会话里的任务调度器
 
-livesched（`MuVirus/livesched`）是会话内实时任务调度器的模块名，把一次会话里的任务生命周期、权限仲裁与播报调度收进一个不碰传输和音频的独立单元。
+livesched（`MuVirus/livesched`）把一次会话里的任务生命周期、权限仲裁与播报调度收进一个不碰传输和音频的独立模块。
 
-延伸阅读：
+用户说「帮我把这个 bug 修了」：实时模型登记任务，立刻回一句「收到」，任务进有界队列后由后台慢慢执行；进度先攒着，到点合并成一句播报；要改文件时先向用户问一次权限。这条链上除了模型推理和工具执行，其余都是调度，归 livesched。
 
-- 架构边界：[根 AGENTS.md](../../AGENTS.md)
-- 端到端流程：[workflows.md](workflows.md)
-- 当前优先级：[next-steps.md](../plan/next-steps.md) 与 [roadmap.md](../plan/roadmap.md)
-- 术语定义：[glossary.md](../reference/glossary.md)
+现在任务记录表、任务状态机、权限状态、播报队列和几条泵都挤在 `gateway/server.mbt` 共用的 `SessionFlow` 里（见 [workflows.md](workflows.md) 的「会话内的协程」），网关既做传输又做调度。拆开后，gateway 只保留 WS 握手、事件解码与写出；模型推理与工具执行仍在上游，livesched 是调度器，不是 agent runtime，见根 [AGENTS.md](../../AGENTS.md) 的「Current phase」。
 
-## 定位与分工
+## 它在进程里的位置
 
-这一节说清 livesched 在进程里处于哪一层、承担什么，以及实时性从哪里来。
+livesched 夹在 gateway（WS 与事件路由）和 backend（ACP 执行）之间，依赖方向固定为 `gateway → livesched → ports → protocol`：它只依赖 `protocol/` 的归一化事件类型和 `ports/` 的 `BackendPort` 等接口，不 import gateway，也不碰 websocket 或 http；gateway 是唯一持有 socket 的一层，gateway 与 realtime 仍是互不依赖的兄弟模块，见根 [AGENTS.md](../../AGENTS.md) 的架构边界表。
 
-现在任务记录表、任务状态机、权限状态、播报队列和几条泵都挤在 `gateway/server.mbt` 共用的 `SessionFlow` 里（见 [workflows.md](workflows.md) 的「会话内的协程」），网关既做传输又做调度。拆开后，gateway 只保留 WS 握手、事件解码与写出，livesched 夹在 gateway（WS 与事件路由）和 backend（ACP 执行）之间，消费归一化事件并把结果交还网关；模型推理与工具执行仍在上游，livesched 是调度器，不是 agent runtime，见根 [AGENTS.md](../../AGENTS.md) 的「Current phase」。
+这张图给出调度在进程里的位置：客户端经 gateway 进入 livesched，再交给 backend / ACP agent 执行。
 
-livesched 不碰音频：上行音频由 `client_pump` 直连 provider，下行音频经网关的有界队列写出。实时性来自语音回路的几条既定行为（见 [workflows.md](workflows.md) 的任务派发与 [next-steps.md](../plan/next-steps.md) 的最优先条目）：受理即回执，语音不等执行；队列满直接报错，不阻塞实时连接；权限一次只问一个，串行仲裁；播报经队列合并，多条进展只说一次。这些都是调度职责，不是传输职责，所以能整体搬走。
+```text
+客户端 ──WS──▶ gateway ──调度──▶ livesched ──BackendPort──▶ backend / ACP agent
+   ▲              ▲                 ▲                          │
+   └──北向事件────┴─────────────────┴──────────────────────────┘
+```
 
-## 边界
+livesched 不碰音频：上行音频由 `client_pump` 直连 provider，下行音频经网关的有界队列写出。实时性来自几条既定行为：受理即回执，语音不等执行；队列满直接报错，不阻塞实时连接；权限一次只问一个，串行仲裁；播报经队列合并，多条进展只说一次。这些都是调度职责，不是传输职责，所以能整体搬走，见 [workflows.md](workflows.md) 的任务派发与 [next-steps.md](../plan/next-steps.md)。
 
-这一节给出依赖方向和搬家清单，确定什么进 livesched、什么留在 gateway。
+## 它管什么
 
-依赖方向固定为 `gateway → livesched → ports → protocol`：livesched 只依赖 `protocol/` 的归一化事件类型和 `ports/` 的 `BackendPort` 等接口，不 import gateway，不碰 websocket 或 http；gateway 是唯一持有 socket 的一层。这也让网关与 realtime 仍是兄弟模块，互不依赖，符合根 [AGENTS.md](../../AGENTS.md) 的架构边界表。
+livesched 管的是调度状态：任务记录表（`TaskRecord`，按受理顺序可查最近任务；术语见 [glossary.md](../reference/glossary.md)）、任务状态机（`queued` → `running` → 终态，取消优先）、权限状态与审计、播报队列与合并，以及 `run_task` 的调度逻辑和 `status_json` / `cancel_json` 两个供语音工具使用的结果构造。
 
-移入 livesched 的是 `TaskRecord`、任务状态机（`queued` → `running` → 终态，取消优先）、`ask_permission` 与权限审计、播报队列与合并、`run_task` 的调度逻辑，以及 `status_json` / `cancel_json` 这两个供语音工具使用的结果构造。留在 gateway 的是 socket 与 WS 握手、`client_pump` 的 decode、`writer_pump` 的写出，以及 bridge 的 task group；bridge 只负责把泵接起来，不持有任务状态。
+五条生命周期行为定义了它的职责：
 
-## 对外接口
+- 受理回执：`provider_pump` 受理后立刻回执，模型马上说一句「正在处理」；真正的执行在后台协程里，语音环完全不等待。
+- 队列有界：任务队列容量就是排队上限（默认 4，配置键见 [configuration.md](../reference/configuration.md)），满了直接回错误结果，不阻塞实时连接。
+- 权限串行：权限用 `permission_lock` 串行化，一次只显示一个对话框，第二个需要批准的任务排队等待；`ask_permission` 与权限审计一并搬入。
+- 进度合并：运行中的增量只标脏，由 flusher 合并成至多一条 `task.updated`；播报经队列合并，排队期间的多条进展只说一次。
+- 终态播报：`Scheduler` 保留任务的终态快照，`drain` 只丢音频与转写类事件，保留终态 `TaskUpdated`，不改契约；即使 `interrupt` 前已入队，终态仍会在排空后回写客户端，界面不会停在 `running`。
 
-这一节给出接口草图，复用现有类型，不新增任何 wire 类型。
+取消优先于完成或失败：状态表拒绝 `cancelled` 之后的任何更新，`all = true` 覆盖运行中与排队中的任务，排队中的任务到达 runner 时被直接跳过。
+
+留在 gateway 的只有 socket 与 WS 握手、`client_pump` 的 decode、`writer_pump` 的写出，以及 bridge 的 task group；bridge 只负责把泵接起来，不持有任务状态。
+
+## 它对 gateway 暴露什么
+
+gateway 通过一组动作调用 livesched：每个动作都有明确的调用方和目的，接口只复用现有类型，不新增 wire 类型。
+
+| 动作 | 谁调用 | 为什么 |
+| --- | --- | --- |
+| `submit` | gateway 收到工具调用时 | 受理一个任务，队列满时直接报错，不阻塞语音回路 |
+| `next_job` | `tool_runner` | 取下一个任务，无任务时等待 |
+| `on_backend_event` | backend 事件循环 | 把 backend 事件翻译成状态变化、北向事件或播报文本 |
+| `handle_client_event` | `client_pump` | 处理权限回答、查询与取消这类调度相关事件 |
+| `next_event` | `writer_pump` | 取下一个待写出的北向事件；音频事件不经过这里 |
+| `await_permission` | 权限流程 | 等待权限决定，超时按拒绝处理 |
+| `next_announcement` | `announcer` | 取下一个待注入语音对话的播报文本 |
+| `status_json` / `cancel_json` | 语音查询与取消工具 | 读同一张任务表，构造工具结果 |
+
+全程使用 core async，不引入 `moonbitlang/async`。签名草图与读法见[附录：接口草图](#附录接口草图)。
+
+## 不做的事与未定问题
+
+规划与路由不搬：一个目标拆成多个有依赖的任务、按需分派给多个子 agent，是「主编排 agent」这个目标角色的独立待办，见 [roadmap.md](../plan/roadmap.md) 的「编排器演进」；本次只搬已存在逻辑的宿主，`submit` 仍是单任务。其余限制（任务不跨重连恢复、一会话一个 agent 子进程）保持现状，见 [workflows.md](workflows.md) 与 [contract/](../contract/)。
+
+终态修复已完成：打断排空会丢掉队列里尚未发送的终态 `task.updated`、让客户端界面停在 `running` 的问题已在本次迁移中解决，做法见「它管什么」的终态播报。
+
+接口还有三处标「需确认」：`handle_client_event` 只收调度相关事件还是收全部客户端事件；`Scheduler` 实例由 gateway 持有还是经接口注入；livesched 是否在内部建 task group——嵌套调度有风险，倾向不建，由 gateway 的 bridge 继续托管泵。接口定稿前以附录草图为准，不写进契约。
+
+## 附录：接口草图
+
+下面是对外接口的 MoonBit 签名草图；它复用现有类型，不新增任何 wire 类型。
 
 ```moonbit
 // 草图：会话一个实例，状态为任务记录表、任务队列、播报队列与权限状态。
@@ -54,30 +90,9 @@ pub fn Scheduler::status_json(self : Scheduler, task_id : String?) -> String
 pub fn Scheduler::cancel_json(self : Scheduler, task_id : String?, all : Bool) -> String
 ```
 
-`TaskJob`、`TaskRecord`、`@ports.BackendEvent`、`@ports.PermissionDecision`、`@protocol.ClientEvent` 与 `@protocol.ServerEvent` 都是现有类型的搬家或复用，wire 形状不变；`Scheduler` 取代原先散在 `SessionFlow` 里的调度部分。全程使用 core async，不引入 `moonbitlang/async`。
+读法：`Scheduler` 一个会话一个实例，取代原先散在 `SessionFlow` 里的调度部分；`TaskJob`、`TaskRecord`、`@ports.BackendEvent`、`@ports.PermissionDecision`、`@protocol.ClientEvent` 与 `@protocol.ServerEvent` 都是现有类型的搬家或复用，wire 形状不变。上表按「谁调用、为什么」列出这些签名，签名本身不是契约，定稿后才进 [contract/](../contract/)。
 
-以下几处标「需确认」：`handle_client_event` 只收调度相关事件还是收全部客户端事件；`Scheduler` 实例由 gateway 持有还是经接口注入；livesched 是否在内部建 task group——嵌套调度有风险，倾向不建，由 gateway 的 bridge 继续托管泵。接口定稿前以本节草图为准，不写进契约。
-
-## 迁移步骤
-
-这一节按依赖顺序分四步搬，前一步完成后才动后一步。
-
-1. 纯逻辑下沉：先把任务状态机与 `status_json` / `cancel_json` 这类无 async 的逻辑搬进 livesched，行为与今天一致。
-2. 队列与权限下沉：搬任务队列、权限状态与 `ask_permission`，用 fake `BackendPort` 写单测，直接断言权限超时与取消终态。判据是任务与权限测试不经过真 socket 就能跑；这一步达成 [next-steps.md](../plan/next-steps.md) 写明的可测性目标。
-3. 调度下沉：搬 `tool_runner`、`progress_flusher`、`progress_ticker` 与播报合并，gateway 只剩传输壳；同时修掉下面「已知限制与取舍」里的终态丢失问题。
-4. 收尾声明：切 `moon.work` 与 `moon.mod` 的依赖关系，跑 `moon work sync` / `moon check --target native` / `moon test --target native`，并跑 `moonx scripts/check-docs.mbtx` 校验文档。
-
-## 已知限制与取舍
-
-这一节记录本次顺带修的限制，以及明确不搬的东西。
-
-打断排空会丢掉队列里尚未发送的终态 `task.updated`，客户端界面可能停在 `running`（见 [workflows.md](workflows.md) 的「已知限制」）。迁移时顺带修：`Scheduler` 保留任务的终态快照，`drain` 只丢音频与转写类事件，保留终态 `TaskUpdated`，不改契约。
-
-规划与路由不搬：一个目标拆成多个有依赖的任务、按需分派给多个子 agent，是「主编排 agent」这个目标角色的独立待办，见 [roadmap.md](../plan/roadmap.md) 的「编排器演进」。本次只搬已存在逻辑的宿主，`submit` 仍是单任务。其余限制（任务不跨重连恢复、一会话一个 agent 子进程）保持现状，见 [workflows.md](workflows.md) 与 [contract/](../contract/)。
-
-## 模块声明
-
-这一节列出拆分时要落的构建声明，以及版本规则。
+## 附录：模块声明
 
 根 `moon.work` 的 `members` 增加 `./livesched`；新建 `livesched/moon.mod`，`gateway/moon.mod` 增加对新模块的依赖：
 
