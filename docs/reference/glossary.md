@@ -14,7 +14,8 @@
 | --- | --- | --- |
 | 网关（gateway） | 单一北向协议入口：终止客户端会话、按能力协商，把归一化事件路由到可替换的上游（provider 与 backend）。判据是「管边界、不管内容」：不做媒体转码或混流；模型推理与 agent 执行都在上游，网关只做编排 | [../design/](../design/) |
 | 编排框架（orchestration framework） | 产品类别：提供会话、任务、权限、播报的编排骨架与扩展点（ports），以单个网关进程交付，客户端通过协议接入 | [../design/](../design/) |
-| 主编排 agent（orchestrator agent） | 网关内核：把一次请求拆成任务、驱动子 agent、跟踪任务状态与进度、仲裁权限并调度播报；推理由实时模型发起，执行落在 backend | [../design/](../design/) |
+| livesched（会话调度器） | 会话内实时任务调度器：管任务生命周期、权限仲裁与播报调度，不碰音频、不跑模型；是「主编排 agent」这个目标角色的当前承载模块，组件不等于角色 | [../design/livesched.md](../design/livesched.md) |
+| 主编排 agent（orchestrator agent） | 目标角色：把一次请求拆成任务、驱动子 agent、跟踪任务状态与进度、仲裁权限并调度播报；推理由实时模型发起，执行落在 backend；当前承载模块是 livesched，规划与路由尚未实现 | [../design/livesched.md](../design/livesched.md) |
 | 子 agent（sub-agent） | 被委派执行任务的上游 agent：会话选定的 ACP agent；任务在其上串行执行，上下文不跨会话共享 | [../design/backend.md](../design/backend.md) |
 | `protocol/` | 事件类型与 JSON 编解码所在包，不含 IO，必须能编译到 native 和 wasm | [../design/](../design/) |
 | `ports/`（接口定义包） | 只放接口（trait）的包：规定网关能向上游要求什么，具体实现放在各适配器里 | [../design/](../design/) |
@@ -78,7 +79,7 @@
 | 术语 | 意思 | 更多 |
 | --- | --- | --- |
 | 交互形态（modality） | 客户端与 agent 交互的输入形态：文本与实时语音已实现，图像、实时音视频流与手语识别在规划中 | [../plan/roadmap.md](../plan/roadmap.md) |
-| 语义通道（semantic channel） | 把原始媒体变成带时间戳语义事件（转写、手语文本）的通道；与媒体面分离，编排器只消费语义事件 | [../plan/roadmap.md](../plan/roadmap.md) |
+| 语义通道（semantic channel） | 把原始媒体变成带时间戳语义事件（转写、手语文本）的通道；与媒体面分离，livesched 只消费语义事件 | [../plan/roadmap.md](../plan/roadmap.md) |
 | 手语识别（sign language recognition） | 视频帧 → 文本或手语 gloss 的识别器，经独立识别端口接入，输出与 ASR 转写同级 | [../plan/roadmap.md](../plan/roadmap.md) |
 
 ## 工具与流程

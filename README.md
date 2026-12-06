@@ -6,7 +6,7 @@
 
 A MoonBit-native agent orchestration framework for realtime interaction
 
-**Many realtime interaction forms, one orchestration core**
+**Many realtime interaction forms, one livesched core**
 
 </div>
 
@@ -36,13 +36,13 @@ media and text become normalized events, clients negotiate by capability, and
 the gateway hands those events to swappable realtime providers and agent
 backends. Where media comes from and where it goes is the client's business.
 
-The goal is one orchestration core behind several ways to interact: text,
-voice, image, audio/video streaming, and sign language. Each has its own
-capabilities and events on the wire, and converges into one set of semantic
-events before the core. The core is designed as an orchestrator agent: it
-takes a goal, splits it into tasks, runs them through ACP sub-agents, and
-tracks status and progress while the conversation continues. Text and voice
-work today; the full shape is on the
+The goal is one live scheduling core, `livesched`, behind several ways to
+interact: text, voice, image, audio/video streaming, and sign language. Each
+has its own capabilities and events on the wire, and converges into one set of
+semantic events before it. The core is designed toward the orchestrator agent
+role: it takes a goal, splits it into tasks, runs them through ACP sub-agents,
+and tracks status and progress while the conversation continues. Text and
+voice work today; the full shape is on the
 [roadmap](#roadmap).
 
 ---
@@ -149,7 +149,7 @@ printed, and the key is never printed.
 
 | Status | Direction | Item |
 | --- | --- | --- |
-| 🚧 | **Core engine** | Realtime voice conversation, task delegation, and the permission flow; the orchestrator agent splits a goal into dependent tasks and routes them to ACP sub-agents |
+| 🚧 | **Core engine** | Realtime voice conversation, task delegation, and the permission flow in `livesched`; the orchestrator agent role is to split a goal into dependent tasks and route them to ACP sub-agents |
 | ⬜ | **Image input** | Clients send pictures into the session and the model can see and answer |
 | ⬜ | **Realtime video stream** | Picture and sound share one session; the model watches and listens at once |
 | ⬜ | **Sign language recognition** | Sign at the camera; it becomes timestamped text and joins the conversation like speech |

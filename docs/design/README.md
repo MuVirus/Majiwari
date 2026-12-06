@@ -19,7 +19,7 @@ Majiwari 是一个实时交互 agent 编排框架：一个网关进程接收任�
 
 - 客户端无关：对外只有一套协议和事件，网关不假设对面是浏览器；采集、播放、重采样都由客户端负责，见根 [AGENTS.md](../../AGENTS.md)。
 - 上游无关：网关只依赖一层抽象接口（代码里叫 `ports/`，即「接口定义包」），由它把网关和具体实现隔开。实时模型是一条路；语音识别（ASR）→ 大模型的管线、手语识别器是另外的路。输出也不限定语音：文字和音频是不同的能力，客户端按能力选，见 [realtime.md](realtime.md) 与 [contract/](../contract/)。
-- 形态无关：文本、实时语音、图像、音视频流、手语共用同一套会话和事件模型。文本本身就是语义事件，语音和视频会先被转成文字（转写），图像是帧级语义事件，手语本身就是文字或手语 gloss（手语词的书面标注）；编排器不区分输入来自哪种形态，见根 [AGENTS.md](../../AGENTS.md) 与 [roadmap.md](../plan/roadmap.md)。
+- 形态无关：文本、实时语音、图像、音视频流、手语共用同一套会话和事件模型。文本本身就是语义事件，语音和视频会先被转成文字（转写），图像是帧级语义事件，手语本身就是文字或手语 gloss（手语词的书面标注）；livesched 不区分输入来自哪种形态，见根 [AGENTS.md](../../AGENTS.md) 与 [roadmap.md](../plan/roadmap.md)。
 
 ## 按问题读
 
@@ -32,4 +32,4 @@ Majiwari 是一个实时交互 agent 编排框架：一个网关进程接收任�
 | 上游协议（wire）行为验证了什么 | [realtime.md](realtime.md) 与各上游协议页 |
 | 配置键与启动校验 | [configuration.md](../reference/configuration.md) |
 | 客户端能依赖什么 | [contract/](../contract/) |
-| 主编排 agent 的定位与现状 | 根 [AGENTS.md](../../AGENTS.md) 与 [roadmap.md](../plan/roadmap.md) |
+| livesched 与主编排 agent 的定位与现状 | [livesched.md](livesched.md)、根 [AGENTS.md](../../AGENTS.md) 与 [roadmap.md](../plan/roadmap.md) |

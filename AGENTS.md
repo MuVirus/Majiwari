@@ -21,18 +21,19 @@ triggers in [Skills](#skills).
 permission flow work end to end locally; the feature status and the ordered
 next steps live in `docs/plan/roadmap.md` (feature-oriented, engine first).
 
-The session kernel is an orchestrator agent: the realtime model decides to
-delegate, and the kernel queues, executes, tracks task status and context,
-arbitrates permissions, and schedules announcements. Model inference and tool
-execution stay upstream — the kernel is an orchestrator, never an agent
-runtime.
+`livesched/` (`MuVirus/livesched`) is the module of the session kernel — the
+live scheduling kernel for in-session tasks. It is designed toward the
+orchestrator agent role: the realtime model decides to delegate, and livesched
+queues, executes, tracks task status and context, arbitrates permissions, and
+schedules announcements. Model inference and tool execution stay upstream —
+livesched is a scheduler, never an agent runtime.
 
 The three modes are not three pipelines. Voice and video are media on one
 session and event model. Sign language is a semantic channel: video frames in,
 timestamped text or sign glosses out, as one more adapter behind a port
 declared in `ports/`. It gets no `video/` package and no dedicated wire type;
 its output joins the same normalized semantic events as speech transcripts, so
-the orchestrator never learns where a sentence came from.
+livesched never learns where a sentence came from.
 
 Out of scope until a real need appears: desktop shell, mobile, native
 AEC/NS/AGC, multi-tenant auth, plugin marketplace, packaging and
@@ -51,7 +52,8 @@ compile error, not a convention.
 | `MuVirus/protocol` (`protocol/`) | Wire types, JSON codec, version and capability constants | core only |
 | `MuVirus/ports` (`ports/`) | Traits that connect `gateway/` to providers and backends | `MuVirus/protocol` |
 | `MuVirus/client` (`client/`) | Portable client core: northbound event view, outbound envelopes, `ClientState` reducer, `Transport` trait. Consumed by `web/` and future desktop shells | `MuVirus/protocol` only |
-| `MuVirus/gateway` (`gateway/`) | HTTP/WS server, session lifecycle, event routing | `MuVirus/protocol`, `MuVirus/ports` |
+| `MuVirus/gateway` (`gateway/`) | HTTP/WS server, session lifecycle, event routing | `MuVirus/protocol`, `MuVirus/ports`, `MuVirus/livesched` |
+| `MuVirus/livesched` (`livesched/`) | In-session realtime task scheduling: task lifecycle, permission arbitration, announcement scheduling | `MuVirus/protocol`, `MuVirus/ports` |
 | `MuVirus/realtime` (`realtime/`) | Provider adapters (DashScope, OpenAI, Gemini, …) | `MuVirus/protocol`, `MuVirus/ports` |
 | `MuVirus/acp` (`acp/`) | ACP client fork: framing, methods, permissions, spawn | core + `moonbitlang/async`; only `MuVirus/backend` may depend on it |
 | `MuVirus/backend` (`backend/`) | Agent backends behind `BackendPort` (ACP) | `MuVirus/protocol`, `MuVirus/ports`, `MuVirus/acp` |
@@ -89,9 +91,9 @@ browser nor a single sink; it never resamples implicitly.
    `Authorization`, API keys, and full audio payloads.
 6. **Every public promise has a test.** A behavior that cannot be tested is
    either not contract or not done.
-7. **Modalities converge before the orchestrator.** Wire events stay
-   distinguishable by capability and source, but the orchestrator consumes one
-   kind of semantic event — transcript, image, or sign text — each with its
+7. **Modalities converge before livesched.** Wire events stay
+   distinguishable by capability and source, but livesched consumes one kind
+   of semantic event — transcript, image, or sign text — each with its
    own timestamps and confidence. No modality gets a private orchestration
    path.
 

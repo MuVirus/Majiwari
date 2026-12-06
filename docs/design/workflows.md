@@ -17,7 +17,7 @@ progress_ticker   每 60 秒把有变化的运行中任务进展放进播报队�
 backend.warmup/run  会话建立即预热 backend；run 托管 backend 内部循环直到会话结束
 ```
 
-泵之间共享一个 `SessionFlow`：出站队列、任务记录表（`TaskRecord`，按受理顺序可查最近任务）、播报队列、权限状态。MoonBit 协程在 await 点交错，跨多条帧或多个 await 的序列（写上游、审计行、权限对话框）用互斥锁串行化，其余共享状态依赖协作式调度的让出点保证。
+泵之间共享一个 `SessionFlow`：出站队列、任务记录表（`TaskRecord`，按受理顺序可查最近任务）、播报队列、权限状态。这些调度状态是要搬进 livesched 的部分（见 [livesched.md](livesched.md)）；MoonBit 协程在 await 点交错，跨多条帧或多个 await 的序列（写上游、审计行、权限对话框）用互斥锁串行化，其余共享状态依赖协作式调度的让出点保证。
 
 ## 工作流一：语音实时交互
 
@@ -83,7 +83,7 @@ queued ──▶ running ──▶ completed / failed
 - `cancel_agent_task` 先把任务标记为 `cancelled`，再调 `backend.cancel`：状态表拒绝 `cancelled` 之后的任何更新，所以完成或失败永远竞争不过取消，不会出现迟到的结果播报。`all = true` 覆盖运行中与排队中的任务；排队中的任务到达 runner 时被直接跳过。
 - 结果播报走播报队列：`announcer` 逐条取出，排队期间的多条合并成一条注入；`send_background_result` 等当前 response 结束（至多等 20 秒）后，以普通 message 加专用 instructions 注入，并带 `tool_choice = "none"`，防止播报本身又触发一轮工具调用。为什么分两条注入路径，见 [realtime.md](realtime.md)。
 - 周期进展：`progress_ticker` 每 60 秒把有变化的运行中任务放进同一播报队列；有未回答的权限提示时暂停注入，避免盖住对话框。
-- 打断排空（工作流一）会连队列里尚未发送的终态 `task.updated` 一起丢弃：状态表与结果播报不受影响，但客户端界面可能停在 `running`。这是 `gateway/server.mbt` 中 `drain_outbound` 的当前行为。
+- 打断排空（工作流一）会连队列里尚未发送的终态 `task.updated` 一起丢弃：状态表与结果播报不受影响，但客户端界面可能停在 `running`。这是 `gateway/server.mbt` 中 `drain_outbound` 的当前行为；搬进 livesched 时一并修：保留终态快照，`drain` 只丢音频与转写类事件，见 [livesched.md](livesched.md) 的「已知限制与取舍」。
 
 ## 工作流四：ACP 执行
 
@@ -114,5 +114,5 @@ gateway（backend/ACP 适配器）                 agent 子进程（如 opencod
 ## 已知限制
 
 - 任务与状态只属于当前会话，重连不恢复；这是 [../contract/README.md](../contract/README.md) 的承诺而不是缺陷。
-- 打断排空会丢弃队列中的终态 `task.updated`（见工作流三），客户端界面可能停在 `running`。
+- 打断排空会丢弃队列中的终态 `task.updated`（见工作流三），客户端界面可能停在 `running`；修复方案见 [livesched.md](livesched.md)。
 - 一个会话一个 agent 子进程，任务并发受默认参数限制（排队 4、同时执行 2）；并发上限与进度间隔都可用配置键调整。
