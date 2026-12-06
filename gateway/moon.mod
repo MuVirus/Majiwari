@@ -15,6 +15,7 @@ supported_targets = "native"
 description = "HTTP/WS server, session lifecycle, and event routing"
 
 import {
+  "MuVirus/livesched@0.1.1",
   "MuVirus/ports@0.1.1",
   "MuVirus/protocol@0.1.1",
 }

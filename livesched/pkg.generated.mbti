@@ -1,0 +1,90 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "MuVirus/livesched"
+
+import {
+  "MuVirus/ports",
+  "MuVirus/protocol",
+  "moonbitlang/core/async",
+  "moonbitlang/core/async/aqueue",
+  "moonbitlang/core/json",
+  "moonbitlang/core/ref",
+}
+
+// Values
+pub fn keep_on_drain(@protocol.ServerEvent) -> Bool
+
+pub let permission_timeout_ms : Int32
+
+pub fn task_record_json(TaskRecord) -> @json.Json
+
+pub fn task_spoken_message(TaskRecord) -> String
+
+// Errors
+
+// Types and methods
+pub(all) struct PermissionAnswer {
+  request_id : String
+  decision : @ports.PermissionDecision
+  source : String
+}
+
+pub(all) struct Scheduler {
+  session_id : String
+  store : TaskStore
+  jobs : @aqueue.Queue[TaskJob?]
+  answers : @aqueue.Queue[PermissionAnswer]
+  pending_permission : @ref.Ref[String]
+  permission_lock : @async.Mutex
+  session_allow : @ref.Ref[Bool]
+  can_ask : Bool
+  dirty : @ref.Ref[Map[String, Bool]]
+  announcements : @aqueue.Queue[String?]
+}
+pub async fn Scheduler::announcer(Self, &@ports.RealtimeProvider) -> Unit
+pub async fn Scheduler::answer(Self, String, @ports.PermissionDecision, String) -> Bool
+pub async fn Scheduler::ask_permission(Self, &EventSink, String, String, String, String, timeout_ms? : Int32) -> @ports.PermissionDecision
+pub async fn Scheduler::cancel_json(Self, &EventSink, &@ports.BackendPort?, String) -> String
+pub async fn Scheduler::close_jobs(Self) -> Unit
+pub fn Scheduler::latest_active_task_id(Self) -> String?
+pub fn Scheduler::new(String, Int32, Bool) -> Self
+pub async fn Scheduler::next_announcement(Self) -> String?
+pub async fn Scheduler::next_job(Self) -> TaskJob?
+pub fn Scheduler::pending_permission_id(Self) -> String
+pub async fn Scheduler::progress_flusher(Self, &EventSink, Int32) -> Unit
+pub async fn Scheduler::progress_ticker(Self, Int32) -> Unit
+pub async fn Scheduler::resolve_permission(Self, &EventSink, String, String, String, String, Bool) -> @ports.PermissionDecision
+pub fn Scheduler::task_progress(Self, String, String, String) -> Unit
+pub async fn Scheduler::task_updated(Self, &EventSink, String, String, String, String) -> Unit
+pub async fn Scheduler::tool_runner(Self, &EventSink, &@ports.BackendPort) -> Unit
+pub fn Scheduler::try_submit(Self, TaskJob) -> Bool
+
+pub(all) struct TaskJob {
+  task_id : String
+  instruction : String
+}
+
+pub(all) struct TaskRecord {
+  task_id : String
+  mut status : String
+  mut text : String
+  mut step : String
+  mut announced : String
+}
+
+pub(all) struct TaskStore {
+  tasks : @ref.Ref[Map[String, TaskRecord]]
+  task_order : @ref.Ref[Array[String]]
+}
+pub fn TaskStore::is_cancelled(Self, String) -> Bool
+pub fn TaskStore::latest_task_id(Self) -> String?
+pub fn TaskStore::new() -> Self
+pub fn TaskStore::status_json(Self, String) -> String
+pub fn TaskStore::task_status(Self, String) -> String?
+pub fn TaskStore::task_store(Self, String, String, String, String) -> TaskRecord?
+
+// Type aliases
+
+// Traits
+pub(open) trait EventSink {
+  async fn emit(Self, @protocol.ServerEvent) -> Unit
+}

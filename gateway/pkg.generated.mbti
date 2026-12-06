@@ -47,8 +47,6 @@ pub fn parent_of(String) -> String?
 
 pub fn percent_decode(String) -> String
 
-pub let permission_timeout_ms : Int32
-
 pub async fn resolve_directory(String) -> Result[String, String]
 
 pub async fn roots_payload(String, Bool) -> @json.Json

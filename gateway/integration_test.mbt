@@ -1356,6 +1356,90 @@ async test "interrupt does not cancel running tasks" {
 }
 
 ///|
+/// A terminal `task.updated` that is already queued when an interrupt arrives
+/// is task state, not speech: the drain drops the cancelled response's audio,
+/// transcripts and non-terminal updates, but must keep and write back the
+/// terminal event so the client UI does not stay on `running`.
+async test "interrupt drain keeps a terminal task.updated already queued" {
+  let provider = FakeProvider::new()
+  let backend = FakeBackend::new()
+  backend.hold = true
+  with_gateway_backend(provider, Some(backend), async fn(ws) {
+    hello(ws)
+    let _ = read_event(ws)
+    provider.push_tool_call(
+      "call-1", "delegate_task", "{\"instruction\":\"后台任务\"}",
+    )
+    for _ in 0..<40 {
+      if backend.submitted.length() > 0 {
+        break
+      }
+      @async.sleep(20)
+    }
+    // Speech from the response being cancelled, plus a non-terminal update.
+    // All of these belong to the cancelled response and must be drained.
+    for _ in 0..<8 {
+      provider.push(
+        @protocol.ServerEvent::AudioDelta(
+          session_id="s-1",
+          data="AAEC",
+          format="pcm16",
+          sample_rate=24000,
+          channels=1,
+        ),
+      )
+    }
+    provider.push(
+      @protocol.ServerEvent::TranscriptPartial(
+        session_id="s-1",
+        role="assistant",
+        text="partial",
+      ),
+    )
+    provider.push(
+      @protocol.ServerEvent::TaskUpdated(
+        session_id="s-1",
+        task_id="t-1",
+        status="running",
+        text="",
+        step="",
+      ),
+    )
+    // Finishing the task makes the scheduler emit a terminal task.updated
+    // into the same outbound queue, before the interrupt is processed.
+    backend.gate("t-1").put(())
+    send_client(ws, @protocol.ClientEvent::Interrupt)
+    let mut cleared = false
+    let mut terminal = false
+    let mut audio_after_clear = false
+    for _ in 0..<30 {
+      match read_event(ws) {
+        Some(@protocol.ServerEvent::TaskUpdated(status~, ..)) =>
+          if status == "completed" {
+            terminal = true
+          }
+        Some(@protocol.ServerEvent::PlaybackClear(reason~, ..)) => {
+          assert_eq(reason, "client_interrupt")
+          cleared = true
+        }
+        Some(@protocol.ServerEvent::AudioDelta(..)) =>
+          if cleared {
+            audio_after_clear = true
+          }
+        Some(_) => ()
+        None => break
+      }
+      if cleared && terminal {
+        break
+      }
+    }
+    assert_true(cleared)
+    assert_true(terminal)
+    assert_false(audio_after_clear)
+  })
+}
+
+///|
 async test "text deltas coalesce into one update per tick" {
   let provider = FakeProvider::new()
   let backend = FakeBackend::new()

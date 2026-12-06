@@ -1,0 +1,578 @@
+///|
+/// Northbound events recorded in memory: scheduler tests need no socket.
+struct RecordingSink {
+  events : Ref[Array[@protocol.ServerEvent]]
+}
+
+///|
+fn RecordingSink::new() -> RecordingSink {
+  { events: Ref([]), }
+}
+
+///|
+impl EventSink for RecordingSink with fn emit(self, event) {
+  self.events.val.push(event)
+}
+
+///|
+/// A backend double: it records submissions and the permission decisions the
+/// scheduler sends back, the way the real ACP adapter does.
+struct FakeBackend {
+  submitted : Array[String]
+  permissions : Array[(String, @ports.PermissionDecision)]
+}
+
+///|
+fn FakeBackend::new() -> FakeBackend {
+  { submitted: [], permissions: [], }
+}
+
+///|
+pub impl @ports.BackendPort for FakeBackend with fn warmup(_self) {
+
+}
+
+///|
+pub impl @ports.BackendPort for FakeBackend with fn run(_self) {
+
+}
+
+///|
+pub impl @ports.BackendPort for FakeBackend with fn submit(
+  self,
+  task_id,
+  _instruction,
+) {
+  self.submitted.push(task_id)
+}
+
+///|
+pub impl @ports.BackendPort for FakeBackend with fn cancel(_self, _task_id) {
+
+}
+
+///|
+pub impl @ports.BackendPort for FakeBackend with fn respond_tool(
+  _self,
+  _call_id,
+  _output,
+) {
+
+}
+
+///|
+pub impl @ports.BackendPort for FakeBackend with fn respond_permission(
+  self,
+  request_id,
+  decision,
+) {
+  self.permissions.push((request_id, decision))
+}
+
+///|
+pub impl @ports.BackendPort for FakeBackend with fn next_event(_self, _task_id) {
+  None
+}
+
+///|
+pub impl @ports.BackendPort for FakeBackend with fn close(_self) {
+
+}
+
+///|
+async test "permission timeout resolves to deny" {
+  let sink = RecordingSink::new()
+  let sched = Scheduler::new("s-1", 4, true)
+  let backend = FakeBackend::new()
+  let decision = sched.ask_permission(
+    sink as &EventSink,
+    "t-1",
+    "p-1",
+    "execute",
+    "run moon test",
+    timeout_ms=40,
+  )
+  (backend as &@ports.BackendPort).respond_permission("p-1", decision)
+  assert_eq(decision, @ports.PermissionDecision::Deny)
+  assert_eq(backend.permissions, [("p-1", @ports.PermissionDecision::Deny)])
+  assert_eq(sink.events.val.length(), 2)
+  match sink.events.val[0] {
+    @protocol.ServerEvent::PermissionRequest(
+      request_id~,
+      task_id~,
+      timeout_ms~,
+      ..
+    ) => {
+      assert_eq(request_id, "p-1")
+      assert_eq(task_id, "t-1")
+      assert_eq(timeout_ms, 40)
+    }
+    _ => fail("expected a PermissionRequest")
+  }
+  match sink.events.val[1] {
+    @protocol.ServerEvent::PermissionResolved(
+      request_id~,
+      decision~,
+      source~,
+      ..
+    ) => {
+      assert_eq(request_id, "p-1")
+      assert_eq(decision, "deny")
+      assert_eq(source, "timeout")
+    }
+    _ => fail("expected a PermissionResolved")
+  }
+}
+
+///|
+async test "a client answer resolves the pending permission" {
+  let sink = RecordingSink::new()
+  let sched = Scheduler::new("s-1", 4, true)
+  // The client can only answer after the prompt is on screen. Simulate that
+  // state, then let the scheduler pick up the queued answer.
+  sched.pending_permission.val = "p-1"
+  assert_true(
+    sched.answer("p-1", @ports.PermissionDecision::AllowOnce, "client"),
+  )
+  assert_false(sched.answer("p-2", @ports.PermissionDecision::Deny, "client"))
+  let decision = sched.ask_permission(
+    sink as &EventSink,
+    "t-1",
+    "p-1",
+    "execute",
+    "run moon test",
+    timeout_ms=200,
+  )
+  assert_eq(decision, @ports.PermissionDecision::AllowOnce)
+  assert_eq(sched.pending_permission_id(), "")
+  match sink.events.val[1] {
+    @protocol.ServerEvent::PermissionResolved(decision~, source~, ..) => {
+      assert_eq(decision, "allow_once")
+      assert_eq(source, "client")
+    }
+    _ => fail("expected a PermissionResolved")
+  }
+}
+
+///|
+async test "a client without the capability is denied by policy" {
+  let sink = RecordingSink::new()
+  let sched = Scheduler::new("s-1", 4, false)
+  let decision = sched.ask_permission(
+    sink as &EventSink,
+    "t-1",
+    "p-1",
+    "execute",
+    "x",
+  )
+  assert_eq(decision, @ports.PermissionDecision::Deny)
+  assert_eq(sink.events.val.length(), 1)
+  match sink.events.val[0] {
+    @protocol.ServerEvent::PermissionResolved(decision~, source~, ..) => {
+      assert_eq(decision, "deny")
+      assert_eq(source, "policy")
+    }
+    _ => fail("expected a PermissionResolved")
+  }
+}
+
+///|
+async test "a cancelled job is skipped and stays terminal" {
+  let sched = Scheduler::new("s-1", 4, true)
+  let backend = FakeBackend::new()
+  let _ = sched.try_submit({ task_id: "t-1", instruction: "x", })
+  let _ = sched.store.task_store("t-1", "cancelled", "", "")
+  sched.close_jobs()
+  match sched.next_job() {
+    Some(job) =>
+      (backend as &@ports.BackendPort).submit(job.task_id, job.instruction)
+    None => ()
+  }
+  assert_eq(backend.submitted, [])
+  assert_true(sched.store.is_cancelled("t-1"))
+  match sched.store.task_store("t-1", "completed", "late answer", "") {
+    None => ()
+    Some(_) => fail("a cancelled task must reject late updates")
+  }
+  assert_eq(sched.store.task_status("t-1"), Some("cancelled"))
+}
+
+///|
+async test "the task queue is bounded" {
+  let sched = Scheduler::new("s-1", 1, true)
+  assert_true(sched.try_submit({ task_id: "t-1", instruction: "x", }))
+  assert_false(sched.try_submit({ task_id: "t-2", instruction: "y", }))
+  match sched.next_job() {
+    Some(job) => assert_eq(job.task_id, "t-1")
+    None => fail("the accepted job must be queued")
+  }
+  sched.close_jobs()
+}
+
+///|
+/// `task_allow` is the caller-side task grant (gateway sets it on AllowTask /
+/// AllowSession). With it set, resolve_permission resolves from policy: no
+/// dialog, and it must not silently widen the grant to the whole session.
+async test "resolve_permission reuses a task grant from policy" {
+  let sink = RecordingSink::new()
+  let sched = Scheduler::new("s-1", 4, true)
+  let backend = FakeBackend::new()
+  let decision = sched.resolve_permission(
+    sink as &EventSink,
+    "t-1",
+    "p-1",
+    "execute",
+    "run moon test",
+    true,
+  )
+  (backend as &@ports.BackendPort).respond_permission("p-1", decision)
+  assert_eq(decision, @ports.PermissionDecision::AllowOnce)
+  assert_false(sched.session_allow.val)
+  assert_eq(sched.pending_permission_id(), "")
+  assert_eq(sink.events.val.length(), 1)
+  match sink.events.val[0] {
+    @protocol.ServerEvent::PermissionResolved(
+      request_id~,
+      decision~,
+      source~,
+      ..
+    ) => {
+      assert_eq(request_id, "p-1")
+      assert_eq(decision, "allow_once")
+      assert_eq(source, "policy")
+    }
+    _ => fail("expected a policy PermissionResolved")
+  }
+  assert_eq(backend.permissions, [("p-1", @ports.PermissionDecision::AllowOnce)])
+}
+
+///|
+/// AllowTask is remembered by the caller, not by the Scheduler: it must not
+/// set session_allow, and the next request with task_allow=true resolves from
+/// policy as allow_once without another prompt.
+async test "a task grant does not widen to the session" {
+  let sink = RecordingSink::new()
+  let sched = Scheduler::new("s-1", 4, true)
+  sched.pending_permission.val = "p-1"
+  assert_true(
+    sched.answer("p-1", @ports.PermissionDecision::AllowTask, "client"),
+  )
+  let first = sched.resolve_permission(
+    sink as &EventSink,
+    "t-1",
+    "p-1",
+    "execute",
+    "first",
+    false,
+  )
+  assert_eq(first, @ports.PermissionDecision::AllowTask)
+  assert_false(sched.session_allow.val)
+  let second = sched.resolve_permission(
+    sink as &EventSink,
+    "t-1",
+    "p-2",
+    "execute",
+    "second",
+    true,
+  )
+  assert_eq(second, @ports.PermissionDecision::AllowOnce)
+  assert_false(sched.session_allow.val)
+  assert_eq(sched.pending_permission_id(), "")
+  assert_eq(sink.events.val.length(), 3)
+  match sink.events.val[2] {
+    @protocol.ServerEvent::PermissionResolved(
+      request_id~,
+      decision~,
+      source~,
+      ..
+    ) => {
+      assert_eq(request_id, "p-2")
+      assert_eq(decision, "allow_once")
+      assert_eq(source, "policy")
+    }
+    _ => fail("expected a policy PermissionResolved")
+  }
+}
+
+///|
+/// AllowSession sets session_allow in the Scheduler; a later task in the same
+/// session is resolved from policy with no second prompt.
+async test "a session grant is remembered for later tasks" {
+  let sink = RecordingSink::new()
+  let sched = Scheduler::new("s-1", 4, true)
+  let backend = FakeBackend::new()
+  sched.pending_permission.val = "p-1"
+  assert_true(
+    sched.answer("p-1", @ports.PermissionDecision::AllowSession, "client"),
+  )
+  let first = sched.resolve_permission(
+    sink as &EventSink,
+    "t-1",
+    "p-1",
+    "execute",
+    "first",
+    false,
+  )
+  assert_eq(first, @ports.PermissionDecision::AllowSession)
+  assert_true(sched.session_allow.val)
+  assert_eq(sched.pending_permission_id(), "")
+  assert_eq(sink.events.val.length(), 2)
+  match sink.events.val[1] {
+    @protocol.ServerEvent::PermissionResolved(decision~, source~, ..) => {
+      assert_eq(decision, "allow_session")
+      assert_eq(source, "client")
+    }
+    _ => fail("expected a PermissionResolved")
+  }
+  let second = sched.resolve_permission(
+    sink as &EventSink,
+    "t-2",
+    "p-2",
+    "execute",
+    "second",
+    false,
+  )
+  assert_eq(second, @ports.PermissionDecision::AllowSession)
+  assert_eq(sched.pending_permission_id(), "")
+  assert_eq(sink.events.val.length(), 3)
+  match sink.events.val[2] {
+    @protocol.ServerEvent::PermissionResolved(
+      request_id~,
+      decision~,
+      source~,
+      ..
+    ) => {
+      assert_eq(request_id, "p-2")
+      assert_eq(decision, "allow_session")
+      assert_eq(source, "policy")
+    }
+    _ => fail("expected a policy PermissionResolved")
+  }
+  (backend as &@ports.BackendPort).respond_permission("p-1", first)
+  (backend as &@ports.BackendPort).respond_permission("p-2", second)
+  assert_eq(backend.permissions, [
+    ("p-1", @ports.PermissionDecision::AllowSession),
+    ("p-2", @ports.PermissionDecision::AllowSession),
+  ])
+}
+
+///|
+/// A client rejection resolves to deny, clears pending, and reports source
+/// "client" on the resolved event (the same source audit_permission writes).
+async test "a client rejection denies and clears pending" {
+  let sink = RecordingSink::new()
+  let sched = Scheduler::new("s-1", 4, true)
+  let backend = FakeBackend::new()
+  sched.pending_permission.val = "p-1"
+  assert_true(sched.answer("p-1", @ports.PermissionDecision::Deny, "client"))
+  let decision = sched.resolve_permission(
+    sink as &EventSink,
+    "t-1",
+    "p-1",
+    "execute",
+    "x",
+    false,
+  )
+  assert_eq(decision, @ports.PermissionDecision::Deny)
+  assert_false(sched.session_allow.val)
+  assert_eq(sched.pending_permission_id(), "")
+  assert_eq(sink.events.val.length(), 2)
+  match sink.events.val[1] {
+    @protocol.ServerEvent::PermissionResolved(decision~, source~, ..) => {
+      assert_eq(decision, "deny")
+      assert_eq(source, "client")
+    }
+    _ => fail("expected a PermissionResolved")
+  }
+  (backend as &@ports.BackendPort).respond_permission("p-1", decision)
+  assert_eq(backend.permissions, [("p-1", @ports.PermissionDecision::Deny)])
+}
+
+///|
+/// A stale answer queued under a different request id must not approve the
+/// prompt on screen: it resolves to deny with source "timeout", and pending
+/// is cleared.
+async test "a mismatched answer resolves to deny and clears pending" {
+  let sink = RecordingSink::new()
+  let sched = Scheduler::new("s-1", 4, true)
+  sched.pending_permission.val = "p-2"
+  assert_true(
+    sched.answer("p-2", @ports.PermissionDecision::AllowSession, "client"),
+  )
+  sched.pending_permission.val = "p-1"
+  let decision = sched.ask_permission(
+    sink as &EventSink,
+    "t-1",
+    "p-1",
+    "execute",
+    "x",
+    timeout_ms=200,
+  )
+  assert_eq(decision, @ports.PermissionDecision::Deny)
+  assert_eq(sched.pending_permission_id(), "")
+  assert_eq(sink.events.val.length(), 2)
+  match sink.events.val[1] {
+    @protocol.ServerEvent::PermissionResolved(decision~, source~, ..) => {
+      assert_eq(decision, "deny")
+      assert_eq(source, "timeout")
+    }
+    _ => fail("expected a PermissionResolved")
+  }
+}
+
+///|
+/// Two concurrent tasks share one permission_lock: only the first prompt is
+/// on screen. The second appears after the first is resolved, and pending is
+/// empty once both answers are in.
+async test "concurrent permission requests show one dialog at a time" {
+  let sink = RecordingSink::new()
+  let sched = Scheduler::new("s-1", 4, true)
+  @async.with_task_group() <| group => {
+    let h1 = group.spawn(() => {
+      sched.ask_permission(
+        sink as &EventSink,
+        "t-1",
+        "p-1",
+        "execute",
+        "first",
+        timeout_ms=2000,
+      )
+    })
+    let h2 = group.spawn(() => {
+      sched.ask_permission(
+        sink as &EventSink,
+        "t-2",
+        "p-2",
+        "execute",
+        "second",
+        timeout_ms=2000,
+      )
+    })
+    @async.sleep(30)
+    assert_eq(sched.pending_permission_id(), "p-1")
+    assert_eq(sink.events.val.length(), 1)
+    assert_true(
+      sched.answer("p-1", @ports.PermissionDecision::AllowOnce, "client"),
+    )
+    @async.sleep(30)
+    assert_eq(sched.pending_permission_id(), "p-2")
+    assert_eq(sink.events.val.length(), 3)
+    assert_true(sched.answer("p-2", @ports.PermissionDecision::Deny, "client"))
+    assert_eq(h1.wait(), @ports.PermissionDecision::AllowOnce)
+    assert_eq(h2.wait(), @ports.PermissionDecision::Deny)
+  }
+  assert_eq(sched.pending_permission_id(), "")
+  assert_eq(sink.events.val.length(), 4)
+  match sink.events.val[0] {
+    @protocol.ServerEvent::PermissionRequest(request_id~, task_id~, ..) => {
+      assert_eq(request_id, "p-1")
+      assert_eq(task_id, "t-1")
+    }
+    _ => fail("expected the first PermissionRequest")
+  }
+  match sink.events.val[1] {
+    @protocol.ServerEvent::PermissionResolved(request_id~, source~, ..) => {
+      assert_eq(request_id, "p-1")
+      assert_eq(source, "client")
+    }
+    _ => fail("expected the first PermissionResolved")
+  }
+  match sink.events.val[2] {
+    @protocol.ServerEvent::PermissionRequest(request_id~, task_id~, ..) => {
+      assert_eq(request_id, "p-2")
+      assert_eq(task_id, "t-2")
+    }
+    _ => fail("expected the second PermissionRequest")
+  }
+  match sink.events.val[3] {
+    @protocol.ServerEvent::PermissionResolved(request_id~, source~, ..) => {
+      assert_eq(request_id, "p-2")
+      assert_eq(source, "client")
+    }
+    _ => fail("expected the second PermissionResolved")
+  }
+}
+
+///|
+/// An interrupt drains the response the user just stopped. Only audio and
+/// transcripts belong to that response; terminal task state must survive or
+/// the client UI stays on `running`.
+test "drain drops audio and transcripts but keeps terminal state" {
+  let audio = @protocol.ServerEvent::AudioDelta(
+    session_id="s-1",
+    data="x",
+    format="pcm16",
+    sample_rate=24000,
+    channels=1,
+  )
+  let partial = @protocol.ServerEvent::TranscriptPartial(
+    session_id="s-1",
+    role="assistant",
+    text="partial",
+  )
+  let final_text = @protocol.ServerEvent::TranscriptFinal(
+    session_id="s-1",
+    role="assistant",
+    text="final",
+  )
+  assert_false(keep_on_drain(audio))
+  assert_false(keep_on_drain(partial))
+  assert_false(keep_on_drain(final_text))
+  for status in ["completed", "failed", "cancelled"] {
+    assert_true(
+      keep_on_drain(
+        @protocol.ServerEvent::TaskUpdated(
+          session_id="s-1",
+          task_id="t-1",
+          status~,
+          text="",
+          step="",
+        ),
+      ),
+    )
+  }
+  for status in ["queued", "running"] {
+    assert_false(
+      keep_on_drain(
+        @protocol.ServerEvent::TaskUpdated(
+          session_id="s-1",
+          task_id="t-1",
+          status~,
+          text="",
+          step="",
+        ),
+      ),
+    )
+  }
+  assert_true(
+    keep_on_drain(
+      @protocol.ServerEvent::PlaybackClear(
+        session_id="s-1",
+        reason="client_interrupt",
+      ),
+    ),
+  )
+}
+
+///|
+/// Whitebox check of the whole fix: the terminal `task.updated` is emitted to
+/// the sink, survives the interrupt filter, and its state is kept in the store
+/// so status queries still report it.
+async test "terminal task.updated survives an interrupt drain" {
+  let sink = RecordingSink::new()
+  let sched = Scheduler::new("s-1", 4, true)
+  sched.task_updated(sink as &EventSink, "t-1", "queued", "", "")
+  sched.task_updated(sink as &EventSink, "t-1", "running", "", "")
+  sched.task_updated(sink as &EventSink, "t-1", "completed", "done", "")
+  assert_eq(sink.events.val.length(), 3)
+  let kept = sink.events.val.filter(event => keep_on_drain(event))
+  assert_eq(kept.length(), 1)
+  match kept[0] {
+    @protocol.ServerEvent::TaskUpdated(status~, text~, ..) => {
+      assert_eq(status, "completed")
+      assert_eq(text, "done")
+    }
+    _ => fail("expected the terminal task.updated to survive")
+  }
+  assert_eq(sched.store.task_status("t-1"), Some("completed"))
+}

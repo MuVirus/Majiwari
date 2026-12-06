@@ -6,6 +6,7 @@ members = [
   "./cmd",
   "./config",
   "./gateway",
+  "./livesched",
   "./ports",
   "./protocol",
   "./realtime",
