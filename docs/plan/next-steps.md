@@ -4,52 +4,52 @@
 
 ## 最优先
 
-这里只有一项，也是唯一写明会阻塞其他事的任务——先拆它，否则后面每一项都在加深耦合。
+这里只有一项，也是唯一写明会阻塞其他事的任务；拆完它，后面才不用继续加深耦合。
 
-- [ ] *拆分 livesched 独立模块*: 把任务生命周期、权限仲裁、播报调度从传输壳里拆出来，做成只依赖 `protocol/` 与 `ports/` 的独立单元，模块名 livesched（`MuVirus/livesched`），设计见 [../design/livesched.md](../design/livesched.md)。
-  - [ ] 为什么：多任务依赖、多子 agent 路由、视频和多客户端形态都建在它上面，越晚拆耦合越深；现状是任务生命周期、权限仲裁、播报泵全挤在 `gateway/server.mbt` 共用的 `SessionFlow` 里，见 [../design/workflows.md](../design/workflows.md) 的「会话内的协程」。
-  - [ ] 判据：任务与权限行为测试不经过真 socket 就能跑。
-  - [ ] 对应 [roadmap.md「livesched 会话调度内核 / 编排器演进」](roadmap.md#编排器演进)。
+- [x] *拆分 livesched 独立模块*: 把任务生命周期、权限仲裁、播报调度从传输壳里拆出来，做成只依赖 `protocol/` 与 `ports/` 的独立单元，模块名 livesched（`MuVirus/livesched`），设计见 [../design/livesched.md](../design/livesched.md)。
+  - 为什么：多任务依赖、多子 agent 路由、视频和多客户端形态都建在它上面，越晚拆耦合越深；拆分前任务生命周期、权限仲裁、播报泵挤在 `gateway/server.mbt` 共用的 `SessionFlow` 里，见 [../design/workflows.md](../design/workflows.md) 的「会话内的协程」。
+  - 判据：任务与权限行为测试不经过真 socket 就能跑。
+  - 对应 [roadmap.md「livesched 会话调度内核 / 编排器演进」](roadmap.md#编排器演进)。
 
 ## 其次
 
 按依赖顺序往下做，前一条没完成前不启动后一条。
 
 - [ ] *主编排 agent*: 一个目标拆成有依赖的多个任务，按需交给 ACP 子 agent，执行中客户端与语音都能查状态与上下文。
-  - [ ] 为什么：现在只有「一次一个任务、串行执行、模型自行决定委派」，离规划 + 路由还差一步；依赖 livesched 先拆完。
-  - [ ] 判据：一个目标能拆出两个有依赖的任务并正确收尾；状态与上下文有可查询入口；只跑单任务时行为与今天一致。
-  - [ ] 对应 [roadmap.md「livesched 会话调度内核 / 编排器演进」](roadmap.md#编排器演进)。
+  - 为什么：现在只有「一次一个任务、串行执行、模型自行决定委派」，离规划 + 路由还差一步；前置的 livesched 拆分已完成，不再阻塞这条。
+  - 判据：一个目标能拆出两个有依赖的任务并正确收尾；状态与上下文有可查询入口；只跑单任务时行为与今天一致。
+  - 对应 [roadmap.md「livesched 会话调度内核 / 编排器演进」](roadmap.md#编排器演进)。
 
 - [ ] *`Voice` 接口 + 第二个 Voice 适配器*: 先让网关只依赖 `ports/voice.mbt`，再接 OpenAI/Gemini 验证 provider 可替换。
-  - [ ] 为什么：provider 可替换目前只是承诺，只有 DashScope 一个适配器时无法证伪。
-  - [ ] 判据：换 provider 不改 `gateway/` 与客户端一行代码；网关只依赖 `ports/voice.mbt`，行为不变。
-  - [ ] 对应 [roadmap.md「基建 / 模型侧 / 语音能力」](roadmap.md#语音能力)。
+  - 为什么：provider 可替换目前只是承诺，只有 DashScope 一个适配器时无法证伪。
+  - 判据：换 provider 不改 `gateway/` 与客户端一行代码；网关只依赖 `ports/voice.mbt`，行为不变。
+  - 对应 [roadmap.md「基建 / 模型侧 / 语音能力」](roadmap.md#语音能力)。
 
 - [ ] *多 agent ACP profile*: 给更多 agent 补 profile 并逐个验证接入。
-  - [ ] 为什么：ACP fork 刚对齐官方规范，profile 机制现成，现在补最便宜；见 [../design/acp.md](../design/acp.md) 与 [0007](../decisions/0007-acp-client-fork.md)。
-  - [ ] 判据：新增 agent 只加一份 profile 即可接入，`backend/` 与 `cmd/` 通用逻辑不改。
-  - [ ] 对应 [roadmap.md「基建 / 执行侧 / 多 agent 适配」](roadmap.md#多-agent-适配)。
+  - 为什么：ACP fork 刚对齐官方规范，profile 机制现成，现在补最便宜；见 [../design/acp.md](../design/acp.md) 与 [0007](../decisions/0007-acp-client-fork.md)。
+  - 判据：新增 agent 只加一份 profile 即可接入，`backend/` 与 `cmd/` 通用逻辑不改。
+  - 对应 [roadmap.md「基建 / 执行侧 / 多 agent 适配」](roadmap.md#多-agent-适配)。
 
 ## 暂不做
 
 不是否定这些能力，而是前置条件或真实需求还没到；运行防护已全 `[x]`，无需再做。
 
 - [ ] *实时音视频流*: 等传输、编解码与音画同步 ADR 定稿再动工。
-  - [ ] 为什么：ADR 先行，目前没有传输/编解码 ADR；不提前建 `video/` 包。
-  - [ ] 对应 [roadmap.md「交互形态 / 音视频」](roadmap.md#音视频)。
+  - 为什么：ADR 先行，目前没有传输/编解码 ADR；不提前建 `video/` 包。
+  - 对应 [roadmap.md「交互形态 / 音视频」](roadmap.md#音视频)。
 
 - [ ] *手语识别*: 排在视频之后。
-  - [ ] 为什么：依赖视频采集与帧级时间戳。
-  - [ ] 对应 [roadmap.md「交互形态 / 手语」](roadmap.md#手语)。
+  - 为什么：依赖视频采集与帧级时间戳。
+  - 对应 [roadmap.md「交互形态 / 手语」](roadmap.md#手语)。
 
 - [ ] *原生音频前处理（AEC/NS/AGC）*: 浏览器侧已有基础处理，出现原生客户端回声时才做。
-  - [ ] 为什么：out of scope，除非真出回声。
+  - 为什么：out of scope，除非真出回声。
 
 - [ ] *打包分发 / 桌面壳*: 有真实使用需求再进路线图。
-  - [ ] 为什么：out of scope。
+  - 为什么：out of scope。
 
 - [ ] *`Vision` 接口 / 图像输入*: 北向事件已预留，暂不接。
-  - [ ] 为什么：engine first，且不阻塞上面几项；形态归一的语义通道见 [../design/README.md](../design/README.md)。
+  - 为什么：engine first，且不阻塞上面几项；形态归一的语义通道见 [../design/README.md](../design/README.md)。
 
 - [x] *启动自检与限额*: 已完成，不再是待办。
-  - [ ] 为什么：运行防护已全 `[x]`，见 [roadmap.md「运行防护」](roadmap.md#运行防护)。
+  - 为什么：运行防护已全 `[x]`，见 [roadmap.md「运行防护」](roadmap.md#运行防护)。

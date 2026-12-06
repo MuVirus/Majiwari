@@ -22,6 +22,6 @@
 
 - 一个事实只有一个权威位置：承诺在 `contract/`、配置在 `reference/configuration.md`、术语在 `reference/glossary.md`、理由与行为表都在 `design/`；其他页面用链接指过去。
 - 中文段落一行一段，不在句中手动换行；全角标点（、。；：）后不加空格；表格、列表项、代码块保持各自格式。
-- 新术语先登记进 `reference/glossary.md`；新文件放进对应子目录。禁止新建的是**登记索引类** `AGENTS.md`（0004 号决策已废除这一类）；承载实质 agent 规则的 `AGENTS.md` 允许存在，例如本文件与 [plan/AGENTS.md](plan/AGENTS.md)。
+- 新术语先登记进 `reference/glossary.md`；新文件放进对应子目录。禁止新建的是**登记索引类** `AGENTS.md`（0004 号决策已废除这一类）；承载实质 agent 规则或模板的 `AGENTS.md` 允许存在，例如本文件、[plan/AGENTS.md](plan/AGENTS.md) 与各子目录的目录指南。
 - 改动公开行为时，commit 正文写一行 `Doc impact: ...`；协议升版按根 [AGENTS.md](../AGENTS.md) 的「Protocol change rules」执行（0.x：patch 无 wire 变化，minor 为任意客户端可见变化含破坏性移除，major 留给 1.0）。
 - `moonx scripts/check-docs.mbtx` 校验相对链接与锚点、代码块语言、决策状态行、根 README 双语配对。
