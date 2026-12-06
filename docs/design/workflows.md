@@ -1,6 +1,6 @@
 # 端到端工作流
 
-本页把一次交互拆成四条工作流逐步讲解：语音实时交互、任务派发、任务状态与播报、ACP 执行，并先给出驱动它们全部的会话内协程模型。系统为什么分层见 [README.md](README.md)；事件的 JSON 形状与字段承诺见 [../contract/README.md](../contract/README.md)；provider wire 见 [dashscope.md](dashscope.md)，ACP wire 见 [acp.md](acp.md)，backend 设计理由见 [backend.md](backend.md)，provider 适配理由见 [realtime.md](realtime.md)。
+一次交互走四条工作流：语音实时交互、任务派发、任务状态与播报、ACP 执行，全部由会话内的协程模型驱动。系统为什么分层见 [README.md](README.md)；事件的 JSON 形状与字段承诺见 [../contract/README.md](../contract/README.md)；provider wire 见 [dashscope.md](dashscope.md)，ACP wire 见 [acp.md](acp.md)，backend 设计理由见 [backend.md](backend.md)，provider 适配理由见 [realtime.md](realtime.md)。
 
 ## 会话内的协程
 
@@ -83,7 +83,7 @@ queued ──▶ running ──▶ completed / failed
 - `cancel_agent_task` 先把任务标记为 `cancelled`，再调 `backend.cancel`：状态表拒绝 `cancelled` 之后的任何更新，所以完成或失败永远竞争不过取消，不会出现迟到的结果播报。`all = true` 覆盖运行中与排队中的任务；排队中的任务到达 runner 时被直接跳过。
 - 结果播报走播报队列：`announcer` 逐条取出，排队期间的多条合并成一条注入；`send_background_result` 等当前 response 结束（至多等 20 秒）后，以普通 message 加专用 instructions 注入，并带 `tool_choice = "none"`，防止播报本身又触发一轮工具调用。为什么分两条注入路径，见 [realtime.md](realtime.md)。
 - 周期进展：`progress_ticker` 每 60 秒把有变化的运行中任务放进同一播报队列；有未回答的权限提示时暂停注入，避免盖住对话框。
-- 打断排空（工作流一）会连队列里尚未发送的终态 `task.updated` 一起丢弃：状态表与结果播报不受影响，但客户端界面可能停在 `running`。这是 `gateway/server.mbt` 中 `drain_outbound` 的当前行为；搬进 livesched 时一并修：保留终态快照，`drain` 只丢音频与转写类事件，见 [livesched.md](livesched.md) 的「已知限制与取舍」。
+- 打断排空（工作流一）只丢音频与转写类事件，终态 `task.updated` 保留：即使 `interrupt` 前已入队，终态仍会在 `drain` 后回写客户端，界面不会停在 `running`。状态表与结果播报照常；取舍见 [livesched.md](livesched.md) 的「不做的事与未定问题」。
 
 ## 工作流四：ACP 执行
 
@@ -114,5 +114,5 @@ gateway（backend/ACP 适配器）                 agent 子进程（如 opencod
 ## 已知限制
 
 - 任务与状态只属于当前会话，重连不恢复；这是 [../contract/README.md](../contract/README.md) 的承诺而不是缺陷。
-- 打断排空会丢弃队列中的终态 `task.updated`（见工作流三），客户端界面可能停在 `running`；修复方案见 [livesched.md](livesched.md)。
+- 打断排空丢弃终态 `task.updated` 的限制已解决：livesched 保留终态快照，终态事件经 `drain` 后仍回写客户端，见工作流三与 [livesched.md](livesched.md)。
 - 一个会话一个 agent 子进程，任务并发受默认参数限制（排队 4、同时执行 2）；并发上限与进度间隔都可用配置键调整。

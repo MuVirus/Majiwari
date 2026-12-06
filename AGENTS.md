@@ -161,6 +161,9 @@ A change is done only when all of these hold:
 - Docs describe current behavior. Intentions belong in `docs/plan/`.
 - One page answers one question. Prefer editing an existing page over adding a
   new one.
+- Never write "below" or "as above"; link to the target instead.
+- Do not put per-page change logs, repeated task lists, or agent-facing rules
+  in `docs/`; those belong in `.agents/skills/` and `AGENTS.md`.
 - `docs/` is Chinese-primary while the project has no external users. The root
   README is the exception: it is a bilingual pair — `README.md` (English,
   authoritative) with `README_ZH.md` (中文) — and both change in the same
