@@ -15,7 +15,7 @@ pub fn keep_on_drain(@protocol.ServerEvent) -> Bool
 
 pub let permission_timeout_ms : Int32
 
-pub fn task_record_json(TaskRecord) -> @json.Json
+pub fn task_record_json(TaskStore, TaskRecord) -> @json.Json
 
 pub fn task_spoken_message(TaskRecord) -> String
 
@@ -32,6 +32,9 @@ pub(all) struct Scheduler {
   session_id : String
   store : TaskStore
   jobs : @aqueue.Queue[TaskJob?]
+  blocked : @ref.Ref[Map[String, TaskJob]]
+  queued_count : @ref.Ref[Int32]
+  task_capacity : Int32
   answers : @aqueue.Queue[PermissionAnswer]
   pending_permission : @ref.Ref[String]
   permission_lock : @async.Mutex
@@ -56,6 +59,7 @@ pub async fn Scheduler::resolve_permission(Self, &EventSink, String, String, Str
 pub fn Scheduler::task_progress(Self, String, String, String) -> Unit
 pub async fn Scheduler::task_updated(Self, &EventSink, String, String, String, String) -> Unit
 pub async fn Scheduler::tool_runner(Self, &EventSink, &@ports.BackendPort) -> Unit
+pub fn Scheduler::try_block(Self, TaskJob) -> Bool
 pub fn Scheduler::try_submit(Self, TaskJob) -> Bool
 
 pub(all) struct TaskJob {
@@ -65,6 +69,9 @@ pub(all) struct TaskJob {
 
 pub(all) struct TaskRecord {
   task_id : String
+  goal_id : String
+  depends_on : Array[String]
+  mut result_ref : String
   mut status : String
   mut text : String
   mut step : String
@@ -78,9 +85,11 @@ pub(all) struct TaskStore {
 pub fn TaskStore::is_cancelled(Self, String) -> Bool
 pub fn TaskStore::latest_task_id(Self) -> String?
 pub fn TaskStore::new() -> Self
+pub fn TaskStore::register_task(Self, String, String, Array[String], String, status? : String) -> Unit
 pub fn TaskStore::status_json(Self, String) -> String
 pub fn TaskStore::task_status(Self, String) -> String?
 pub fn TaskStore::task_store(Self, String, String, String, String) -> TaskRecord?
+pub fn TaskStore::validate_dependency(Self, String, String, Array[String]) -> Result[Unit, String]
 
 // Type aliases
 

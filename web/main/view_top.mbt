@@ -140,6 +140,7 @@ fn task_status_text(task : @client.TaskEntry?) -> String {
     Some(entry) =>
       match entry.status {
         "running" => "运行中"
+        "blocked" => "等待前置"
         "queued" => "排队"
         "completed" => "完成"
         "failed" => "失败"

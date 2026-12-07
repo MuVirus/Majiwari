@@ -29,6 +29,8 @@ pub let capability_session : String
 
 pub let capability_task : String
 
+pub let capability_task_graph : String
+
 pub let capability_text_in : String
 
 pub let capability_workspace : String
@@ -104,7 +106,7 @@ pub(all) enum ServerEvent {
   TranscriptFinal(session_id~ : String, role~ : String, text~ : String)
   AudioDelta(session_id~ : String, data~ : String, format~ : String, sample_rate~ : Int32, channels~ : Int32)
   PlaybackClear(session_id~ : String, reason~ : String)
-  TaskUpdated(session_id~ : String, task_id~ : String, status~ : String, text~ : String, step~ : String)
+  TaskUpdated(session_id~ : String, task_id~ : String, status~ : String, text~ : String, step~ : String, goal_id~ : String, depends_on~ : Array[String], blocked_by~ : Array[String], result_ref~ : String)
   PermissionRequest(session_id~ : String, request_id~ : String, task_id~ : String, operation~ : String, description~ : String, timeout_ms~ : Int32)
   PermissionResolved(session_id~ : String, request_id~ : String, decision~ : String, source~ : String)
   Error(code~ : ErrorCode, message~ : String, retryable~ : Bool)

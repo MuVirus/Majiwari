@@ -18,6 +18,10 @@ pub(all) struct TaskEntry {
   status : String
   step : String
   text : String
+  goal_id : String
+  depends_on : Array[String]
+  blocked_by : Array[String]
+  result_ref : String
 }
 
 ///|

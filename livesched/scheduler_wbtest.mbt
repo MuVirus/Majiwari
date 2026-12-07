@@ -198,6 +198,35 @@ async test "a cancelled job is skipped and stays terminal" {
 }
 
 ///|
+/// Acceptance metadata is stored beside the lifecycle state, so a task that
+/// carries a goal still emits the same one `queued` update as before.
+async test "acceptance metadata does not change the queued event shape" {
+  let sink = RecordingSink::new()
+  let sched = Scheduler::new("s-1", 4, true)
+  sched.store.register_task("t-1", "g-1", [], "")
+  assert_true(sched.try_submit({ task_id: "t-2", instruction: "x", }))
+  sched.store.register_task("t-2", "g-1", ["t-1"], "")
+  sched.task_updated(sink as &EventSink, "t-2", "queued", "", "")
+  assert_eq(sink.events.val.length(), 1)
+  match sink.events.val[0] {
+    @protocol.ServerEvent::TaskUpdated(task_id~, status~, text~, step~, ..) => {
+      assert_eq(task_id, "t-2")
+      assert_eq(status, "queued")
+      assert_eq(text, "")
+      assert_eq(step, "")
+    }
+    _ => fail("expected a queued task.updated")
+  }
+  match sched.store.tasks.val.get("t-2") {
+    Some(record) => {
+      assert_eq(record.goal_id, "g-1")
+      assert_eq(record.depends_on, ["t-1"])
+    }
+    None => fail("the task must be registered")
+  }
+}
+
+///|
 async test "the task queue is bounded" {
   let sched = Scheduler::new("s-1", 1, true)
   assert_true(sched.try_submit({ task_id: "t-1", instruction: "x", }))
@@ -527,6 +556,10 @@ test "drain drops audio and transcripts but keeps terminal state" {
           status~,
           text="",
           step="",
+          goal_id="",
+          depends_on=[],
+          blocked_by=[],
+          result_ref="",
         ),
       ),
     )
@@ -540,6 +573,10 @@ test "drain drops audio and transcripts but keeps terminal state" {
           status~,
           text="",
           step="",
+          goal_id="",
+          depends_on=[],
+          blocked_by=[],
+          result_ref="",
         ),
       ),
     )
@@ -575,4 +612,244 @@ async test "terminal task.updated survives an interrupt drain" {
     _ => fail("expected the terminal task.updated to survive")
   }
   assert_eq(sched.store.task_status("t-1"), Some("completed"))
+}
+
+///|
+/// A dependent task is a `blocked` pre-queue state: it reserves an admission
+/// slot but no runner, and only becomes `queued` after every prerequisite
+/// completes.
+async test "a blocked task waits for its prerequisite" {
+  let sink = RecordingSink::new()
+  let sched = Scheduler::new("s-1", 4, true)
+  assert_true(sched.try_submit({ task_id: "t-1", instruction: "first", }))
+  sched.store.register_task("t-1", "g-1", [], "")
+  sched.task_updated(sink as &EventSink, "t-1", "queued", "", "")
+  assert_true(sched.try_block({ task_id: "t-2", instruction: "second", }))
+  sched.store.register_task("t-2", "g-1", ["t-1"], "", status="blocked")
+  sched.task_updated(sink as &EventSink, "t-2", "blocked", "", "")
+  assert_eq(sched.store.task_status("t-2"), Some("blocked"))
+  // Only the prerequisite is reachable by a runner.
+  match sched.next_job() {
+    Some(job) => assert_eq(job.task_id, "t-1")
+    None => fail("the prerequisite must be queued")
+  }
+  let extra = sched.jobs.try_get() catch { _ => None }
+  match extra {
+    None => ()
+    Some(_) => fail("a blocked task must not enter the runner queue")
+  }
+  // Completing the prerequisite promotes and injects the upstream result.
+  sched.task_updated(sink as &EventSink, "t-1", "completed", "first done", "")
+  assert_eq(sched.store.task_status("t-2"), Some("queued"))
+  match sched.next_job() {
+    Some(job) => {
+      assert_true(job.instruction.contains("t-1"))
+      assert_true(job.instruction.contains("first done"))
+      assert_true(job.instruction.contains("task:t-1"))
+      assert_true(job.instruction.contains("second"))
+    }
+    None => fail("the promoted task must reach the runner queue")
+  }
+}
+
+///|
+async test "a failed prerequisite cancels direct and indirect downstream tasks" {
+  let sink = RecordingSink::new()
+  let sched = Scheduler::new("s-1", 4, true)
+  assert_true(sched.try_submit({ task_id: "t-1", instruction: "first", }))
+  sched.store.register_task("t-1", "g-1", [], "")
+  assert_true(sched.try_block({ task_id: "t-2", instruction: "second", }))
+  sched.store.register_task("t-2", "g-1", ["t-1"], "", status="blocked")
+  assert_true(sched.try_block({ task_id: "t-3", instruction: "third", }))
+  sched.store.register_task("t-3", "g-1", ["t-2"], "", status="blocked")
+  // An independent branch must keep its own state.
+  assert_true(sched.try_submit({ task_id: "t-4", instruction: "other", }))
+  sched.store.register_task("t-4", "g-2", [], "")
+  sched.task_updated(sink as &EventSink, "t-1", "failed", "boom", "")
+  assert_eq(sched.store.task_status("t-1"), Some("failed"))
+  assert_eq(sched.store.task_status("t-2"), Some("cancelled"))
+  assert_eq(sched.store.task_status("t-3"), Some("cancelled"))
+  assert_eq(sched.store.task_status("t-4"), Some("queued"))
+  assert_eq(sched.blocked.val.length(), 0)
+}
+
+///|
+async test "cancelling a blocked task's prerequisite cascades cancellation" {
+  let sink = RecordingSink::new()
+  let sched = Scheduler::new("s-1", 4, true)
+  assert_true(sched.try_submit({ task_id: "t-1", instruction: "first", }))
+  sched.store.register_task("t-1", "g-1", [], "")
+  assert_true(sched.try_block({ task_id: "t-2", instruction: "second", }))
+  sched.store.register_task("t-2", "g-1", ["t-1"], "", status="blocked")
+  let result = sched.cancel_json(
+    sink as &EventSink,
+    None,
+    "{\"task_id\":\"t-1\"}",
+  )
+  assert_true(result.contains("\"status\":\"ok\""))
+  assert_eq(sched.store.task_status("t-1"), Some("cancelled"))
+  assert_eq(sched.store.task_status("t-2"), Some("cancelled"))
+  assert_eq(sched.blocked.val.length(), 0)
+}
+
+///|
+async test "injection only uses the task's own prerequisites" {
+  let sink = RecordingSink::new()
+  let sched = Scheduler::new("s-1", 4, true)
+  // An unrelated branch completes first; its result must never leak into t-2.
+  assert_true(sched.try_submit({ task_id: "t-9", instruction: "other", }))
+  sched.store.register_task("t-9", "g-1", [], "")
+  sched.task_updated(sink as &EventSink, "t-9", "completed", "other result", "")
+  // Consume the unrelated queued job so the next runner call is the promoted
+  // dependent.
+  match sched.next_job() {
+    Some(job) => assert_eq(job.task_id, "t-9")
+    None => fail("the unrelated job must be queued")
+  }
+  assert_true(sched.try_block({ task_id: "t-2", instruction: "second", }))
+  sched.store.register_task("t-2", "g-1", ["t-1"], "", status="blocked")
+  sched.store.register_task("t-1", "g-1", [], "")
+  sched.task_updated(
+    sink as &EventSink,
+    "t-1",
+    "completed",
+    "upstream result",
+    "",
+  )
+  match sched.next_job() {
+    Some(job) => {
+      assert_true(job.instruction.contains("upstream result"))
+      assert_false(job.instruction.contains("other result"))
+    }
+    None => fail("the dependent task must be promoted")
+  }
+}
+
+///|
+async test "injection truncates a long upstream summary and keeps the reference" {
+  let sink = RecordingSink::new()
+  let sched = Scheduler::new("s-1", 4, true)
+  let long = "x".repeat(2000)
+  sched.store.register_task("t-1", "g-1", [], "")
+  sched.task_updated(sink as &EventSink, "t-1", "completed", long, "")
+  assert_true(sched.try_block({ task_id: "t-2", instruction: "second", }))
+  sched.store.register_task("t-2", "g-1", ["t-1"], "", status="blocked")
+  sched.task_updated(sink as &EventSink, "t-1", "completed", long, "")
+  match sched.next_job() {
+    Some(job) => {
+      assert_true(job.instruction.contains("task:t-1"))
+      assert_true(job.instruction.contains("…"))
+      assert_true(job.instruction.contains("second"))
+      assert_true(
+        job.instruction.length() <= injection_limit + "second".length(),
+      )
+    }
+    None => fail("the dependent task must be promoted")
+  }
+}
+
+///|
+/// Safety net below the gateway: if a task somehow enters `blocked` while a
+/// prerequisite is already terminal, its first `blocked` update cancels it
+/// immediately instead of waiting for an event that already happened.
+async test "a blocked task cancels itself when a prerequisite is already terminal" {
+  let sink = RecordingSink::new()
+  let sched = Scheduler::new("s-1", 4, true)
+  sched.store.register_task("t-1", "g-1", [], "", status="cancelled")
+  assert_true(sched.try_block({ task_id: "t-2", instruction: "second", }))
+  sched.store.register_task("t-2", "g-1", ["t-1"], "", status="blocked")
+  sched.task_updated(sink as &EventSink, "t-2", "blocked", "", "")
+  assert_eq(sched.store.task_status("t-2"), Some("cancelled"))
+  assert_eq(sched.blocked.val.length(), 0)
+}
+
+///|
+async test "result_ref points at the completed result" {
+  let sink = RecordingSink::new()
+  let sched = Scheduler::new("s-1", 4, true)
+  sched.store.register_task("t-1", "g-1", [], "")
+  sched.task_updated(sink as &EventSink, "t-1", "completed", "done", "")
+  match sched.store.tasks.val.get("t-1") {
+    Some(record) => assert_eq(record.result_ref, "task:t-1")
+    None => fail("the task must be stored")
+  }
+}
+
+///|
+async test "cancel all counts a blocked task and its cascaded downstream" {
+  let sink = RecordingSink::new()
+  let sched = Scheduler::new("s-1", 8, true)
+  assert_true(sched.try_submit({ task_id: "t-1", instruction: "first", }))
+  sched.store.register_task("t-1", "g-1", [], "")
+  assert_true(sched.try_block({ task_id: "t-2", instruction: "second", }))
+  sched.store.register_task("t-2", "g-1", ["t-1"], "", status="blocked")
+  assert_true(sched.try_block({ task_id: "t-3", instruction: "third", }))
+  sched.store.register_task("t-3", "g-1", ["t-2"], "", status="blocked")
+  let result = sched.cancel_json(sink as &EventSink, None, "{\"all\":true}")
+  match @json.parse(result) {
+    Json::Object(map) => {
+      assert_eq(map.get("status"), Some(Json::string("ok")))
+      match map.get("cancelled") {
+        Some(Json::Array(items)) => assert_eq(items.length(), 3)
+        _ => fail("cancelled must be an array")
+      }
+      assert_eq(
+        map.get("message"),
+        Some(Json::string("已取消 3 项任务。")),
+      )
+    }
+    _ => fail("cancel_json must return an object")
+  }
+  assert_eq(sched.store.task_status("t-3"), Some("cancelled"))
+  assert_eq(sched.blocked.val.length(), 0)
+}
+
+///|
+async test "cancelling a blocked task releases its admission slot" {
+  let sink = RecordingSink::new()
+  let sched = Scheduler::new("s-1", 1, true)
+  sched.store.register_task("t-0", "g-1", [], "")
+  assert_true(sched.try_block({ task_id: "t-1", instruction: "first", }))
+  sched.store.register_task("t-1", "g-1", ["t-0"], "", status="blocked")
+  assert_false(sched.try_submit({ task_id: "t-2", instruction: "second", }))
+  let result = sched.cancel_json(
+    sink as &EventSink,
+    None,
+    "{\"task_id\":\"t-1\"}",
+  )
+  assert_true(result.contains("\"status\":\"ok\""))
+  assert_eq(sched.blocked.val.length(), 0)
+  assert_true(sched.try_submit({ task_id: "t-2", instruction: "second", }))
+}
+
+///|
+async test "one completed prerequisite promotes all its dependents" {
+  let sink = RecordingSink::new()
+  let sched = Scheduler::new("s-1", 8, true)
+  assert_true(sched.try_submit({ task_id: "t-1", instruction: "first", }))
+  sched.store.register_task("t-1", "g-1", [], "")
+  assert_true(sched.try_block({ task_id: "t-2", instruction: "second", }))
+  sched.store.register_task("t-2", "g-1", ["t-1"], "", status="blocked")
+  assert_true(sched.try_block({ task_id: "t-3", instruction: "third", }))
+  sched.store.register_task("t-3", "g-1", ["t-1"], "", status="blocked")
+  sched.task_updated(sink as &EventSink, "t-1", "completed", "first done", "")
+  assert_eq(sched.store.task_status("t-2"), Some("queued"))
+  assert_eq(sched.store.task_status("t-3"), Some("queued"))
+  assert_eq(sched.blocked.val.length(), 0)
+}
+
+///|
+async test "a running sibling survives a failed prerequisite" {
+  let sink = RecordingSink::new()
+  let sched = Scheduler::new("s-1", 8, true)
+  assert_true(sched.try_submit({ task_id: "t-1", instruction: "first", }))
+  sched.store.register_task("t-1", "g-1", [], "")
+  assert_true(sched.try_block({ task_id: "t-2", instruction: "second", }))
+  sched.store.register_task("t-2", "g-1", ["t-1"], "", status="blocked")
+  assert_true(sched.try_submit({ task_id: "t-3", instruction: "sibling", }))
+  sched.store.register_task("t-3", "g-2", [], "")
+  sched.task_updated(sink as &EventSink, "t-3", "running", "", "")
+  sched.task_updated(sink as &EventSink, "t-1", "failed", "boom", "")
+  assert_eq(sched.store.task_status("t-2"), Some("cancelled"))
+  assert_eq(sched.store.task_status("t-3"), Some("running"))
 }

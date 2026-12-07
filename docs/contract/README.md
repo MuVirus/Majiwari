@@ -2,7 +2,7 @@
 
 本文件是外部客户端（Web、桌面、CLI、第三方集成）**唯一**可以依赖的承诺清单。未列出的内容——内部模块路径、数据库结构、配置目录里的文件、日志格式——都不是契约，可以随时改变。
 
-状态：`v0.7.0`。之后的协议变更必须升版本并更新此表；项目进度见 [../plan/roadmap.md](../plan/roadmap.md)。
+状态：`v0.8.0`。之后的协议变更必须升版本并更新此表；项目进度见 [../plan/roadmap.md](../plan/roadmap.md)。
 
 范围：当前契约只覆盖实时音频。视频复用同一会话与事件模型，尚未进入契约。
 
@@ -14,7 +14,7 @@
 
 ```json
 {
-  "protocolVersion": "0.7.0",
+  "protocolVersion": "0.8.0",
   "capabilities": ["realtime.audio-in", "realtime.audio-out", "realtime.model-select"],
   "status": "ok",
   "sessions": 1,
@@ -33,6 +33,7 @@
 
 - `sessions` 是当前已准入的客户端会话数，`maxSessions` 是本次进程的并发上限。两者都是聚合值，不包含会话 ID、用户或来源信息。
 - 0.x 阶段的版本策略：patch 是内部修复、不产生 wire 变化；minor 是任何客户端可见变化，包括破坏性移除，迁移路径写在本文件；major 只在宣布稳定 1.0 时升。
+- `v0.8.0` 的迁移：`task.updated` 新增可选的 `goalId`、`dependsOn`、`blockedBy`、`resultRef` 字段和 `blocked` 状态值，并新增能力 `realtime.task-graph`。这是纯增量变更：旧客户端忽略未知字段即可；未声明 `realtime.task-graph` 的客户端不会收到 `blocked`，网关把该状态降级为 `queued` 并清空 `blockedBy`。终态 `completed` / `failed` / `cancelled` 和既有字段语义不变。
 - 客户端按 **能力 ID** 分支，不比较产品版本号。未知能力必须降级，不能崩溃。
 - 未知事件类型必须忽略，不能断开连接。
 
@@ -45,13 +46,14 @@
 | `realtime.interrupt` | 客户端可打断当前回复并清空播放 | `gateway/integration_test.mbt` |
 | `realtime.playback-clear` | 服务端可要求客户端停止播放已缓冲音频 | `protocol/codec_test.mbt` |
 | `realtime.task` | 服务端可推送 `task.updated` 背景任务进度 | `gateway/integration_test.mbt` |
+| `realtime.task-graph` | `task.updated` 携带 `goalId`、`dependsOn`、`blockedBy`、`resultRef`，并可报告 `blocked` 前态 | `protocol/codec_test.mbt`、`gateway/integration_test.mbt` |
 | `realtime.permission` | 服务端可要求客户端批准后台操作 | `gateway/integration_test.mbt` |
 | `realtime.workspace` | 客户端可在 `session.hello` 中选择 agent 工作目录，并通过 `GET /api/fs/*` 浏览目录 | `gateway/integration_test.mbt` |
 | `realtime.backend` | 客户端可在 `session.hello` 中从 `GET /api/backends` 选择后端 | `gateway/integration_test.mbt` |
 | `realtime.agent-select` | 客户端可在 `session.hello.agent` 中从 `GET /api/backends` 选择 ACP agent profile | `gateway/integration_test.mbt` |
 | `realtime.model-select` | 客户端可在 `session.hello` 中按会话选择实时模型、音色和 ACP 模型 | `protocol/codec_test.mbt`、`gateway/integration_test.mbt` |
 
-事件的 JSON 形状由 `protocol/codec_test.mbt` 锁定（含 `session.hello.agent` 的往返）；`GET /api/health` 的响应形状（含 `sessions` / `maxSessions`）由 `gateway/gateway_test.mbt` 锁定；token 解析与 `SessionLimiter` 由 `gateway/server_wbtest.mbt` 锁定，超限拒绝对端的行为由 `gateway/integration_test.mbt` 锁定。工作目录的路径解析与目录枚举由 `gateway/server_wbtest.mbt` 锁定，agent id 的校验与 `GET /api/backends` 的 agent 列表由 `gateway/server_wbtest.mbt` 锁定，`GET /api/backends`、`GET /api/fs/roots` 与 `GET /api/fs/list` 的鉴权、响应和错误码由 `gateway/integration_test.mbt` 锁定。默认后端 `acp` 与无 agent 时降级 `none` 由 `cmd/main/main_wbtest.mbt` 和 `gateway/server_wbtest.mbt` 锁定。三个选择字段的编解码（含缺失与空串归一化为未提供）由 `protocol/codec_test.mbt` 锁定，`GET /api/health` 的枚举和未知模型/音色的 `invalid_event` 拒绝由 `gateway/gateway_test.mbt` 与 `gateway/integration_test.mbt` 锁定。
+事件的 JSON 形状由 `protocol/codec_test.mbt` 锁定（含 `session.hello.agent`、`task.updated` 的 `goalId`/`dependsOn`/`blockedBy`/`resultRef` 与缺省字段降级）；`GET /api/health` 的响应形状（含 `sessions` / `maxSessions`）由 `gateway/gateway_test.mbt` 锁定；token 解析与 `SessionLimiter` 由 `gateway/server_wbtest.mbt` 锁定，超限拒绝对端的行为由 `gateway/integration_test.mbt` 锁定。工作目录的路径解析与目录枚举由 `gateway/server_wbtest.mbt` 锁定，agent id 的校验与 `GET /api/backends` 的 agent 列表由 `gateway/server_wbtest.mbt` 锁定，`GET /api/backends`、`GET /api/fs/roots` 与 `GET /api/fs/list` 的鉴权、响应和错误码由 `gateway/integration_test.mbt` 锁定。默认后端 `acp` 与无 agent 时降级 `none` 由 `cmd/main/main_wbtest.mbt` 和 `gateway/server_wbtest.mbt` 锁定。三个选择字段的编解码（含缺失与空串归一化为未提供）由 `protocol/codec_test.mbt` 锁定，`GET /api/health` 的枚举和未知模型/音色的 `invalid_event` 拒绝由 `gateway/gateway_test.mbt` 与 `gateway/integration_test.mbt` 锁定。
 
 ## 端点
 
@@ -157,7 +159,7 @@
 {
   "type": "session.hello",
   "requestId": "c-1",
-  "protocolVersion": "0.7.0",
+  "protocolVersion": "0.8.0",
   "capabilities": ["realtime.audio-in", "realtime.audio-out"],
   "backend": "acp",
   "workspace": "D:\\work\\beta",
@@ -175,7 +177,7 @@
   "type": "session.ready",
   "requestId": "c-1",
   "sessionId": "s-1",
-  "protocolVersion": "0.7.0",
+  "protocolVersion": "0.8.0",
   "capabilities": ["realtime.audio-in", "realtime.audio-out"],
   "backend": "acp",
   "workspace": "D:\\work\\beta"
@@ -259,7 +261,7 @@ ACP agent profile 决定启动哪个 agent、用什么命令与模型。选择�
 | `transcript.final` | `role`, `text` | 一段话的最终转写 |
 | `audio.delta` | `data`, `format`, `sampleRate`, `channels` | 一段可播放音频 |
 | `playback.clear` | `reason` | 立即停止播放并丢弃已缓冲音频 |
-| `task.updated` | `taskId`, `status`, `text`, `step` | 背景任务进度 |
+| `task.updated` | `taskId`, `status`, `text`, `step`, `goalId`, `dependsOn`, `blockedBy`, `resultRef` | 背景任务进度、目标归属、依赖与结果引用 |
 | `permission.request` | `requestId`, `taskId`, `operation`, `description`, `timeoutMs` | 请求批准一次后台操作 |
 | `permission.resolved` | `requestId`, `decision`, `source` | 该请求已有结果，客户端应关闭等待界面 |
 | `error` | `code`, `message`, `retryable` | 可恢复或不可恢复错误 |
@@ -281,17 +283,20 @@ ACP agent profile 决定启动哪个 agent、用什么命令与模型。选择�
 
 | `status` | 含义 |
 | --- | --- |
+| `blocked` | 任务已受理，但前置任务尚未全部完成；不占用执行 runner，`blockedBy` 列出未完成的前置。只有声明 `realtime.task-graph` 的客户端会收到该状态，其他客户端收到等价的 `queued` |
 | `queued` | 任务已受理但还没开始执行，`text` 和 `step` 为空 |
 | `running` | 任务进行中，`text` 是当前已产生的文本，可能为空 |
 | `completed` | 任务完成，`text` 是完整结果 |
 | `failed` | 任务失败，`text` 是错误信息 |
-| `cancelled` | 用户显式取消导致任务中止，不能当作失败播报 |
+| `cancelled` | 用户显式取消，或任一前置失败/取消导致下游级联取消；不能当作失败播报 |
 
 `step` 是一行人类可读的进度（例如“正在执行 git status”），可能为空，只能用于展示。后端提供 `step` 时，`text` 仍然只表示回答正文，两者不能混用。
 
-同一个 `taskId` 先收到一条 `queued`，再收到若干 `running`，最后收到一个终态。`cancelled` 是终态：它只出现一次，之后该 `taskId` 不再有任何更新。`running` 的 `text`/`step` 更新按固定节奏合并推送（每秒至多一条），客户端不能假设每个后端增量都对应一条事件。客户端应在 `running` 时显示进度，但不能把增量 `text` 当作最终答案。`task.updated` 只是进度展示。
+`goalId` 是这次交办的目标标识，独立任务为空字符串。`dependsOn` 是同一目标内的前置 `taskId` 列表，空数组表示没有依赖。`blockedBy` 是尚未完成的前置，任务不在 `blocked` 时为空数组。`resultRef` 在任务 `completed` 后指向同一会话任务表里的终态结果（当前格式为 `task:<taskId>`），其他状态为空字符串。
 
-一个会话可以同时执行多个任务。同时执行中的任务数由部署配置限制（默认 `2`），超出的任务保持 `queued`，前面的任务结束后自动开始。任务之间相互独立：取消一个不影响其他任务，一个失败也不影响其他任务。由 `gateway/integration_test.mbt` 的“two tasks run concurrently”、“text deltas coalesce into one update per tick” 锁定。
+同一个 `taskId` 先收到一条 `blocked` 或 `queued`，再收到若干 `running`，最后收到一个终态。前置全部 `completed` 时任务从 `blocked` 提升为 `queued`；任一前置 `failed` 或 `cancelled` 时，它的所有直接与间接下游从 `blocked` 直接变为 `cancelled`，不会执行，也不会有结果播报。已经 `running` 的兄弟分支按自己的终态收尾。`cancelled` 是终态：它只出现一次，之后该 `taskId` 不再有任何更新。`running` 的 `text`/`step` 更新按固定节奏合并推送（每秒至多一条），客户端不能假设每个后端增量都对应一条事件。客户端应在 `running` 时显示进度，但不能把增量 `text` 当作最终答案。`task.updated` 只是进度展示。
+
+一个会话可以同时执行多个任务。同时执行中的任务数由部署配置限制（默认 `2`），超出的任务保持 `queued`，前面的任务结束后自动开始。互不依赖的任务彼此独立：取消一个不影响其他任务，一个失败也不影响其他任务；带依赖的任务按前置状态放行或级联取消。由 `gateway/integration_test.mbt` 的“two tasks run concurrently”、“a dependent task waits for its prerequisite and receives its result”、“a failed prerequisite cancels its downstream without running it” 锁定。
 
 `delegate_task` 受理后，网关立即让实时模型回一句简短的受理确认；任务完成后，网关再以一个新的语音轮次播报结果。因此最终答案通常出现在 `task.updated(status=completed)` 之后的 `audio.delta` / `transcript.final` 中，而不是受理那一轮。任务失败时同样会有一个语音轮次说明原因；用户显式取消导致 `cancelled` 时不再播报。客户端不能假设受理确认和最终结果是同一个回复。
 
@@ -300,13 +305,13 @@ ACP agent profile 决定启动哪个 agent、用什么命令与模型。选择�
 配置了 backend 时，网关还向实时模型提供两个工具：
 
 - `get_agent_task_status`：查询本会话最近的任务或指定 `taskId` 的状态，也可以列出最近的任务。
-- `cancel_agent_task`：取消指定任务或最近的未完成任务；`all = true` 取消本会话全部运行中和排队中的任务。
+- `cancel_agent_task`：取消指定任务或最近的未完成任务；`all = true` 取消本会话全部运行中、排队中和等待前置的任务。
 
-它们和 `delegate_task` 一样只在网关与实时模型之间使用，不新增北向事件。用户问“刚才那个任务怎么样了”或“算了别做了”时，模型通过这些工具得到真实状态再回答。取消会让该任务进入 `cancelled` 终态，并且不会产生迟到的结果播报。由 `gateway/integration_test.mbt` 的“cancel all covers running and queued tasks”锁定。
+它们和 `delegate_task` 一样只在网关与实时模型之间使用，不新增北向事件。用户问“刚才那个任务怎么样了”或“算了别做了”时，模型通过这些工具得到真实状态再回答。取消会让该任务进入 `cancelled` 终态，并且不会产生迟到的结果播报。由 `gateway/integration_test.mbt` 的“cancel all covers running, queued, and blocked tasks”锁定。
 
 `session.interrupt` 只作用于语音：它打断当前回复、清空播放，不影响任何后台任务——排队和运行中的任务都继续执行，结果照常播报。要停止任务，必须显式调用 `cancel_agent_task`。由 `gateway/integration_test.mbt` 的“interrupt does not cancel running tasks” 锁定。
 
-任务状态只保留在当前会话内，不跨重连恢复；重连后的新会话看不到旧任务。每个会话排队中的任务数受部署配置限制（默认 `4`），队列满时 `delegate_task` 立即返回错误结果，而不是阻塞实时连接。
+任务状态只保留在当前会话内，不跨重连恢复；重连后的新会话看不到旧任务。每个会话排队中与等待前置的任务总数受部署配置限制（默认 `4`），达到上限时 `delegate_task` 立即返回错误结果，而不是阻塞实时连接。
 
 ## 权限请求
 

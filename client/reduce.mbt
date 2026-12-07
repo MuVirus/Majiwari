@@ -40,6 +40,10 @@ fn upsert_task(
   status : String,
   step : String,
   text : String,
+  goal_id : String,
+  depends_on : Array[String],
+  blocked_by : Array[String],
+  result_ref : String,
 ) -> Unit {
   for index = 0; index < state.tasks.length(); index = index + 1 {
     if state.tasks[index].task_id == task_id {
@@ -57,11 +61,36 @@ fn upsert_task(
         } else {
           text
         },
+        goal_id: if goal_id == "" {
+          previous.goal_id
+        } else {
+          goal_id
+        },
+        depends_on: if depends_on.is_empty() {
+          previous.depends_on
+        } else {
+          depends_on
+        },
+        blocked_by,
+        result_ref: if result_ref == "" {
+          previous.result_ref
+        } else {
+          result_ref
+        },
       }
       return
     }
   }
-  state.tasks.push({ task_id, status, step, text, })
+  state.tasks.push({
+    task_id,
+    status,
+    step,
+    text,
+    goal_id,
+    depends_on,
+    blocked_by,
+    result_ref,
+  })
 }
 
 ///|
@@ -81,9 +110,20 @@ pub fn apply_event(state : ClientState, event : ServerEvent) -> Unit {
         "ready session=\{session_id} backend=\{backend_label} workspace=\{workspace_label}",
       )
     }
-    TaskUpdated(task_id~, status~, step~, text~) => {
+    TaskUpdated(
+      task_id~,
+      status~,
+      step~,
+      text~,
+      goal_id~,
+      depends_on~,
+      blocked_by~,
+      result_ref~,
+    ) => {
       add_event_log(state, "task \{task_id} \{status}")
-      upsert_task(state, task_id, status, step, text)
+      upsert_task(
+        state, task_id, status, step, text, goal_id, depends_on, blocked_by, result_ref,
+      )
     }
     TextDelta(role~, text~, is_final~) =>
       write_transcript(state, role, text, is_final)

@@ -15,6 +15,10 @@ priv enum TaskOutcome {
 ///
 /// Northbound events go through the injected `EventSink`; the scheduler never
 /// holds a socket or an outbound queue of its own.
+///
+/// A terminal transition also advances the dependency graph: tasks whose
+/// prerequisites all completed become `queued`, and tasks downstream of a
+/// failure or cancellation become `cancelled` without running.
 pub async fn Scheduler::task_updated(
   self : Scheduler,
   sink : &EventSink,
@@ -23,8 +27,61 @@ pub async fn Scheduler::task_updated(
   text : String,
   step : String,
 ) -> Unit {
+  let updated = self.task_updated_raw(sink, task_id, status, text, step)
+  if updated {
+    // A new `blocked` task may find its prerequisites already terminal (for
+    // example a dependency that failed before this task was accepted), so it
+    // must be evaluated immediately instead of waiting for the next event.
+    if is_terminal_status(status) || status == "blocked" {
+      self.advance_dependents(sink)
+    }
+  }
+}
+
+///|
+fn is_terminal_status(status : String) -> Bool {
+  status == "completed" || status == "failed" || status == "cancelled"
+}
+
+///|
+/// The prerequisites that are still unfinished, exposed so a client can show
+/// why a task is blocked. Empty for any other status.
+fn Scheduler::blocked_by(
+  self : Scheduler,
+  record : TaskRecord,
+) -> Array[String] {
+  if record.status != "blocked" {
+    return []
+  }
+  let pending : Array[String] = []
+  for dep in record.depends_on {
+    match self.store.task_status(dep) {
+      Some("completed") => ()
+      _ => pending.push(dep)
+    }
+  }
+  pending
+}
+
+///|
+/// Store and emit one update without walking dependents. Cascade and promotion
+/// call this so they can drive the graph iteratively instead of recursing
+/// through `task_updated`.
+async fn Scheduler::task_updated_raw(
+  self : Scheduler,
+  sink : &EventSink,
+  task_id : String,
+  status : String,
+  text : String,
+  step : String,
+) -> Bool {
   match self.store.task_store(task_id, status, text, step) {
-    Some(record) =>
+    Some(record) => {
+      // A completed task is the target of downstream injection. Point at it
+      // before emitting, so the terminal event already carries the reference.
+      if record.status == "completed" && record.result_ref == "" {
+        self.store.set_result_ref(record.task_id, "task:" + record.task_id)
+      }
       sink.emit(
         @protocol.ServerEvent::TaskUpdated(
           session_id=self.session_id,
@@ -32,9 +89,140 @@ pub async fn Scheduler::task_updated(
           status=record.status,
           text=record.text,
           step=record.step,
+          goal_id=record.goal_id,
+          depends_on=record.depends_on,
+          blocked_by=self.blocked_by(record),
+          result_ref=record.result_ref,
         ),
       )
-    None => ()
+      true
+    }
+    None => false
+  }
+}
+
+///|
+/// The maximum characters of upstream context injected into one downstream
+/// instruction. The full result stays reachable through the result reference.
+let injection_limit : Int32 = 1600
+
+///|
+/// The maximum characters of one upstream result summary. The reference and
+/// task id are always kept; only the summary body is truncated.
+let injection_summary_limit : Int32 = 300
+
+///|
+/// Format the terminal results of a task's prerequisites as a prefix of its
+/// instruction. Only three things cross: the upstream task id, a truncated
+/// conclusion, and the result reference. Streaming deltas, tool details,
+/// permission dialogs, and logs never enter, and no unrelated branch does.
+fn Scheduler::inject_upstream_results(
+  self : Scheduler,
+  record : TaskRecord,
+  instruction : String,
+) -> String {
+  if record.depends_on.is_empty() {
+    return instruction
+  }
+  let refs : Array[String] = []
+  let summaries : Array[String] = []
+  for dep in record.depends_on {
+    match self.store.tasks.val.get(dep) {
+      Some(upstream) => {
+        let reference = if upstream.result_ref != "" {
+          upstream.result_ref
+        } else {
+          "task:" + dep
+        }
+        refs.push(dep + "（引用 " + reference + "）")
+        summaries.push(
+          "- " +
+          dep +
+          ": " +
+          truncate_text(upstream.text, injection_summary_limit),
+        )
+      }
+      None => ()
+    }
+  }
+  if refs.is_empty() {
+    return instruction
+  }
+  let header = "[前置任务结果]\n任务与引用：" +
+    refs.join("、") +
+    "\n完成摘要：\n"
+  let footer = "\n\n[原始指令]\n"
+  let remaining = injection_limit - header.length() - footer.length()
+  let body = if remaining > 0 {
+    truncate_text(summaries.join("\n"), remaining)
+  } else {
+    ""
+  }
+  header + body + footer + instruction
+}
+
+///|
+/// Walk the dependency graph after a terminal transition.
+///
+/// Iterative on purpose: a cascade can cancel a chain of blocked tasks, and
+/// each cancel makes its own downstream ready to cancel. Promotion is safe
+/// here because a blocked task already reserved an admission slot, so `put`
+/// cannot block on a full queue.
+async fn Scheduler::advance_dependents(
+  self : Scheduler,
+  sink : &EventSink,
+) -> Unit {
+  let mut changed = true
+  while changed {
+    changed = false
+    for task_id in self.store.task_order.val {
+      let record = match self.store.tasks.val.get(task_id) {
+        Some(record) => record
+        None => continue
+      }
+      if record.status != "blocked" {
+        continue
+      }
+      let mut blocked_by_failure = false
+      let mut all_completed = true
+      for dep in record.depends_on {
+        match self.store.task_status(dep) {
+          Some("completed") => ()
+          Some("failed") | Some("cancelled") => {
+            blocked_by_failure = true
+            all_completed = false
+          }
+          _ => all_completed = false
+        }
+      }
+      if blocked_by_failure {
+        self.blocked.val.remove(task_id)
+        ignore(self.task_updated_raw(sink, task_id, "cancelled", "", ""))
+        changed = true
+      } else if all_completed {
+        match self.blocked.val.get(task_id) {
+          Some(job) => {
+            self.blocked.val.remove(task_id)
+            let instruction = self.inject_upstream_results(
+              record,
+              job.instruction,
+            )
+            let promoted : TaskJob = { task_id, instruction, }
+            let placed = self.jobs.try_put(Some(promoted)) catch { _ => false }
+            if placed {
+              self.queued_count.val = self.queued_count.val + 1
+              ignore(self.task_updated_raw(sink, task_id, "queued", "", ""))
+              changed = true
+            } else {
+              // No slot despite the reservation: keep it blocked and retry
+              // after the next terminal transition.
+              self.blocked.val.set(task_id, job)
+            }
+          }
+          None => ()
+        }
+      }
+    }
   }
 }
 
@@ -54,26 +242,27 @@ pub fn Scheduler::task_progress(
 }
 
 ///|
-/// The most recently accepted task that has not reached a terminal state,
-/// preferring running over queued.
+/// `blocked` is a pre-queue state, so it counts as unfinished for "latest
+/// active task" and for cancellation.
 pub fn Scheduler::latest_active_task_id(self : Scheduler) -> String? {
   let order = self.store.task_order.val
   let mut index = order.length() - 1
-  let mut queued : String? = None
+  let mut waiting : String? = None
   while index >= 0 {
     let task_id = order[index]
     match self.store.tasks.val.get(task_id) {
       Some(record) =>
         if record.status == "running" {
           return Some(task_id)
-        } else if record.status == "queued" && queued is None {
-          queued = Some(task_id)
+        } else if (record.status == "queued" || record.status == "blocked") &&
+          waiting is None {
+          waiting = Some(task_id)
         }
       None => ()
     }
     index = index - 1
   }
-  queued
+  waiting
 }
 
 ///|
@@ -87,7 +276,15 @@ pub async fn Scheduler::cancel_json(
 ) -> String {
   let args = tool_arguments(arguments)
   if tool_bool_arg(args, "all") {
-    let cancelled : Array[Json] = []
+    // Remember what was already terminal before this call: only tasks that
+    // became cancelled now count, including downstream tasks cancelled by a
+    // cascade instead of by the loop below.
+    let already_cancelled : Map[String, Bool] = Map([])
+    for task_id in self.store.task_order.val {
+      if self.store.is_cancelled(task_id) {
+        already_cancelled.set(task_id, true)
+      }
+    }
     let running : Array[String] = []
     for task_id in self.store.task_order.val {
       match self.store.tasks.val.get(task_id) {
@@ -95,17 +292,26 @@ pub async fn Scheduler::cancel_json(
           // Capture the status first: task_updated mutates the record in
           // place, so checking after the call would always see "cancelled".
           let status = record.status
-          if status == "running" || status == "queued" {
+          if status == "running" || status == "queued" || status == "blocked" {
+            if status == "blocked" {
+              self.drop_blocked(task_id)
+            }
             self.task_updated(sink, task_id, "cancelled", "", "")
-            cancelled.push(Json::string(task_id))
-            // Only a running task has a backend turn to stop; a queued one
-            // is skipped by the runner when it reaches the queue head.
+            // Only a running task has a backend turn to stop; a queued or
+            // blocked one is skipped by the runner before it reaches a backend.
             if status == "running" {
               running.push(task_id)
             }
           }
         }
         _ => ()
+      }
+    }
+    let cancelled : Array[Json] = []
+    for task_id in self.store.task_order.val {
+      if self.store.is_cancelled(task_id) &&
+        !already_cancelled.contains(task_id) {
+        cancelled.push(Json::string(task_id))
       }
     }
     match backend {
@@ -144,7 +350,12 @@ pub async fn Scheduler::cancel_json(
             "message": Json::string("没有找到任务 " + task_id + "。"),
           }).stringify()
         Some(record) =>
-          if record.status == "running" || record.status == "queued" {
+          if record.status == "running" ||
+            record.status == "queued" ||
+            record.status == "blocked" {
+            if record.status == "blocked" {
+              self.drop_blocked(task_id)
+            }
             self.task_updated(sink, task_id, "cancelled", "", "")
             match backend {
               Some(backend) => backend.cancel(task_id)
@@ -354,6 +565,10 @@ pub async fn Scheduler::progress_flusher(
                 status="running",
                 text=record.text,
                 step=record.step,
+                goal_id=record.goal_id,
+                depends_on=record.depends_on,
+                blocked_by=self.blocked_by(record),
+                result_ref=record.result_ref,
               ),
             )
           }

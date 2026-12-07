@@ -91,7 +91,7 @@ pub(all) struct PermissionState {
 #derive(Eq, @debug.Debug)
 pub(all) enum ServerEvent {
   Ready(session_id~ : String, capabilities~ : Array[String], backend~ : String, workspace~ : String)
-  TaskUpdated(task_id~ : String, status~ : String, step~ : String, text~ : String)
+  TaskUpdated(task_id~ : String, status~ : String, step~ : String, text~ : String, goal_id~ : String, depends_on~ : Array[String], blocked_by~ : Array[String], result_ref~ : String)
   TextDelta(role~ : String, text~ : String, is_final~ : Bool)
   PermissionRequest(id~ : String, text~ : String, timeout_ms~ : Int32, options~ : Array[String])
   PermissionResolved(id~ : String, decision~ : String, source~ : String)
@@ -108,6 +108,10 @@ pub(all) struct TaskEntry {
   status : String
   step : String
   text : String
+  goal_id : String
+  depends_on : Array[String]
+  blocked_by : Array[String]
+  result_ref : String
 }
 
 #derive(Eq, @debug.Debug)

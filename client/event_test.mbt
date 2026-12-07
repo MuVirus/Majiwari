@@ -29,6 +29,30 @@ test "task updated without step still decodes" {
       status="running",
       step="",
       text="partial",
+      goal_id="",
+      depends_on=[],
+      blocked_by=[],
+      result_ref="",
+    ),
+  )
+}
+
+///|
+test "task updated graph fields decode and unknown fields are ignored" {
+  let event = @client.decode_server_event(
+    "{\"type\":\"task.updated\",\"sessionId\":\"s-1\",\"taskId\":\"t-2\",\"status\":\"blocked\",\"text\":\"\",\"goalId\":\"g-1\",\"dependsOn\":[\"t-1\"],\"blockedBy\":[\"t-1\"],\"resultRef\":\"\",\"futureField\":1}",
+  )
+  assert_eq(
+    event,
+    @client.ServerEvent::TaskUpdated(
+      task_id="t-2",
+      status="blocked",
+      step="",
+      text="",
+      goal_id="g-1",
+      depends_on=["t-1"],
+      blocked_by=["t-1"],
+      result_ref="",
     ),
   )
 }

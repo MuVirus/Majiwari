@@ -696,6 +696,19 @@ pub fn delegate_task_tool() -> Json {
               "A self-contained instruction for the agent. Include all context it needs, because it cannot hear the conversation.",
             ),
           }),
+          "goal_id": Json::object({
+            "type": Json::string("string"),
+            "description": Json::string(
+              "Optional goal this task belongs to. Tasks that serve the same user request share one goal id. Omit for a standalone task; required when depends_on is set.",
+            ),
+          }),
+          "depends_on": Json::object({
+            "type": Json::string("array"),
+            "items": Json::object({ "type": Json::string("string") }),
+            "description": Json::string(
+              "Optional task ids this task waits for, all in the same goal. Requires goal_id; a standalone task cannot declare dependencies.",
+            ),
+          }),
         }),
         "required": Json::array([Json::string("instruction")]),
         "additionalProperties": Json::boolean(false),
@@ -819,12 +832,49 @@ priv struct SessionFlow {
   outbound : @aqueue.Queue[@protocol.ServerEvent?]
   session_id : String
   sched : @livesched.Scheduler
+  /// Whether the client negotiated `realtime.task-graph`. A client without it
+  /// must never see the `blocked` status or a non-empty `blockedBy`.
+  task_graph : Bool
 }
 
 ///|
 /// The scheduler emits northbound events into the gateway's outbound queue.
+///
+/// A client that did not negotiate `realtime.task-graph` gets `queued` in
+/// place of `blocked`: the extra status value is the only part an exhaustive
+/// older client cannot ignore, so the gateway degrades it instead of relying
+/// on the client to guess.
 impl @livesched.EventSink for SessionFlow with fn emit(self, event) {
-  self.outbound.put(Some(event))
+  let outbound_event = match event {
+    @protocol.ServerEvent::TaskUpdated(
+      session_id~,
+      task_id~,
+      status~,
+      text~,
+      step~,
+      goal_id~,
+      depends_on~,
+      result_ref~,
+      ..
+    ) =>
+      if status == "blocked" && !self.task_graph {
+        @protocol.ServerEvent::TaskUpdated(
+          session_id~,
+          task_id~,
+          status="queued",
+          text~,
+          step~,
+          goal_id~,
+          depends_on~,
+          blocked_by=[],
+          result_ref~,
+        )
+      } else {
+        event
+      }
+    _ => event
+  }
+  self.outbound.put(Some(outbound_event))
 }
 
 ///|
@@ -871,6 +921,7 @@ async fn bridge(
       task_capacity,
       capabilities.contains(@protocol.capability_permission),
     ),
+    task_graph: capabilities.contains(@protocol.capability_task_graph),
   }
   @async.with_task_group() <| group => {
     // Prepare the backend while the user is still talking, so the first
@@ -1127,6 +1178,28 @@ async fn provider_pump(
                 continue
               }
             }
+            let goal_id = match tool_optional_string(arguments, "goal_id") {
+              Ok(value) => value
+              Err(message) => {
+                provider.send_tool_result(
+                  call_id,
+                  tool_error("delegate_task rejected: " + message),
+                  true,
+                )
+                continue
+              }
+            }
+            let depends_on = match tool_depends_on(arguments) {
+              Ok(ids) => ids
+              Err(message) => {
+                provider.send_tool_result(
+                  call_id,
+                  tool_error("delegate_task rejected: " + message),
+                  true,
+                )
+                continue
+              }
+            }
             match backend {
               None =>
                 provider.send_tool_result(
@@ -1137,31 +1210,85 @@ async fn provider_pump(
                   true,
                 )
               Some(_) => {
-                task_seq = task_seq + 1
-                let task_id = "t-" + task_seq.to_string()
-                let queued = flow.sched.try_submit({ task_id, instruction, })
-                if queued {
-                  // Queued, not running: the runner announces the start.
-                  flow.sched.task_updated(
-                    flow as &@livesched.EventSink,
-                    task_id,
-                    "queued",
-                    "",
-                    "",
-                  )
-                  provider.send_tool_result(
-                    call_id,
-                    tool_accepted(task_id),
-                    true,
-                  )
-                } else {
-                  provider.send_tool_result(
-                    call_id,
-                    tool_error(
-                      "too many queued tasks; wait for one to finish or cancel one first",
-                    ),
-                    true,
-                  )
+                let task_id = "t-" + (task_seq + 1).to_string()
+                match
+                  flow.sched.store.validate_dependency(
+                    task_id, goal_id, depends_on,
+                  ) {
+                  Err(message) =>
+                    provider.send_tool_result(
+                      call_id,
+                      tool_error("delegate_task rejected: " + message),
+                      true,
+                    )
+                  Ok(_) => {
+                    // A prerequisite that already failed or was cancelled can
+                    // never make this task runnable. Reject the acceptance
+                    // instead of parking it in `blocked` and then cancelling
+                    // it, which would return an `accepted` receipt for work
+                    // that is already dead.
+                    let mut prerequisite_error = ""
+                    for dep in depends_on {
+                      if prerequisite_error == "" {
+                        match flow.sched.store.task_status(dep) {
+                          Some("failed") =>
+                            prerequisite_error = "delegate_task rejected: prerequisite " +
+                              dep +
+                              " failed"
+                          Some("cancelled") =>
+                            prerequisite_error = "delegate_task rejected: prerequisite " +
+                              dep +
+                              " cancelled"
+                          _ => ()
+                        }
+                      }
+                    }
+                    if prerequisite_error != "" {
+                      provider.send_tool_result(
+                        call_id,
+                        tool_error(prerequisite_error),
+                        true,
+                      )
+                    } else {
+                      task_seq = task_seq + 1
+                      let blocked = depends_on.length() > 0
+                      let admitted = if blocked {
+                        flow.sched.try_block({ task_id, instruction, })
+                      } else {
+                        flow.sched.try_submit({ task_id, instruction, })
+                      }
+                      if admitted {
+                        let status = if blocked { "blocked" } else { "queued" }
+                        flow.sched.store.register_task(
+                          task_id,
+                          goal_id,
+                          depends_on,
+                          "",
+                          status~,
+                        )
+                        flow.sched.task_updated(
+                          flow as &@livesched.EventSink,
+                          task_id,
+                          status,
+                          "",
+                          "",
+                        )
+                        provider.send_tool_result(
+                          call_id,
+                          tool_accepted(task_id),
+                          true,
+                        )
+                      } else {
+                        provider.send_tool_result(
+                          call_id,
+                          tool_error(
+                            "too many queued tasks; wait for one to finish or cancel one first",
+                          ),
+                          true,
+                        )
+                      }
+                    }
+                  }
                 }
               }
             }
@@ -1229,6 +1356,60 @@ fn tool_accepted(task_id : String) -> String {
       "任务已受理并在后台执行。请用一句简短自然的口语告诉用户你正在处理，不要声称已经完成，也不要为同一请求再次调用 delegate_task。",
     ),
   }).stringify()
+}
+
+///|
+/// Read an optional string tool field. Absent or blank means "", a present
+/// value must be a string so a malformed declaration is rejected instead of
+/// silently dropped.
+fn tool_optional_string(
+  arguments : String,
+  key : String,
+) -> Result[String, String] {
+  let parsed = @json.parse(arguments) catch { _ => return Ok("") }
+  match parsed {
+    Json::Object(map) =>
+      match map.get(key) {
+        None => Ok("")
+        Some(Json::String(value)) =>
+          if value.trim() == "" {
+            Ok("")
+          } else {
+            Ok(value)
+          }
+        Some(_) => Err(key + " must be a string")
+      }
+    _ => Ok("")
+  }
+}
+
+///|
+/// Read the optional `depends_on` field. Absent means no dependency; a present
+/// value must be an array of non-empty task ids.
+fn tool_depends_on(arguments : String) -> Result[Array[String], String] {
+  let parsed = @json.parse(arguments) catch { _ => return Ok([]) }
+  match parsed {
+    Json::Object(map) =>
+      match map.get("depends_on") {
+        None => Ok([])
+        Some(Json::Array(items)) => {
+          let ids : Array[String] = []
+          for item in items {
+            match item {
+              Json::String(value) if value.trim() != "" =>
+                if !ids.contains(value) {
+                  ids.push(value)
+                }
+              _ =>
+                return Err("depends_on must be an array of non-empty task ids")
+            }
+          }
+          Ok(ids)
+        }
+        Some(_) => Err("depends_on must be an array of non-empty task ids")
+      }
+    _ => Ok([])
+  }
 }
 
 ///|

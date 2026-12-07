@@ -35,6 +35,15 @@ pub(all) struct Scheduler {
   session_id : String
   store : TaskStore
   jobs : @aqueue.Queue[TaskJob?]
+  /// Accepted tasks whose prerequisites are not terminal yet. They hold a
+  /// reservation in the admission bound but never occupy a runner or the job
+  /// queue until every prerequisite reaches `completed`.
+  blocked : Ref[Map[String, TaskJob]]
+  /// Jobs currently sitting in `jobs`, including the one a runner is taking.
+  /// Used together with `blocked` to keep the admission bound stable while a
+  /// dependent task waits.
+  queued_count : Ref[Int32]
+  task_capacity : Int32
   answers : @aqueue.Queue[PermissionAnswer]
   /// The request id the gateway is waiting on, or "" when none.
   pending_permission : Ref[String]
@@ -63,6 +72,9 @@ pub fn Scheduler::new(
     session_id,
     store: TaskStore::new(),
     jobs: @aqueue.Queue(kind=Blocking(task_capacity)),
+    blocked: Ref(Map([])),
+    queued_count: Ref(0),
+    task_capacity,
     answers: @aqueue.Queue(kind=Blocking(4)),
     pending_permission: Ref(""),
     permission_lock: @async.Mutex(),
@@ -75,11 +87,37 @@ pub fn Scheduler::new(
 
 ///|
 /// Accept a task without blocking the realtime reader. Returns `false` when
-/// the queue is full, so the caller can tell the model to wait or cancel.
+/// the admission bound is full, so the caller can tell the model to wait or
+/// cancel. A blocked task reserves one of the same slots, so promoting it later
+/// can never block on a full queue.
 pub fn Scheduler::try_submit(self : Scheduler, job : TaskJob) -> Bool {
-  self.jobs.try_put(Some(job)) catch {
-    _ => false
+  if self.queued_count.val + self.blocked.val.length() >= self.task_capacity {
+    return false
   }
+  let queued = self.jobs.try_put(Some(job)) catch { _ => false }
+  if queued {
+    self.queued_count.val = self.queued_count.val + 1
+  }
+  queued
+}
+
+///|
+/// Accept a task that still has to wait for prerequisites. It is not queued
+/// for a runner and does not consume one, but it reserves an admission slot so
+/// the deferred task count stays bounded.
+pub fn Scheduler::try_block(self : Scheduler, job : TaskJob) -> Bool {
+  if self.queued_count.val + self.blocked.val.length() >= self.task_capacity {
+    return false
+  }
+  self.blocked.val.set(job.task_id, job)
+  true
+}
+
+///|
+/// Forget a task that will never run, keeping the blocked map free of stale
+/// records after a manual or cascaded cancel.
+fn Scheduler::drop_blocked(self : Scheduler, task_id : String) -> Unit {
+  self.blocked.val.remove(task_id)
 }
 
 ///|
@@ -95,12 +133,16 @@ pub async fn Scheduler::next_job(self : Scheduler) -> TaskJob? {
   for ;; {
     match self.jobs.get() {
       None => return None
-      Some(job) =>
+      Some(job) => {
+        if self.queued_count.val > 0 {
+          self.queued_count.val = self.queued_count.val - 1
+        }
         if self.store.is_cancelled(job.task_id) {
           continue
         } else {
           return Some(job)
         }
+      }
     }
   }
 }

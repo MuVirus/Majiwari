@@ -236,11 +236,76 @@ test "task updated round trip" {
     status="running",
     text="partial",
     step="reading gateway/server.mbt",
+    goal_id="g-1",
+    depends_on=["t-0"],
+    blocked_by=[],
+    result_ref="",
   )
   let decoded = @protocol.decode_server_event(
     @protocol.encode_server_event_string(event),
   )
   assert_eq(decoded, Some(event))
+}
+
+///|
+test "task updated encodes goal, dependencies, and result reference" {
+  let event = @protocol.ServerEvent::TaskUpdated(
+    session_id="s-1",
+    task_id="t-2",
+    status="blocked",
+    text="",
+    step="",
+    goal_id="g-1",
+    depends_on=["t-1"],
+    blocked_by=["t-1"],
+    result_ref="",
+  )
+  match @protocol.encode_server_event(event) {
+    @json.Json::Object(map) => {
+      assert_eq(map.get("goalId"), Some(@json.Json::string("g-1")))
+      assert_eq(
+        map.get("dependsOn"),
+        Some(@json.Json::array([@json.Json::string("t-1")])),
+      )
+      assert_eq(
+        map.get("blockedBy"),
+        Some(@json.Json::array([@json.Json::string("t-1")])),
+      )
+      assert_eq(map.get("resultRef"), Some(@json.Json::string("")))
+    }
+    _ => fail("task.updated must be an object")
+  }
+}
+
+///|
+test "task updated without graph fields decodes as a standalone task" {
+  let decoded = @protocol.decode_server_event(
+    "{\"type\":\"task.updated\",\"sessionId\":\"s-1\",\"taskId\":\"t-1\",\"status\":\"running\",\"text\":\"partial\"}",
+  )
+  match decoded {
+    Some(
+      @protocol.ServerEvent::TaskUpdated(
+        goal_id~,
+        depends_on~,
+        blocked_by~,
+        result_ref~,
+        ..
+      ),
+    ) => {
+      assert_eq(goal_id, "")
+      assert_eq(depends_on, [])
+      assert_eq(blocked_by, [])
+      assert_eq(result_ref, "")
+    }
+    _ => fail("expected task.updated")
+  }
+}
+
+///|
+test "task graph capability is advertised" {
+  assert_true(
+    @protocol.all_capabilities().contains(@protocol.capability_task_graph),
+  )
 }
 
 ///|
@@ -262,6 +327,10 @@ test "task updated queued round trip" {
     status="queued",
     text="",
     step="",
+    goal_id="",
+    depends_on=[],
+    blocked_by=[],
+    result_ref="",
   )
   let decoded = @protocol.decode_server_event(
     @protocol.encode_server_event_string(event),

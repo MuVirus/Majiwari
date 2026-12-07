@@ -29,24 +29,64 @@ fn tool_bool_arg(args : Map[String, Json], key : String) -> Bool {
 fn truncate_text(text : String, limit : Int32) -> String {
   if text.length() <= limit {
     text
+  } else if limit <= 0 {
+    ""
   } else {
-    text[:limit].to_owned() + "…"
+    // Reserve one slot for the ellipsis so the result never exceeds `limit`.
+    text[:limit - 1].to_owned() + "…"
   }
 }
 
 ///|
-pub fn task_record_json(record : TaskRecord) -> Json {
+/// One task as the status tool reports it. Besides the lifecycle fields it
+/// carries goal grouping, prerequisites, whether each prerequisite is
+/// satisfied, the prerequisites still blocking it, and its result reference.
+pub fn task_record_json(store : TaskStore, record : TaskRecord) -> Json {
+  let dependencies : Array[Json] = []
+  let blocked_by : Array[Json] = []
+  for dep in record.depends_on {
+    let state = match store.task_status(dep) {
+      Some(state) => state
+      None => "unknown"
+    }
+    let satisfied = state == "completed"
+    dependencies.push(
+      Json::object({
+        "taskId": Json::string(dep),
+        "state": Json::string(state),
+        "satisfied": Json::boolean(satisfied),
+      }),
+    )
+    if record.status == "blocked" && !satisfied {
+      blocked_by.push(Json::string(dep))
+    }
+  }
+  let depends_on : Array[Json] = []
+  for dep in record.depends_on {
+    depends_on.push(Json::string(dep))
+  }
   Json::object({
     "taskId": Json::string(record.task_id),
     "state": Json::string(record.status),
     "text": Json::string(record.text),
     "step": Json::string(record.step),
+    "goalId": Json::string(record.goal_id),
+    "dependsOn": Json::array(depends_on),
+    "dependencies": Json::array(dependencies),
+    "blockedBy": Json::array(blocked_by),
+    "resultRef": Json::string(record.result_ref),
   })
 }
 
 ///|
 pub fn task_spoken_message(record : TaskRecord) -> String {
   match record.status {
+    "blocked" =>
+      "任务 " +
+      record.task_id +
+      " 正在等待前置任务 " +
+      record.depends_on.join("、") +
+      " 完成。"
     "queued" =>
       "任务 " + record.task_id + " 正在排队，稍后开始执行。"
     "running" =>
@@ -84,7 +124,7 @@ pub fn TaskStore::status_json(self : TaskStore, arguments : String) -> String {
     let start = if order.length() > 20 { order.length() - 20 } else { 0 }
     for index in start..<order.length() {
       match self.tasks.val.get(order[index]) {
-        Some(record) => items.push(task_record_json(record))
+        Some(record) => items.push(task_record_json(self, record))
         None => ()
       }
     }
@@ -107,7 +147,7 @@ pub fn TaskStore::status_json(self : TaskStore, arguments : String) -> String {
       match self.tasks.val.get(task_id) {
         Some(record) => {
           result.set("status", Json::string("ok"))
-          result.set("task", task_record_json(record))
+          result.set("task", task_record_json(self, record))
           result.set("message", Json::string(task_spoken_message(record)))
           Json::object(result).stringify()
         }

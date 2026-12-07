@@ -10,7 +10,7 @@ test "hello sends the current protocol version and backend" {
     agent=None,
   ).stringify()
   assert_true(wire.contains("\"type\":\"session.hello\""))
-  assert_true(wire.contains("\"protocolVersion\":\"0.7.0\""))
+  assert_true(wire.contains("\"protocolVersion\":\"0.8.0\""))
   assert_true(wire.contains("\"backend\":\"acp\""))
   assert_true(wire.contains("\"workspace\":\"/work\""))
 }

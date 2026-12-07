@@ -24,11 +24,19 @@ pub(all) enum ServerEvent {
     workspace~ : String,
   )
   /// Background task progress. `text` is the accumulated answer so far.
+  /// `goal_id` groups tasks of one delegation; `depends_on` lists
+  /// prerequisites; `blocked_by` lists those still unfinished; `result_ref`
+  /// points at a completed result. All are empty for an old gateway that does
+  /// not send them.
   TaskUpdated(
     task_id~ : String,
     status~ : String,
     step~ : String,
     text~ : String,
+    goal_id~ : String,
+    depends_on~ : Array[String],
+    blocked_by~ : Array[String],
+    result_ref~ : String,
   )
   /// Cumulative transcript text for one role. `final` marks the end of a
   /// segment; the next segment starts a new line.
@@ -159,6 +167,10 @@ pub fn decode_server_event(json_text : String) -> ServerEvent {
         status=string_field(json, "status"),
         step=string_field(json, "step"),
         text=string_field(json, "text"),
+        goal_id=string_field(json, "goalId"),
+        depends_on=string_array_field(json, "dependsOn"),
+        blocked_by=string_array_field(json, "blockedBy"),
+        result_ref=string_field(json, "resultRef"),
       )
     "permission.request" =>
       PermissionRequest(

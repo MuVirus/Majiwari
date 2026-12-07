@@ -144,6 +144,8 @@ struct FakeBackend {
   mut warmed : Bool
   /// When true, `submit` waits on the task's gate before producing the answer.
   mut hold : Bool
+  /// When true, every submission ends in `Failed` instead of `Completed`.
+  mut fail : Bool
   gates : Map[String, @aqueue.Queue[Unit]]
   mut delta_burst : Int32
   cancelled : Array[String]
@@ -160,6 +162,7 @@ fn FakeBackend::new() -> FakeBackend {
     permission_seq: 0,
     warmed: false,
     hold: false,
+    fail: false,
     gates: Map([]),
     delta_burst: 0,
     cancelled: [],
@@ -272,6 +275,19 @@ pub impl @ports.BackendPort for FakeBackend with fn submit(
   let answer = "agent answer: " + instruction
   if self.hold {
     self.gate(task_id).get()
+  }
+  if self.fail {
+    queue.put(
+      Some(
+        @ports.BackendEvent::Failed(
+          task_id~,
+          code=@protocol.ErrorCode::InternalError,
+          message="agent failed: " + instruction,
+          retryable=false,
+        ),
+      ),
+    )
+    return
   }
   queue.put(Some(@ports.BackendEvent::TextDelta(task_id~, text="agent ")))
   queue.put(Some(@ports.BackendEvent::TextDelta(task_id~, text="answer")))
@@ -404,6 +420,30 @@ async fn hello_with_permission(ws : @websocket.Conn) -> Unit {
 }
 
 ///|
+/// Handshake as a client that negotiated the task graph, so it may receive the
+/// `blocked` pre-queue status and its `blockedBy` list.
+async fn hello_with_task_graph(ws : @websocket.Conn) -> Unit {
+  send_client(
+    ws,
+    @protocol.ClientEvent::Hello(
+      request_id="c-1",
+      protocol_version=@protocol.protocol_version,
+      capabilities=[
+        @protocol.capability_audio_in, @protocol.capability_audio_out, @protocol.capability_text_in,
+        @protocol.capability_interrupt, @protocol.capability_task, @protocol.capability_task_graph,
+        @protocol.capability_permission,
+      ],
+      backend="",
+      workspace="",
+      agent="",
+      realtime_model=None,
+      realtime_voice=None,
+      acp_model=None,
+    ),
+  )
+}
+
+///|
 /// Fetch `url` and decode the body as UTF-8, returning the response status
 /// alongside the text. `@http.get_text` is gone; the current client exposes
 /// `get` plus `MessageBody::text`.
@@ -436,6 +476,7 @@ async fn with_gateway_backend(
   body : async (@websocket.Conn) -> Unit,
   progress_flush_ms? : Int32,
   max_running_tasks? : Int32,
+  max_tasks_per_session? : Int32,
   progress_announce_ms? : Int32,
 ) -> Unit {
   let server = @http.Server(@socket.Addr::parse("127.0.0.1:0"))
@@ -447,6 +488,10 @@ async fn with_gateway_backend(
   let runners = match max_running_tasks {
     Some(value) => value
     None => @gateway.default_max_running_tasks
+  }
+  let tasks = match max_tasks_per_session {
+    Some(value) => value
+    None => @gateway.default_max_tasks_per_session
   }
   let announce = match progress_announce_ms {
     Some(value) => value
@@ -463,6 +508,7 @@ async fn with_gateway_backend(
             backends=test_backends("acp"),
             progress_flush_ms=flush,
             max_running_tasks=runners,
+            max_tasks_per_session=tasks,
             progress_announce_ms=announce,
           )
         None =>
@@ -472,6 +518,7 @@ async fn with_gateway_backend(
             backends=test_backends("acp"),
             progress_flush_ms=flush,
             max_running_tasks=runners,
+            max_tasks_per_session=tasks,
             progress_announce_ms=announce,
           )
       }
@@ -762,6 +809,13 @@ test "delegate_task tool is well-formed" {
     parameters.get("required"),
     Some(Json::array([Json::string("instruction")])),
   )
+  let properties = match parameters.get("properties") {
+    Some(Json::Object(properties)) => properties
+    _ => panic()
+  }
+  // Dependency declarations are additive: standalone delegation stays valid.
+  assert_true(properties.contains("goal_id"))
+  assert_true(properties.contains("depends_on"))
 }
 
 ///|
@@ -811,6 +865,569 @@ async test "delegate_task runs the backend and answers the tool call" {
     assert_eq(provider.background_results.length(), 1)
     assert_true(provider.background_results[0].contains("agent answer"))
   })
+}
+
+///|
+async test "delegate_task rejects an unknown prerequisite" {
+  let provider = FakeProvider::new()
+  let backend = FakeBackend::new()
+  with_gateway_backend(provider, Some(backend), async fn(ws) {
+    hello(ws)
+    let _ = read_event(ws)
+    provider.push_tool_call(
+      "call-1", "delegate_task", "{\"instruction\":\"第二步\",\"goal_id\":\"g-1\",\"depends_on\":[\"t-9\"]}",
+    )
+    let mut answered = false
+    for _ in 0..<40 {
+      if provider.tool_results.length() > 0 {
+        answered = true
+        break
+      }
+      @async.sleep(20)
+    }
+    assert_true(answered)
+    let (_call_id, output, continue_turn) = provider.tool_results[0]
+    assert_true(continue_turn)
+    assert_true(output.contains("unknown prerequisite"))
+    assert_eq(backend.submitted, [])
+  })
+}
+
+///|
+async test "a rejected dependency does not consume a task id" {
+  let provider = FakeProvider::new()
+  let backend = FakeBackend::new()
+  with_gateway_backend(provider, Some(backend), async fn(ws) {
+    hello(ws)
+    let _ = read_event(ws)
+    provider.push_tool_call(
+      "call-1", "delegate_task", "{\"instruction\":\"第二步\",\"goal_id\":\"g-1\",\"depends_on\":[\"t-9\"]}",
+    )
+    for _ in 0..<40 {
+      if provider.tool_results.length() >= 1 {
+        break
+      }
+      @async.sleep(20)
+    }
+    assert_true(provider.tool_results[0].1.contains("unknown prerequisite"))
+    provider.push_tool_call(
+      "call-2", "delegate_task", "{\"instruction\":\"首任务\"}",
+    )
+    for _ in 0..<40 {
+      if provider.tool_results.length() >= 2 {
+        break
+      }
+      @async.sleep(20)
+    }
+    assert_true(provider.tool_results[1].1.contains("t-1"))
+    @async.sleep(120)
+    assert_eq(backend.submitted, ["首任务"])
+  })
+}
+
+///|
+async test "a malformed depends_on does not consume a task id" {
+  let provider = FakeProvider::new()
+  let backend = FakeBackend::new()
+  with_gateway_backend(provider, Some(backend), async fn(ws) {
+    hello(ws)
+    let _ = read_event(ws)
+    provider.push_tool_call(
+      "call-1", "delegate_task", "{\"instruction\":\"第一步\",\"depends_on\":\"t-1\"}",
+    )
+    for _ in 0..<40 {
+      if provider.tool_results.length() >= 1 {
+        break
+      }
+      @async.sleep(20)
+    }
+    assert_true(provider.tool_results[0].1.contains("must be an array"))
+    provider.push_tool_call(
+      "call-2", "delegate_task", "{\"instruction\":\"首任务\"}",
+    )
+    for _ in 0..<40 {
+      if provider.tool_results.length() >= 2 {
+        break
+      }
+      @async.sleep(20)
+    }
+    assert_true(provider.tool_results[1].1.contains("t-1"))
+    @async.sleep(120)
+    assert_eq(backend.submitted, ["首任务"])
+  })
+}
+
+///|
+async test "a dependent task waits for its prerequisite and receives its result" {
+  let provider = FakeProvider::new()
+  let backend = FakeBackend::new()
+  backend.hold = true
+  with_gateway_backend(provider, Some(backend), async fn(ws) {
+    hello_with_task_graph(ws)
+    let _ = read_event(ws)
+    provider.push_tool_call(
+      "call-1", "delegate_task", "{\"instruction\":\"第一步\",\"goal_id\":\"g-1\"}",
+    )
+    for _ in 0..<40 {
+      if backend.submitted.length() > 0 {
+        break
+      }
+      @async.sleep(20)
+    }
+    provider.push_tool_call(
+      "call-2", "delegate_task", "{\"instruction\":\"第二步\",\"goal_id\":\"g-1\",\"depends_on\":[\"t-1\"]}",
+    )
+    for _ in 0..<40 {
+      if provider.tool_results.length() >= 2 {
+        break
+      }
+      @async.sleep(20)
+    }
+    let (_call_id, output, _) = provider.tool_results[1]
+    assert_true(output.contains("accepted"))
+    assert_true(output.contains("t-2"))
+    // The second task is blocked: it must not reach the backend while t-1 is
+    // still running.
+    @async.sleep(150)
+    assert_eq(backend.submitted, ["第一步"])
+    let mut saw_blocked = false
+    for _ in 0..<20 {
+      match read_event(ws) {
+        Some(
+          @protocol.ServerEvent::TaskUpdated(
+            task_id~,
+            status~,
+            goal_id~,
+            depends_on~,
+            blocked_by~,
+            ..
+          ),
+        ) =>
+          if task_id == "t-2" && status == "blocked" {
+            assert_eq(goal_id, "g-1")
+            assert_eq(depends_on, ["t-1"])
+            assert_eq(blocked_by, ["t-1"])
+            saw_blocked = true
+            break
+          }
+        Some(_) => ()
+        None => break
+      }
+    }
+    assert_true(saw_blocked)
+    // The voice status tool reads the same table as the wire event.
+    provider.push_tool_call(
+      "status-1", "get_agent_task_status", "{\"task_id\":\"t-2\"}",
+    )
+    for _ in 0..<40 {
+      if provider.tool_results.length() >= 3 {
+        break
+      }
+      @async.sleep(20)
+    }
+    let status_output = provider.tool_results[2].1
+    assert_true(status_output.contains("\"state\":\"blocked\""))
+    assert_true(status_output.contains("\"goalId\":\"g-1\""))
+    assert_true(status_output.contains("\"blockedBy\":[\"t-1\"]"))
+    // Completing t-1 promotes t-2 and injects the upstream conclusion.
+    backend.gate("t-1").put(())
+    for _ in 0..<40 {
+      if backend.submitted.length() > 1 {
+        break
+      }
+      @async.sleep(20)
+    }
+    assert_eq(backend.submitted.length(), 2)
+    let injected = backend.submitted[1]
+    assert_true(injected.contains("t-1"))
+    assert_true(injected.contains("agent answer: 第一步"))
+    assert_true(injected.contains("task:t-1"))
+    assert_true(injected.contains("第二步"))
+    backend.gate("t-2").put(())
+    @async.sleep(120)
+    // Both results may merge into one announcement; acceptance is what this
+    // test locks, not the number of injections.
+    assert_true(provider.background_results.length() >= 1)
+  })
+}
+
+///|
+async test "a failed prerequisite cancels its downstream without running it" {
+  let provider = FakeProvider::new()
+  let backend = FakeBackend::new()
+  backend.hold = true
+  backend.fail = true
+  with_gateway_backend(provider, Some(backend), async fn(ws) {
+    hello(ws)
+    let _ = read_event(ws)
+    provider.push_tool_call(
+      "call-1", "delegate_task", "{\"instruction\":\"第一步\",\"goal_id\":\"g-1\"}",
+    )
+    for _ in 0..<40 {
+      if backend.submitted.length() > 0 {
+        break
+      }
+      @async.sleep(20)
+    }
+    provider.push_tool_call(
+      "call-2", "delegate_task", "{\"instruction\":\"第二步\",\"goal_id\":\"g-1\",\"depends_on\":[\"t-1\"]}",
+    )
+    for _ in 0..<40 {
+      if provider.tool_results.length() >= 2 {
+        break
+      }
+      @async.sleep(20)
+    }
+    @async.sleep(120)
+    assert_eq(backend.submitted, ["第一步"])
+    backend.gate("t-1").put(())
+    let mut task_1_failed = false
+    let mut task_2_cancelled = false
+    for _ in 0..<30 {
+      match read_event(ws) {
+        Some(@protocol.ServerEvent::TaskUpdated(task_id~, status~, ..)) => {
+          if task_id == "t-1" && status == "failed" {
+            task_1_failed = true
+          }
+          if task_id == "t-2" && status == "cancelled" {
+            task_2_cancelled = true
+          }
+        }
+        Some(_) => ()
+        None => break
+      }
+      if task_1_failed && task_2_cancelled {
+        break
+      }
+    }
+    assert_true(task_1_failed)
+    assert_true(task_2_cancelled)
+    // The downstream never reached the backend.
+    @async.sleep(150)
+    assert_eq(backend.submitted, ["第一步"])
+  })
+}
+
+///|
+async test "delegate_task rejects a prerequisite that already failed" {
+  let provider = FakeProvider::new()
+  let backend = FakeBackend::new()
+  backend.hold = true
+  backend.fail = true
+  with_gateway_backend(provider, Some(backend), async fn(ws) {
+    hello(ws)
+    let _ = read_event(ws)
+    provider.push_tool_call(
+      "call-1", "delegate_task", "{\"instruction\":\"第一步\",\"goal_id\":\"g-1\"}",
+    )
+    for _ in 0..<40 {
+      if backend.submitted.length() > 0 {
+        break
+      }
+      @async.sleep(20)
+    }
+    backend.gate("t-1").put(())
+    let mut failed = false
+    for _ in 0..<40 {
+      match read_event(ws) {
+        Some(@protocol.ServerEvent::TaskUpdated(task_id~, status~, ..)) =>
+          if task_id == "t-1" && status == "failed" {
+            failed = true
+            break
+          }
+        Some(_) => ()
+        None => break
+      }
+    }
+    assert_true(failed)
+    // The prerequisite is terminal and cannot recover. Accepting the
+    // dependent task would return `accepted` and then cancel it silently.
+    provider.push_tool_call(
+      "call-2", "delegate_task", "{\"instruction\":\"第二步\",\"goal_id\":\"g-1\",\"depends_on\":[\"t-1\"]}",
+    )
+    for _ in 0..<40 {
+      if provider.tool_results.length() >= 2 {
+        break
+      }
+      @async.sleep(20)
+    }
+    assert_eq(provider.tool_results.length(), 2)
+    let rejection = provider.tool_results[1].1
+    assert_true(rejection.contains("prerequisite t-1 failed"))
+    assert_false(rejection.contains("accepted"))
+    @async.sleep(100)
+    assert_eq(backend.submitted, ["第一步"])
+  })
+}
+
+///|
+async test "delegate_task rejects a prerequisite that was cancelled" {
+  let provider = FakeProvider::new()
+  let backend = FakeBackend::new()
+  backend.hold = true
+  with_gateway_backend(provider, Some(backend), async fn(ws) {
+    hello(ws)
+    let _ = read_event(ws)
+    provider.push_tool_call(
+      "call-1", "delegate_task", "{\"instruction\":\"第一步\",\"goal_id\":\"g-1\"}",
+    )
+    for _ in 0..<40 {
+      if backend.submitted.length() > 0 {
+        break
+      }
+      @async.sleep(20)
+    }
+    provider.push_tool_call(
+      "call-2", "delegate_task", "{\"instruction\":\"第二步\",\"goal_id\":\"g-1\",\"depends_on\":[\"t-1\"]}",
+    )
+    for _ in 0..<40 {
+      if provider.tool_results.length() >= 2 {
+        break
+      }
+      @async.sleep(20)
+    }
+    assert_true(provider.tool_results[1].1.contains("accepted"))
+    provider.push_tool_call(
+      "call-3", "cancel_agent_task", "{\"task_id\":\"t-1\"}",
+    )
+    for _ in 0..<40 {
+      if provider.tool_results.length() >= 3 {
+        break
+      }
+      @async.sleep(20)
+    }
+    assert_true(provider.tool_results[2].1.contains("\"status\":\"ok\""))
+    provider.push_tool_call(
+      "call-4", "delegate_task", "{\"instruction\":\"第三步\",\"goal_id\":\"g-1\",\"depends_on\":[\"t-1\"]}",
+    )
+    for _ in 0..<40 {
+      if provider.tool_results.length() >= 4 {
+        break
+      }
+      @async.sleep(20)
+    }
+    assert_eq(provider.tool_results.length(), 4)
+    let rejection = provider.tool_results[3].1
+    assert_true(rejection.contains("prerequisite t-1 cancelled"))
+    assert_false(rejection.contains("accepted"))
+    assert_eq(backend.submitted, ["第一步"])
+  })
+}
+
+///|
+async test "accepting a task whose prerequisite already completed promotes it" {
+  let provider = FakeProvider::new()
+  let backend = FakeBackend::new()
+  with_gateway_backend(provider, Some(backend), async fn(ws) {
+    hello(ws)
+    let _ = read_event(ws)
+    provider.push_tool_call(
+      "call-1", "delegate_task", "{\"instruction\":\"第一步\",\"goal_id\":\"g-1\"}",
+    )
+    let mut completed = false
+    for _ in 0..<40 {
+      match read_event(ws) {
+        Some(@protocol.ServerEvent::TaskUpdated(task_id~, status~, ..)) =>
+          if task_id == "t-1" && status == "completed" {
+            completed = true
+            break
+          }
+        Some(_) => ()
+        None => break
+      }
+    }
+    assert_true(completed)
+    provider.push_tool_call(
+      "call-2", "delegate_task", "{\"instruction\":\"第二步\",\"goal_id\":\"g-1\",\"depends_on\":[\"t-1\"]}",
+    )
+    for _ in 0..<40 {
+      if provider.tool_results.length() >= 2 {
+        break
+      }
+      @async.sleep(20)
+    }
+    assert_true(provider.tool_results[1].1.contains("accepted"))
+    for _ in 0..<40 {
+      if backend.submitted.length() >= 2 {
+        break
+      }
+      @async.sleep(20)
+    }
+    assert_eq(backend.submitted.length(), 2)
+    let injected = backend.submitted[1]
+    assert_true(injected.contains("task:t-1"))
+    assert_true(injected.contains("agent answer: 第一步"))
+    assert_true(injected.contains("第二步"))
+  })
+}
+
+///|
+async test "a client without task-graph receives queued instead of blocked" {
+  let provider = FakeProvider::new()
+  let backend = FakeBackend::new()
+  backend.hold = true
+  with_gateway_backend(provider, Some(backend), async fn(ws) {
+    // `hello` does not declare `realtime.task-graph`.
+    hello(ws)
+    let _ = read_event(ws)
+    provider.push_tool_call(
+      "call-1", "delegate_task", "{\"instruction\":\"第一步\",\"goal_id\":\"g-1\"}",
+    )
+    for _ in 0..<40 {
+      if backend.submitted.length() > 0 {
+        break
+      }
+      @async.sleep(20)
+    }
+    provider.push_tool_call(
+      "call-2", "delegate_task", "{\"instruction\":\"第二步\",\"goal_id\":\"g-1\",\"depends_on\":[\"t-1\"]}",
+    )
+    let mut saw_queued = false
+    for _ in 0..<40 {
+      match read_event(ws) {
+        Some(
+          @protocol.ServerEvent::TaskUpdated(task_id~, status~, blocked_by~, ..),
+        ) =>
+          if task_id == "t-2" {
+            assert_true(status != "blocked")
+            if status == "queued" {
+              assert_eq(blocked_by, [])
+              saw_queued = true
+              break
+            }
+          }
+        Some(_) => ()
+        None => break
+      }
+    }
+    assert_true(saw_queued)
+  })
+}
+
+///|
+async test "duplicate depends_on entries are deduplicated" {
+  let provider = FakeProvider::new()
+  let backend = FakeBackend::new()
+  backend.hold = true
+  with_gateway_backend(provider, Some(backend), async fn(ws) {
+    hello(ws)
+    let _ = read_event(ws)
+    provider.push_tool_call(
+      "call-1", "delegate_task", "{\"instruction\":\"第一步\",\"goal_id\":\"g-1\"}",
+    )
+    for _ in 0..<40 {
+      if backend.submitted.length() > 0 {
+        break
+      }
+      @async.sleep(20)
+    }
+    provider.push_tool_call(
+      "call-2", "delegate_task", "{\"instruction\":\"第二步\",\"goal_id\":\"g-1\",\"depends_on\":[\"t-1\",\"t-1\"]}",
+    )
+    for _ in 0..<40 {
+      if provider.tool_results.length() >= 2 {
+        break
+      }
+      @async.sleep(20)
+    }
+    provider.push_tool_call(
+      "status-1", "get_agent_task_status", "{\"task_id\":\"t-2\"}",
+    )
+    for _ in 0..<40 {
+      if provider.tool_results.length() >= 3 {
+        break
+      }
+      @async.sleep(20)
+    }
+    assert_eq(provider.tool_results.length(), 3)
+    let status_output = provider.tool_results[2].1
+    assert_true(status_output.contains("\"dependsOn\":[\"t-1\"]"))
+    assert_false(status_output.contains("\"t-1\",\"t-1\""))
+  })
+}
+
+///|
+async test "a full queue leaves no record and skips the rejected id" {
+  let provider = FakeProvider::new()
+  let backend = FakeBackend::new()
+  backend.hold = true
+  with_gateway_backend(
+    provider,
+    Some(backend),
+    async fn(ws) {
+      hello(ws)
+      let _ = read_event(ws)
+      // t-1 starts and parks on its gate; one runner is busy.
+      provider.push_tool_call(
+        "call-1", "delegate_task", "{\"instruction\":\"任务一\"}",
+      )
+      for _ in 0..<40 {
+        if backend.submitted.length() > 0 {
+          break
+        }
+        @async.sleep(20)
+      }
+      assert_eq(backend.submitted, ["任务一"])
+      // t-2 fills the single queue slot.
+      provider.push_tool_call(
+        "call-2", "delegate_task", "{\"instruction\":\"任务二\"}",
+      )
+      for _ in 0..<40 {
+        if provider.tool_results.length() >= 2 {
+          break
+        }
+        @async.sleep(20)
+      }
+      assert_true(provider.tool_results[1].1.contains("t-2"))
+      // t-3 is refused because the queue is full; its seq is already spent.
+      provider.push_tool_call(
+        "call-3", "delegate_task", "{\"instruction\":\"任务三\"}",
+      )
+      for _ in 0..<40 {
+        if provider.tool_results.length() >= 3 {
+          break
+        }
+        @async.sleep(20)
+      }
+      assert_true(provider.tool_results[2].1.contains("too many queued tasks"))
+      // Free the runner so t-2 starts, then accept the next task.
+      backend.gate("t-1").put(())
+      for _ in 0..<40 {
+        if backend.submitted.length() > 1 {
+          break
+        }
+        @async.sleep(20)
+      }
+      assert_eq(backend.submitted, ["任务一", "任务二"])
+      provider.push_tool_call(
+        "call-4", "delegate_task", "{\"instruction\":\"任务四\"}",
+      )
+      for _ in 0..<40 {
+        if provider.tool_results.length() >= 4 {
+          break
+        }
+        @async.sleep(20)
+      }
+      // t-3 was consumed but never accepted, so the next id is t-4.
+      assert_true(provider.tool_results[3].1.contains("t-4"))
+      // The rejected task left no metadata behind.
+      provider.push_tool_call(
+        "call-5", "get_agent_task_status", "{\"task_id\":\"t-3\"}",
+      )
+      for _ in 0..<40 {
+        if provider.tool_results.length() >= 5 {
+          break
+        }
+        @async.sleep(20)
+      }
+      assert_true(provider.tool_results[4].1.contains("not_found"))
+      backend.gate("t-2").put(())
+      backend.gate("t-4").put(())
+      @async.sleep(120)
+    },
+    max_tasks_per_session=1,
+    max_running_tasks=1,
+  )
 }
 
 ///|
@@ -1403,6 +2020,10 @@ async test "interrupt drain keeps a terminal task.updated already queued" {
         status="running",
         text="",
         step="",
+        goal_id="",
+        depends_on=[],
+        blocked_by=[],
+        result_ref="",
       ),
     )
     // Finishing the task makes the scheduler emit a terminal task.updated
@@ -1520,7 +2141,7 @@ async test "concurrent permission prompts are serialized" {
 }
 
 ///|
-async test "cancel all covers running and queued tasks" {
+async test "cancel all covers running, queued, and blocked tasks" {
   let provider = FakeProvider::new()
   let backend = FakeBackend::new()
   backend.hold = true
@@ -1541,11 +2162,23 @@ async test "cancel all covers running and queued tasks" {
       }
       // With one runner, the second task stays queued.
       provider.push_tool_call(
-        "call-2", "delegate_task", "{\"instruction\":\"排队中\"}",
+        "call-2", "delegate_task", "{\"instruction\":\"排队中\",\"goal_id\":\"g-1\"}",
       )
+      // The third task is blocked behind the queued one, so cancelling t-2
+      // cascades to it before the outer loop reaches it.
+      provider.push_tool_call(
+        "call-3", "delegate_task", "{\"instruction\":\"等待前置\",\"goal_id\":\"g-1\",\"depends_on\":[\"t-2\"]}",
+      )
+      for _ in 0..<40 {
+        if provider.tool_results.length() >= 3 {
+          break
+        }
+        @async.sleep(20)
+      }
+      assert_true(provider.tool_results[2].1.contains("accepted"))
       @async.sleep(120)
       assert_eq(backend.submitted.length(), 1)
-      provider.push_tool_call("call-3", "cancel_agent_task", "{\"all\":true}")
+      provider.push_tool_call("call-4", "cancel_agent_task", "{\"all\":true}")
       let mut cancelled = 0
       for _ in 0..<20 {
         match read_event(ws) {
@@ -1557,8 +2190,11 @@ async test "cancel all covers running and queued tasks" {
           None => break
         }
       }
-      assert_eq(cancelled, 2)
-      // Only the running task reached the backend; the queued one never starts.
+      // The cascade-cancelled t-3 must be counted, not only the tasks the
+      // cancel loop itself visited.
+      assert_eq(cancelled, 3)
+      // Only the running task reached the backend; the queued and blocked
+      // tasks never start.
       assert_eq(backend.cancelled, ["t-1"])
       @async.sleep(150)
       assert_eq(provider.background_results.length(), 0)

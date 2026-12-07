@@ -131,6 +131,28 @@ fn string_array_field(
 }
 
 ///|
+/// Read an optional array of strings. A missing or malformed field yields an
+/// empty array so an event from an older peer, or a newer one with unknown
+/// item types, still decodes.
+fn optional_string_array_field(
+  map : Map[String, Json],
+  key : String,
+) -> Array[String] {
+  let values : Array[String] = []
+  match map.get(key) {
+    Some(Json::Array(items)) =>
+      for item in items {
+        match item {
+          Json::String(value) => values.push(value)
+          _ => ()
+        }
+      }
+    _ => ()
+  }
+  values
+}
+
+///|
 fn check_audio_format(map : Map[String, Json]) -> Unit raise ProtocolError {
   let format = string_field(map, "format")
   if format != "pcm16" {
@@ -308,7 +330,17 @@ pub fn encode_server_event(event : ServerEvent) -> Json {
         ("sessionId", Json::string(session_id)),
         ("reason", Json::string(reason)),
       ])
-    TaskUpdated(session_id~, task_id~, status~, text~, step~) =>
+    TaskUpdated(
+      session_id~,
+      task_id~,
+      status~,
+      text~,
+      step~,
+      goal_id~,
+      depends_on~,
+      blocked_by~,
+      result_ref~,
+    ) =>
       make_object([
         ("type", Json::string("task.updated")),
         ("sessionId", Json::string(session_id)),
@@ -316,6 +348,10 @@ pub fn encode_server_event(event : ServerEvent) -> Json {
         ("status", Json::string(status)),
         ("text", Json::string(text)),
         ("step", Json::string(step)),
+        ("goalId", Json::string(goal_id)),
+        ("dependsOn", strings_to_json(depends_on)),
+        ("blockedBy", strings_to_json(blocked_by)),
+        ("resultRef", Json::string(result_ref)),
       ])
     PermissionRequest(
       session_id~,
@@ -418,6 +454,10 @@ pub fn decode_server_event(input : String) -> ServerEvent? raise ProtocolError {
           status=string_field(map, "status"),
           text=string_field(map, "text"),
           step=optional_string_field(map, "step"),
+          goal_id=optional_string_field(map, "goalId"),
+          depends_on=optional_string_array_field(map, "dependsOn"),
+          blocked_by=optional_string_array_field(map, "blockedBy"),
+          result_ref=optional_string_field(map, "resultRef"),
         ),
       )
     "permission.request" =>

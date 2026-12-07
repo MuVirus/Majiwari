@@ -4,7 +4,7 @@
 /// While 0.x: patch is an internal fix with no wire change; minor is any
 /// client-visible change, including breaking removals (migration documented in
 /// `docs/contract/`); major is reserved for a stable 1.0.
-pub let protocol_version : String = "0.7.0"
+pub let protocol_version : String = "0.8.0"
 
 ///|
 /// Capability IDs are the only stable feature check for clients.
@@ -30,6 +30,11 @@ pub let capability_playback_clear : String = "realtime.playback-clear"
 ///|
 /// The gateway reports background task progress (`task.updated`).
 pub let capability_task : String = "realtime.task"
+
+///|
+/// `task.updated` carries goal grouping, prerequisite ids, and a result
+/// reference, and may report the `blocked` pre-queue status.
+pub let capability_task_graph : String = "realtime.task-graph"
 
 ///|
 /// The gateway asks the client to approve a backend action and waits for an
@@ -64,8 +69,9 @@ pub let capability_model_select : String = "realtime.model-select"
 pub fn all_capabilities() -> Array[String] {
   [
     capability_session, capability_audio_in, capability_audio_out, capability_text_in,
-    capability_interrupt, capability_playback_clear, capability_task, capability_permission,
-    capability_workspace, capability_backend, capability_agent_select, capability_model_select,
+    capability_interrupt, capability_playback_clear, capability_task, capability_task_graph,
+    capability_permission, capability_workspace, capability_backend, capability_agent_select,
+    capability_model_select,
   ]
 }
 
@@ -215,16 +221,27 @@ pub(all) enum ServerEvent {
   /// Stop playing buffered audio. `reason` is a stable token such as
   /// `user_interruption`; clients must not branch on free-form text.
   PlaybackClear(session_id~ : String, reason~ : String)
-  /// Background task progress. `status` is one of `queued`, `running`,
-  /// `completed`, `failed`, `cancelled`; `text` carries the accumulated result
-  /// so far and may be empty; `step` is a short human-readable progress line
-  /// and may be empty.
+  /// Background task progress. `status` is one of `blocked`, `queued`,
+  /// `running`, `completed`, `failed`, `cancelled`; `text` carries the
+  /// accumulated result so far and may be empty; `step` is a short
+  /// human-readable progress line and may be empty.
+  ///
+  /// `goal_id` groups tasks of one delegation and is empty for a standalone
+  /// task. `depends_on` lists prerequisite task ids in the same goal; empty
+  /// means no dependency. `blocked_by` lists the prerequisites that have not
+  /// completed yet, and is empty when the task is not blocked. `result_ref`
+  /// points at a terminal result (`task:<task_id>`) and is empty until the
+  /// task completes.
   TaskUpdated(
     session_id~ : String,
     task_id~ : String,
     status~ : String,
     text~ : String,
     step~ : String,
+    goal_id~ : String,
+    depends_on~ : Array[String],
+    blocked_by~ : Array[String],
+    result_ref~ : String,
   )
   /// The backend needs approval before it can continue.
   ///
