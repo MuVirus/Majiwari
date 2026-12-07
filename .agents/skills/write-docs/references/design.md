@@ -27,7 +27,10 @@ upstream events appear only in wire pages.
   match the code paths they describe (`gateway/server.mbt`, adapter files)
   and the tests that lock them; never document a mechanism the code no
   longer has.
-- Current behavior only, present tense. Intentions go to `docs/plan/`.
+- Current behavior only, present tense — a target design or planned milestone
+  goes to `docs/plan/`. The boundary is defined in
+  [docs/design/AGENTS.md](../../../../docs/design/AGENTS.md); do not describe
+  behavior the code does not have yet.
 - Provider wire detail lives here and stays here: a wire page may quote raw
   provider JSON, but `docs/contract/` stays provider-neutral, and guides link
   here instead of copying tables.
