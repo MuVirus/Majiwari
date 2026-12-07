@@ -16,7 +16,7 @@
 | 编排框架（orchestration framework） | 产品类别：提供会话、任务、权限、播报的编排骨架与扩展点（ports），以单个网关进程交付，客户端通过协议接入 | [../design/](../design/) |
 | livesched（会话调度器） | 会话内实时任务调度器：管任务生命周期、权限仲裁与播报调度，不碰音频、不跑模型；是「主编排 agent」这个目标角色的当前承载模块，组件不等于角色 | [../design/livesched.md](../design/livesched.md) |
 | 主编排 agent（orchestrator agent） | 目标角色：把一次请求拆成任务、驱动子 agent、跟踪任务状态与进度、仲裁权限并调度播报；推理由实时模型发起，执行落在 backend；当前承载模块是 livesched，规划与路由尚未实现 | [../design/livesched.md](../design/livesched.md) |
-| 子 agent（sub-agent） | 被委派执行任务的上游 agent：会话选定的 ACP agent；任务在其上串行执行，上下文不跨会话共享 | [../design/backend.md](../design/backend.md) |
+| 子 agent（sub-agent） | 被委派执行任务的上游 agent：会话选定的 ACP agent；任务在其上执行，上下文不跨会话共享 | [../design/backend.md](../design/backend.md) |
 | `protocol/` | 事件类型与 JSON 编解码所在包，不含 IO，必须能编译到 native 和 wasm | [../design/](../design/) |
 | `ports/`（接口定义包） | 只放接口（trait）的包：规定网关能向上游要求什么，具体实现放在各适配器里 | [../design/](../design/) |
 | provider | 上游实时语音服务的适配器，住在 `realtime/`；当前是 DashScope Realtime | [../design/dashscope.md](../design/dashscope.md) |
@@ -58,7 +58,7 @@
 | 术语 | 意思 | 更多 |
 | --- | --- | --- |
 | 后台任务（task） | `delegate_task` 受理的异步工作；状态 `queued` → `running` → 终态 | [../contract/](../contract/) |
-| `tool_runner` | 真正执行任务的独立协程；串行执行，不阻塞 provider 读取 | [../design/workflows.md](../design/workflows.md) |
+| `tool_runner` | 真正执行任务的独立协程；默认最多 2 个并发执行，不阻塞 provider 读取 | [../design/workflows.md](../design/workflows.md) |
 | `send_background_result` | 任务完成后把结果注入一个新的实时语音轮次的内部函数 | [../design/workflows.md](../design/workflows.md) |
 | 播报（announcement） | 任务结果或周期进展作为新的语音轮次注入对话；经播报队列串行发出，排队中的多条合并成一条 | [../design/workflows.md](../design/workflows.md) |
 | `operation` | 权限请求上的稳定 token（`read` / `edit` / `execute` / …），客户端按它选图标和措辞 | [../contract/](../contract/) |

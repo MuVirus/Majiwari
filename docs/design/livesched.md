@@ -55,7 +55,7 @@ gateway 通过一组动作调用 livesched：每个动作都有明确的调用�
 
 ## 不做的事与未定问题
 
-规划与路由不搬：一个目标拆成多个有依赖的任务、按需分派给多个子 agent，是「主编排 agent」这个目标角色的独立待办，见 [roadmap.md](../plan/roadmap.md) 的「编排器演进」；本次只搬已存在逻辑的宿主，`submit` 仍是单任务。其余限制（任务不跨重连恢复、一会话一个 agent 子进程）保持现状，见 [workflows.md](workflows.md) 与 [contract/](../contract/)。
+规划仍在上游，路由不搬：依赖图由上游规划者给出，livesched 只校验并执行——`blocked` 门控、级联取消、结果注入与状态暴露都在本模块内完成；按需分派给多个子 agent 仍是「主编排 agent」的独立待办，见 [roadmap.md](../plan/roadmap.md) 的「编排器演进」。其余限制（任务不跨重连恢复、一会话一个 agent 子进程）保持现状，见 [workflows.md](workflows.md) 与 [contract/](../contract/)。
 
 终态修复已完成：打断排空会丢掉队列里尚未发送的终态 `task.updated`、让客户端界面停在 `running` 的问题已在本次迁移中解决，做法见「它管什么」的终态播报。
 

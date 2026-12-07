@@ -51,7 +51,7 @@ backend.warmup/run  会话建立即预热 backend；run 托管 backend 内部循
 
 ## 工作流二：任务派发
 
-客户端不能直接派任务：用户说出任务，实时模型调用网关注册的 `delegate_task`，模型只能带一句自包含的 `instruction`。
+客户端不能直接派任务：用户说出任务，实时模型调用网关注册的 `delegate_task`，模型带一句自包含的 `instruction`，还可以带可选的 `goal_id` 与 `depends_on` 声明目标归属和前置任务。受理时校验未知前置、跨目标依赖和环；带 `depends_on` 的任务必须有非空 `goal_id`，没有目标的任务不能声明依赖。
 
 ```text
 实时模型           provider_pump          任务队列(4)      tool_runner ×2        backend
@@ -66,21 +66,26 @@ backend.warmup/run  会话建立即预热 backend；run 托管 backend 内部循
 ```
 
 - `provider_pump` 受理后立刻回执，模型马上说一句「正在处理」；真正的执行在 `tool_runner` 协程里进行，语音环完全不等待。
-- 任务队列容量就是排队上限（默认 4，配置键见 [../reference/configuration.md](../reference/configuration.md)）：满了直接回错误结果，模型向用户解释，不阻塞实时连接。
+- 任务队列容量就是排队上限（默认 4，配置键见 [../reference/configuration.md](../reference/configuration.md)）：满了直接回错误结果，模型向用户解释，不阻塞实时连接。等待前置的任务也占用同一准入名额，但不进入 runner 队列。
 - 运行中的任务与语音完全解耦：用户照样说话、打断、派新任务；被打断的只是语音回复，任务照常执行。
-- `instruction` 必须自包含：ACP 任务之间互不可见，见 [backend.md](backend.md)。
+- 带 `depends_on` 的任务先停在 `blocked`：不占 runner、不进入待运行队列。前置全部 `completed` 后提升为 `queued`；任一前置 `failed` 或 `cancelled` 时，它的直接与间接下游从 `blocked` 直接 `cancelled`，不再执行。已经 `running` 的兄弟分支不回滚，按自己的终态收尾。门控只按依赖决定放行，不按串行牺牲并发。
+- 提升为 `queued` 后、`submit` 之前，livesched 按依赖读取上游终态结果，把上游 `task_id`、截断后的结论摘要和 `result_ref` 写进下游 instruction；流式增量、工具细节、权限对话、原始日志和其他并行分支的结果都不注入。注入有长度上限，超出截断但保留引用，且只在起跑前做一次。
+- `instruction` 仍需自包含：ACP 任务之间互不可见，见 [backend.md](backend.md)；livesched 只补前置任务的终态结论，不替模型补业务上下文。
 
 ## 工作流三：任务状态与播报
 
 ```text
-queued ──▶ running ──▶ completed / failed
-   │           │
-   └───────────┴──▶ cancelled（终态，只出现一次，之后该任务不再有任何更新）
+blocked ──前置全部 completed──▶ queued ──▶ running ──▶ completed / failed
+   │                              │           │
+   │ 任一前置 failed/cancelled     │ 取消       │ 取消
+   ▼                              ▼           ▼
+cancelled ◀───────────────────────┴───────────┘
 ```
 
-- 状态存在 `TaskRecord` 表里。生命周期转换（`queued`/`running` 开始/终态）立刻发 `task.updated`；运行中的增量只标脏，由 `progress_flusher` 每秒合并成至多一条——客户端不能假设每个后端增量对应一条事件。
-- `get_agent_task_status` 读同一张表：查指定或最近任务，`list_all` 返回最近 20 条。用户语音问「刚才那个任务怎么样了」时，模型拿到的是真实状态而不是猜测。
-- `cancel_agent_task` 先把任务标记为 `cancelled`，再调 `backend.cancel`：状态表拒绝 `cancelled` 之后的任何更新，所以完成或失败永远竞争不过取消，不会出现迟到的结果播报。`all = true` 覆盖运行中与排队中的任务；排队中的任务到达 runner 时被直接跳过。
+- 状态存在 `TaskRecord` 表里。生命周期转换（`blocked`/`queued`/`running` 开始/终态）立刻发 `task.updated`；运行中的增量只标脏，由 `progress_flusher` 每秒合并成至多一条——客户端不能假设每个后端增量对应一条事件。
+- `task.updated` 同时携带目标归属、前置列表、仍未完成的前置（`blockedBy`）和终态结果引用（`resultRef`），客户端与 `status_json` 从同一张表读出同一份状态。
+- `get_agent_task_status` 读同一张表：查指定或最近任务，`list_all` 返回最近 20 条；每条任务带 `goalId`、每条前置的 `state` 与 `satisfied`、`blockedBy` 和 `resultRef`。用户语音问「刚才那个任务怎么样了」时，模型拿到的是真实状态而不是猜测。
+- `cancel_agent_task` 先把任务标记为 `cancelled`，再调 `backend.cancel`：状态表拒绝 `cancelled` 之后的任何更新，所以完成或失败永远竞争不过取消，不会出现迟到的结果播报。`all = true` 覆盖运行中、排队中和等待前置的任务；排队中的任务到达 runner 时被直接跳过，等待前置的任务从 `blocked` 直接改为 `cancelled`，其下游同样级联取消。
 - 结果播报走播报队列：`announcer` 逐条取出，排队期间的多条合并成一条注入；`send_background_result` 等当前 response 结束（至多等 20 秒）后，以普通 message 加专用 instructions 注入，并带 `tool_choice = "none"`，防止播报本身又触发一轮工具调用。为什么分两条注入路径，见 [realtime.md](realtime.md)。
 - 周期进展：`progress_ticker` 每 60 秒把有变化的运行中任务放进同一播报队列；有未回答的权限提示时暂停注入，避免盖住对话框。
 - 打断排空（工作流一）只丢音频与转写类事件，终态 `task.updated` 保留：即使 `interrupt` 前已入队，终态仍会在 `drain` 后回写客户端，界面不会停在 `running`。状态表与结果播报照常；取舍见 [livesched.md](livesched.md) 的「不做的事与未定问题」。
@@ -115,4 +120,4 @@ gateway（backend/ACP 适配器）                 agent 子进程（如 opencod
 
 - 任务与状态只属于当前会话，重连不恢复；这是 [../contract/README.md](../contract/README.md) 的承诺而不是缺陷。
 - 打断排空丢弃终态 `task.updated` 的限制已解决：livesched 保留终态快照，终态事件经 `drain` 后仍回写客户端，见工作流三与 [livesched.md](livesched.md)。
-- 一个会话一个 agent 子进程，任务并发受默认参数限制（排队 4、同时执行 2）；并发上限与进度间隔都可用配置键调整。
+- 一个会话一个 agent 子进程，任务并发受默认参数限制（排队 4、同时执行 2）；并发上限与进度间隔都可用配置键调整。任务按依赖门控，但还没有按任务选择子 agent 的路由：所有任务交给会话选定的那个 backend。
