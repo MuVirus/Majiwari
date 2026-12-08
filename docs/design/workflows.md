@@ -46,7 +46,7 @@ backend.warmup/run  会话建立即预热 backend；run 托管 backend 内部循
 ```
 
 - 上行不排队：`client_pump` 把音频直接交给 provider，靠 TCP 背压；下行经有界队列，写慢的客户端阻塞 provider 读取而不是无限占内存。
-- 打断有两条触发路径：服务端 VAD 判定用户开口（`user_interruption`），或客户端主动发 `session.interrupt`（`client_interrupt`）。网关侧顺序固定：取消上游当前回复 → 排空队列中该回复的旧 `audio.delta` → 回 `playback.clear`。后台任务不受影响，见工作流三。
+- 打断有两条触发路径：服务端 VAD 判定用户开口（`user_interruption`），或客户端主动发 `session.interrupt`（`client_interrupt`）。网关侧顺序固定：取消上游当前回复 → 排空队列中该回复的旧 `audio.delta` → 回 `playback.clear`。排空同时丢掉播报队列里的进度类播报（它们属于被打断的回复），结果类播报保留；后台任务不受影响，见工作流三。
 - 会话关闭即关闭上游，不留孤儿会话；上游断开发 `provider_unavailable`（`retryable = true`），重连是新会话，见 [../contract/README.md](../contract/README.md) 的「断线与重连」。
 - 适配器层面为什么转写统一为累计值、打断为什么只看适配器自己的状态，见 [realtime.md](realtime.md)。
 
@@ -66,9 +66,9 @@ backend.warmup/run  会话建立即预热 backend；run 托管 backend 内部循
   │                  │                       │                │ ◀──事件流─────────│
 ```
 
-- `provider_pump` 受理后立刻回执，模型马上说一句「正在处理」；真正的执行在 `tool_runner` 协程里进行，语音环完全不等待。
+- `provider_pump` 受理后立刻回执，模型马上说一句「正在处理」；真正的执行在 `tool_runner` 协程里进行，语音环完全不等待。带前置的任务停在 `blocked`，回执因此说「等待前置」，模型不会把等待中的任务说成正在处理。
 - `delegate_task` 直接登记目标与一条任务，不生成 plan revision，也不等待规划模型：任务带 `plan_step_id`，`goal_id` 与 `depends_on` 不变，事件形状与时序与旧的单任务路径逐字一致。同一目标多次交办时，`current_plan` 从任务投影出完整视图供重规划读取。
-- `submit_plan` 是整图受理：根步骤（无依赖）进 `queued`，其余停在 `blocked`，不占 runner；根步骤超过准入名额时整单拒绝，不做部分受理。步骤 id 由作者给出，任务 id 由服务端分配，任务经 `plan_step_id` 回指节点；Plan 与 revision 只留在会话状态里，不上 wire。
+- `submit_plan` 是整图受理：根步骤（无依赖）进 `queued`，其余停在 `blocked`，不占 runner；根步骤超过准入名额时整单拒绝，不做部分受理。步骤 id 由作者给出，任务 id 由服务端分配，任务经 `plan_step_id` 回指节点；Plan 与 revision 只留在会话状态里，不上 wire。受理回执按投影区分：全部根步骤才说「开始执行」，含等待前置的步骤时说「部分步骤在等待前置」。
 - 目标记录在首次受理时创建；只有 `submit_plan`（含其修订版）追加 plan revision，当前 revision 指向正在执行的版本。没有显式 revision 的目标由现有任务投影出单步/多步视图，投影不写进历史；所有步骤到终态后 Plan 仍保留，供状态查询和后续重规划读取。
 - 任务队列容量就是排队上限（默认 4，配置键见 [../reference/configuration.md](../reference/configuration.md)）：满了直接回错误结果，模型向用户解释，不阻塞实时连接。等待前置的任务也占用同一准入名额，但不进入 runner 队列。
 - 运行中的任务与语音完全解耦：用户照样说话、打断、派新任务；被打断的只是语音回复，任务照常执行。
@@ -89,11 +89,11 @@ cancelled ◀──────────────────────�
 - 状态存在 `TaskRecord` 表里。生命周期转换（`blocked`/`queued`/`running` 开始/终态）立刻发 `task.updated`；运行中的增量只标脏，由 `progress_flusher` 每秒合并成至多一条——客户端不能假设每个后端增量对应一条事件。
 - `task.updated` 同时携带目标归属、前置列表、仍未完成的前置（`blockedBy`）和终态结果引用（`resultRef`），客户端与 `status_json` 从同一张表读出同一份状态。
 - `get_agent_task_status` 读同一张表：查指定或最近任务，`list_all` 返回最近 20 条；每条任务带 `goalId`、每条前置的 `state` 与 `satisfied`、`blockedBy` 和 `resultRef`。用户语音问「刚才那个任务怎么样了」时，模型拿到的是真实状态而不是猜测。
-- `cancel_agent_task` 先把任务标记为 `cancelled`，再调 `backend.cancel`：状态表拒绝 `cancelled` 之后的任何更新，所以完成或失败永远竞争不过取消，不会出现迟到的结果播报。`all = true` 覆盖运行中、排队中和等待前置的任务；排队中的任务到达 runner 时被直接跳过，等待前置的任务从 `blocked` 直接改为 `cancelled`，其下游同样级联取消。
-- 失败收尾后 livesched 检查目标：所有任务都到终态且至少一个失败（或由失败级联取消）时，向 gateway 发内部 `GoalStalled` 信号；用户主动取消及其下游级联不触发。`goal_stall_pump` 拿目标、当前 revision（没有显式 revision 时是任务投影）与全部 `StepStatus` 调 `planner.replan`；第一版 `model` 的 `replan` 返回 `None`，目标以失败收场，行为与今天一致。返回修订版时按整图提交同一套校验受理，revision 必须为正且严格大于当前值，已 completed 的步骤不重跑并保留为依赖；failed/cancelled 的步骤不能复用或被新步骤依赖，否则整单拒绝。
+- `cancel_agent_task` 先把任务标记为 `cancelled`，再调 `backend.cancel`：状态表拒绝 `cancelled` 之后的任何更新，所以完成或失败永远竞争不过取消，不会出现迟到的结果播报。`all = true` 覆盖运行中、排队中和等待前置的任务；排队中的任务到达 runner 时被直接跳过，等待前置的任务从 `blocked` 直接改为 `cancelled`，其下游同样级联取消。取消同时置位目标级 user-stop 标记：该目标即使还有一个更早的失败任务，也不再报 `GoalStalled`，避免重规划复活用户取消的工作。被取消任务的未回答权限请求按拒绝结算（`permission.resolved` 的 `source = "cancelled"`），`permission_lock` 立即释放，下一个任务的权限提示不必等 60 秒超时；取消发生在等待锁期间时，拿到锁后先发现任务已取消，不再弹出过期对话框。
+- 失败收尾后 livesched 检查目标：所有任务都到终态且至少一个失败（或由失败级联取消）、且目标没有被用户取消过时，向 gateway 发内部 `GoalStalled` 信号。`goal_stall_pump` 拿目标、当前 revision（没有显式 revision 时是任务投影）与全部 `StepStatus` 调 `planner.replan`；第一版 `model` 的 `replan` 返回 `None`，目标以失败收场，行为与今天一致。返回修订版时按整图提交同一套校验受理，revision 必须为正且严格大于当前值，已 completed 的步骤不重跑并保留为依赖；failed/cancelled 的步骤不能复用或被新步骤依赖，否则整单拒绝。
 - 结果播报走播报队列：`announcer` 逐条取出，排队期间的多条合并成一条注入；`send_background_result` 等当前 response 结束（至多等 20 秒）后，以普通 message 加专用 instructions 注入，并带 `tool_choice = "none"`，防止播报本身又触发一轮工具调用。为什么分两条注入路径，见 [realtime.md](realtime.md)。
 - 周期进展：`progress_ticker` 每 60 秒把有变化的运行中任务放进同一播报队列；有未回答的权限提示时暂停注入，避免盖住对话框。
-- 打断排空（工作流一）只丢音频与转写类事件，终态 `task.updated` 保留：即使 `interrupt` 前已入队，终态仍会在 `drain` 后回写客户端，界面不会停在 `running`。状态表与结果播报照常；取舍见 [livesched.md](livesched.md) 的「不做的事与未定问题」。
+- 打断排空（工作流一）只丢音频与转写类事件，终态与 `blocked` 的 `task.updated` 保留：即使 `interrupt` 前已入队，它们仍会在 `drain` 后回写客户端，界面不会停在 `running`，等待前置的节点也不会从计划图上消失（`blocked` 是唯一携带 `blockedBy` 的事件）。状态表与结果播报照常，进度类播报则在打断时清掉；取舍见 [livesched.md](livesched.md) 的「不做的事与未定问题」。
 
 ## 工作流四：ACP 执行
 
@@ -117,12 +117,12 @@ gateway（backend/ACP 适配器）                 agent 子进程（如 opencod
 
 - 进程生命周期由 `run` 托管：`warmup` 在会话建立时后台启动进程并完成 `initialize`，把 1–2 秒冷启动藏进用户说第一句话的时间里；子进程的 stdout/stderr 由 fork 读取并排空，stderr 写满会卡死。
 - 通知按 `sessionId` 反查所属任务后分发；未知 session 的通知忽略，未知的 `sessionUpdate` 类型忽略——ACP 会加新类型，旧客户端必须继续工作。
-- 权限请求由 `permission_lock` 串行化：一次只显示一个对话框，第二个需要批准的任务排队等待，其余照常运行。回答按 decision 依次尝试 agent 提供的选项，没有匹配项回 `cancelled`，绝不默认批准。取消任务时，该任务未回答的权限请求按 ACP 要求回 `cancelled`。
+- 权限请求由 `permission_lock` 串行化：一次只显示一个对话框，第二个需要批准的任务排队等待，其余照常运行。回答按 decision 依次尝试 agent 提供的选项，没有匹配项回 `cancelled`，绝不默认批准。取消任务时，该任务未回答的权限请求按 ACP 要求回 `cancelled`；北向对应一条 `permission.resolved`（`decision = deny`、`source = cancelled`），客户端据此关闭对话框，锁随之释放。
 - 子进程意外退出不结束会话：在途请求全部以错误结束，下一个任务重新拉起新进程。会话关闭时取消所有 turn、关掉子进程 stdin 等它读到 EOF 自行退出、关闭所有任务队列。
 - 定位与理由（为什么 fork ACP 客户端、MCP 立场、权限只翻译不决策）见 [backend.md](backend.md)。
 
 ## 已知限制
 
 - 任务与状态只属于当前会话，重连不恢复；这是 [../contract/README.md](../contract/README.md) 的承诺而不是缺陷。
-- 打断排空丢弃终态 `task.updated` 的限制已解决：livesched 保留终态快照，终态事件经 `drain` 后仍回写客户端，见工作流三与 [livesched.md](livesched.md)。
+- 打断排空丢弃终态 `task.updated` 的限制已解决：livesched 保留终态快照，终态与 `blocked` 事件经 `drain` 后仍回写客户端，见工作流三与 [livesched.md](livesched.md)。
 - 一个会话一个 agent 子进程，任务并发受默认参数限制（排队 4、同时执行 2）；并发上限与进度间隔都可用配置键调整。任务按依赖门控，但还没有按任务选择子 agent 的路由：所有任务交给会话选定的那个 backend。

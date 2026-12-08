@@ -28,11 +28,11 @@ livesched 管的是调度状态：任务记录表（`TaskRecord`，按受理顺�
 
 - 受理回执：`provider_pump` 受理后立刻回执，模型马上说一句「正在处理」；真正的执行在后台协程里，语音环完全不等待。
 - 队列有界：任务队列容量就是排队上限（默认 4，配置键见 [configuration.md](../reference/configuration.md)），满了直接回错误结果，不阻塞实时连接。
-- 权限串行：权限用 `permission_lock` 串行化，一次只显示一个对话框，第二个需要批准的任务排队等待；`ask_permission` 与权限审计一并搬入。
+- 权限串行：权限用 `permission_lock` 串行化，一次只显示一个对话框，第二个需要批准的任务排队等待；`ask_permission` 与权限审计一并搬入。取消任务会把它挂起的权限请求按拒绝结算并释放锁，等待锁期间被取消的任务拿到锁后不再弹出过期提示。
 - 进度合并：运行中的增量只标脏，由 flusher 合并成至多一条 `task.updated`；播报经队列合并，排队期间的多条进展只说一次。
-- 终态播报：`Scheduler` 保留任务的终态快照，`drain` 只丢音频与转写类事件，保留终态 `TaskUpdated`，不改契约；即使 `interrupt` 前已入队，终态仍会在排空后回写客户端，界面不会停在 `running`。
+- 终态播报：`Scheduler` 保留任务的终态快照，`drain` 只丢音频与转写类事件，保留终态与 `blocked` 的 `TaskUpdated`，不改契约；即使 `interrupt` 前已入队，它们仍会在排空后回写客户端，界面不会停在 `running`，等待前置的节点也仍有 `blockedBy`。播报队列区分进度与结果：打断只丢弃进度类，结果类留给下一轮。
 
-取消优先于完成或失败：状态表拒绝 `cancelled` 之后的任何更新，`all = true` 覆盖运行中与排队中的任务，排队中的任务到达 runner 时被直接跳过。
+取消优先于完成或失败：状态表拒绝 `cancelled` 之后的任何更新，`all = true` 覆盖运行中、排队中与等待前置的任务，排队中的任务到达 runner 时被直接跳过。
 
 ## 接收 Plan：端口、投影与整图提交
 
@@ -41,7 +41,7 @@ livesched 管的是调度状态：任务记录表（`TaskRecord`，按受理顺�
 - **单步交办**：`delegate_task` 的受理只登记目标与一条任务，不产生 plan revision；`TaskRecord` 的 `plan_step_id` 取任务 id，`goal_id` 与 `depends_on` 仍是门控的唯一依据。事件形状、时序、播报与取消不变。
 - **整图提交**：`submit_plan` 是模型工具，不是北向能力。网关把参数收成 `Plan` 后先过规划者的形状校验，再交给 `Scheduler::validate_plan`：重复 `step_id` 或 `task_id`、空 instruction、指向本次提交之外或未知的依赖、环、与已有任务 id 冲突、超出准入名额都整单拒绝，不留任务记录，也不消耗 task id。全部通过后一次登记并只放行根步骤（无依赖进 `queued`，其余停在 `blocked`）。
 - **回指与 revision**：目标记录保存 `goal_id`、描述和 `submit_plan` 的 plan revision 列表；只有整图提交与它受理的修订版追加 revision，当前 revision 指向正在执行的版本。`delegate_task` 只登记任务；同一目标由多次交办拼成时，`current_plan` 从现有任务投影出单步/多步视图（revision 记为 0），不写进历史，`plan_revision_count` 也只计显式提交。终止的任务经 `plan_step_id` 回指节点，`plan_step_id` 不进入 `task.updated`、`status_json` 或能力列表。Plan 只存在于会话状态，随会话结束丢弃，不跨重连恢复。
-- **失败重规划**：一个目标的所有任务都到终态且至少一个失败（或由失败级联取消）时，livesched 向 gateway 报内部信号（`GoalStalled`），gateway 拿目标、当前 revision（没有显式 revision 时是任务投影）与全部 `StepStatus` 调 `planner.replan`。用户主动取消（`cancel_agent_task`，含其下游级联）不产生该信号。第一版 `model` 的 `replan` 返回 `None`，目标照旧以失败收场；返回 `Some(plan)` 时按同一套校验受理修订版，revision 必须为正且严格大于当前值，已 completed 的步骤跳过并保留为依赖，failed/cancelled 的步骤不能复用或被新步骤依赖，否则整单拒绝。
+- **失败重规划**：一个目标的所有任务都到终态且至少一个失败（或由失败级联取消）、且目标没有被用户取消过时，livesched 向 gateway 报内部信号（`GoalStalled`），gateway 拿目标、当前 revision（没有显式 revision 时是任务投影）与全部 `StepStatus` 调 `planner.replan`。用户主动取消（`cancel_agent_task`，含其下游级联）会在目标记录上置位 user-stop 标记：即使同一目标还有更早的失败任务，也不再报信号，避免重规划复活用户取消的工作。第一版 `model` 的 `replan` 返回 `None`，目标照旧以失败收场；返回 `Some(plan)` 时按同一套校验受理修订版，revision 必须为正且严格大于当前值，已 completed 的步骤跳过并保留为依赖，failed/cancelled 的步骤不能复用或被新步骤依赖，否则整单拒绝。
 
 
 留在 gateway 的只有 socket 与 WS 握手、`client_pump` 的 decode、`writer_pump` 的写出，以及 bridge 的 task group；bridge 只负责把泵接起来，不持有任务状态。
@@ -67,7 +67,7 @@ gateway 通过一组动作调用 livesched：每个动作都有明确的调用�
 
 规划已外置到端口，路由仍不搬：Plan 由 `planner/` 的实现产生，livesched 只校验、投影与执行——`blocked` 门控、级联取消、结果注入与状态暴露都在本模块内完成；按需分派给多个子 agent 仍是「主编排 agent」的独立待办，见 [roadmap.md](../plan/roadmap.md) 的「编排器演进」。其余限制（任务不跨重连恢复、一会话一个 agent 子进程）保持现状，见 [workflows.md](workflows.md) 与 [contract/](../contract/)。
 
-终态修复已完成：打断排空会丢掉队列里尚未发送的终态 `task.updated`、让客户端界面停在 `running` 的问题已在本次迁移中解决，做法见「它管什么」的终态播报。
+终态修复已完成：打断排空会丢掉队列里尚未发送的终态 `task.updated`、让客户端界面停在 `running` 的问题已在本次迁移中解决；`blocked` 更新与终态同样保留，做法见「它管什么」的终态播报。
 
 接口还有三处标「需确认」：`handle_client_event` 只收调度相关事件还是收全部客户端事件；`Scheduler` 实例由 gateway 持有还是经接口注入；livesched 是否在内部建 task group——嵌套调度有风险，倾向不建，由 gateway 的 bridge 继续托管泵。接口定稿前以附录草图为准，不写进契约。
 
