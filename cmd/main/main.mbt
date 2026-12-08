@@ -451,6 +451,17 @@ async fn main {
       })
     }
   }
+  // The model planner is the default. Planning is not on the acceptance path:
+  // `delegate_task` registers a task directly and `submit_plan` only normalizes
+  // its arguments, so there is no separate single-step fallback.
+  let model_planner = @planner.ModelPlanner::new()
+  let replan_goal : @gateway.ReplanFactory = async fn(goal, plan, statuses) {
+    @ports.PlannerPort::replan(model_planner, goal, plan, statuses)
+  }
+  let planner = @gateway.Planner::new(
+    replan=replan_goal,
+    normalize=@planner.normalize_plan,
+  )
   @gateway.run_gateway(
     bind,
     open_provider,
@@ -464,5 +475,6 @@ async fn main {
     workspaces~,
     backends~,
     selections~,
+    planner~,
   )
 }

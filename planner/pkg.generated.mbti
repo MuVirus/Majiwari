@@ -1,0 +1,22 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "MuVirus/planner"
+
+import {
+  "MuVirus/ports",
+}
+
+// Values
+pub fn normalize_plan(@ports.Plan) -> Result[@ports.Plan, String]
+
+// Errors
+
+// Types and methods
+pub struct ModelPlanner {
+  marker : Unit
+}
+pub fn ModelPlanner::new() -> Self
+pub impl @ports.PlannerPort for ModelPlanner
+
+// Type aliases
+
+// Traits

@@ -18,6 +18,7 @@ import {
   "MuVirus/backend@0.1.1",
   "MuVirus/config@0.1.1",
   "MuVirus/gateway@0.1.1",
+  "MuVirus/planner@0.1.1",
   "MuVirus/ports@0.1.1",
   "MuVirus/protocol@0.1.1",
   "MuVirus/realtime@0.1.1",

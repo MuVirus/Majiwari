@@ -26,6 +26,12 @@ pub fn BackendEvent::not_equal(Self, Self) -> Bool
 pub fn BackendEvent::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
+pub(all) struct Goal {
+  goal_id : String
+  instruction : String
+}
+
+#derive(Eq, @debug.Debug)
 pub(all) enum PermissionDecision {
   AllowOnce
   AllowTask
@@ -38,6 +44,20 @@ pub fn PermissionDecision::from_token(String) -> Self?
 pub fn PermissionDecision::not_equal(Self, Self) -> Bool
 pub fn PermissionDecision::to_repr(Self) -> @debug.Repr
 pub fn PermissionDecision::to_token(Self) -> String
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Plan {
+  goal_id : String
+  revision : Int32
+  steps : Array[PlanStep]
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct PlanStep {
+  step_id : String
+  instruction : String
+  depends_on : Array[String]
+}
 
 #derive(Eq, @debug.Debug)
 pub(all) struct ProviderFailure {
@@ -58,6 +78,13 @@ pub fn RealtimeEvent::equal(Self, Self) -> Bool
 pub fn RealtimeEvent::not_equal(Self, Self) -> Bool
 pub fn RealtimeEvent::to_repr(Self) -> @debug.Repr
 
+#derive(Eq, @debug.Debug)
+pub(all) struct StepStatus {
+  step_id : String
+  status : String
+  text : String
+}
+
 // Type aliases
 
 // Traits
@@ -70,6 +97,10 @@ pub(open) trait BackendPort {
   async fn respond_permission(Self, String, PermissionDecision) -> Unit
   async fn next_event(Self, String) -> BackendEvent?
   async fn close(Self) -> Unit
+}
+
+pub(open) trait PlannerPort {
+  async fn replan(Self, Goal, Plan, Array[StepStatus]) -> Result[Plan?, String]
 }
 
 pub(open) trait RealtimeProvider {

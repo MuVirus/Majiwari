@@ -60,6 +60,11 @@ pub(all) struct Scheduler {
   /// Texts waiting to be injected into the voice conversation: task results
   /// and periodic progress notes, serialized and merged by the announcer.
   announcements : @aqueue.Queue[String?]
+  /// Goals that stopped because at least one task failed or was cancelled and
+  /// every task reached a terminal state. The gateway consumes these and asks
+  /// the planner for a revised plan; livesched itself never plans. Unbounded,
+  /// so a full runner queue can never drop a stall signal.
+  goal_stalls : @aqueue.Queue[String?]
 }
 
 ///|
@@ -82,6 +87,7 @@ pub fn Scheduler::new(
     can_ask,
     dirty: Ref(Map([])),
     announcements: @aqueue.Queue(kind=Blocking(64)),
+    goal_stalls: @aqueue.Queue(kind=Unbounded),
   }
 }
 

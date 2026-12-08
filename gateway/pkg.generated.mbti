@@ -51,11 +51,15 @@ pub async fn resolve_directory(String) -> Result[String, String]
 
 pub async fn roots_payload(String, Bool) -> @json.Json
 
-pub async fn run_gateway(String, async (String, @json.Json?, String, String) -> Result[&@ports.RealtimeProvider, @ports.ProviderFailure], open_backend? : async (String, String, String, String, String) -> Result[&@ports.BackendPort, @ports.ProviderFailure], static_root? : String, max_sessions? : Int32, max_tasks_per_session? : Int32, max_running_tasks? : Int32, progress_flush_ms? : Int32, progress_announce_ms? : Int32, auth_token? : String, workspaces? : Workspaces, backends? : BackendCatalog, selections? : SelectionCatalog) -> Unit
+pub async fn run_gateway(String, async (String, @json.Json?, String, String) -> Result[&@ports.RealtimeProvider, @ports.ProviderFailure], open_backend? : async (String, String, String, String, String) -> Result[&@ports.BackendPort, @ports.ProviderFailure], static_root? : String, max_sessions? : Int32, max_tasks_per_session? : Int32, max_running_tasks? : Int32, progress_flush_ms? : Int32, progress_announce_ms? : Int32, auth_token? : String, workspaces? : Workspaces, backends? : BackendCatalog, selections? : SelectionCatalog, planner? : Planner) -> Unit
 
-pub async fn serve(@http.Server, async (String, @json.Json?, String, String) -> Result[&@ports.RealtimeProvider, @ports.ProviderFailure], open_backend? : async (String, String, String, String, String) -> Result[&@ports.BackendPort, @ports.ProviderFailure], static_root? : String, max_sessions? : Int32, max_tasks_per_session? : Int32, max_running_tasks? : Int32, progress_flush_ms? : Int32, progress_announce_ms? : Int32, auth_token? : String, workspaces? : Workspaces, backends? : BackendCatalog, selections? : SelectionCatalog) -> Unit
+pub async fn serve(@http.Server, async (String, @json.Json?, String, String) -> Result[&@ports.RealtimeProvider, @ports.ProviderFailure], open_backend? : async (String, String, String, String, String) -> Result[&@ports.BackendPort, @ports.ProviderFailure], static_root? : String, max_sessions? : Int32, max_tasks_per_session? : Int32, max_running_tasks? : Int32, progress_flush_ms? : Int32, progress_announce_ms? : Int32, auth_token? : String, workspaces? : Workspaces, backends? : BackendCatalog, selections? : SelectionCatalog, planner? : Planner) -> Unit
+
+pub fn submit_plan_tool() -> @json.Json
 
 pub fn task_tools() -> Array[@json.Json]
+
+pub fn task_tools_with_planner(Bool) -> Array[@json.Json]
 
 // Errors
 
@@ -111,6 +115,13 @@ pub struct FilesystemEntry {
   path : String
 }
 
+pub(all) struct Planner {
+  replan : (async (@ports.Goal, @ports.Plan, Array[@ports.StepStatus]) -> Result[@ports.Plan?, String])?
+  normalize : ((@ports.Plan) -> Result[@ports.Plan, String])?
+}
+pub fn Planner::new(replan~ : async (@ports.Goal, @ports.Plan, Array[@ports.StepStatus]) -> Result[@ports.Plan?, String], normalize? : (@ports.Plan) -> Result[@ports.Plan, String]) -> Self
+pub fn Planner::single() -> Self
+
 pub(all) struct RealtimeModelEntry {
   id : String
   voices : Array[String]
@@ -148,6 +159,10 @@ pub async fn Workspaces::resolve(Self, String) -> Result[String, String]
 // Type aliases
 pub type BackendFactory = async (String, String, String, String, String) -> Result[&@ports.BackendPort, @ports.ProviderFailure]
 
+pub type PlanNormalizer = (@ports.Plan) -> Result[@ports.Plan, String]
+
 pub type ProviderFactory = async (String, @json.Json?, String, String) -> Result[&@ports.RealtimeProvider, @ports.ProviderFailure]
+
+pub type ReplanFactory = async (@ports.Goal, @ports.Plan, Array[@ports.StepStatus]) -> Result[@ports.Plan?, String]
 
 // Traits

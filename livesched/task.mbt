@@ -14,6 +14,17 @@ pub(all) struct TaskRecord {
   /// copying the full text. Filled with `task:<task_id>` when the task
   /// completes, so a dependency result can be located in the same task table.
   mut result_ref : String
+  /// The plan node this task was projected from. Empty for a task accepted by
+  /// an older path that had no plan, which cannot happen in the current
+  /// acceptance path.
+  plan_step_id : String
+  /// The instruction the task was accepted with. Kept so a goal without an
+  /// explicit revision can still be projected into a plan for `replan`.
+  instruction : String
+  /// Set when the user cancelled this task directly, or when it was cascaded
+  /// from a user-cancelled prerequisite. A goal stopped only by such
+  /// cancellations is not reported as stalled.
+  mut user_cancelled : Bool
   mut status : String
   mut text : String
   mut step : String
@@ -29,11 +40,20 @@ pub(all) struct TaskRecord {
 pub(all) struct TaskStore {
   tasks : Ref[Map[String, TaskRecord]]
   task_order : Ref[Array[String]]
+  /// Goal records with their plan revisions. A goal is created by the first
+  /// acceptance and lives until the session ends.
+  goals : Ref[Map[String, GoalRecord]]
+  goal_order : Ref[Array[String]]
 }
 
 ///|
 pub fn TaskStore::new() -> TaskStore {
-  { tasks: Ref(Map([])), task_order: Ref([]), }
+  {
+    tasks: Ref(Map([])),
+    task_order: Ref([]),
+    goals: Ref(Map([])),
+    goal_order: Ref([]),
+  }
 }
 
 ///|
@@ -66,6 +86,9 @@ pub fn TaskStore::task_store(
         goal_id: "",
         depends_on: [],
         result_ref: "",
+        plan_step_id: "",
+        instruction: "",
+        user_cancelled: false,
         status,
         text,
         step,
@@ -90,6 +113,8 @@ pub fn TaskStore::register_task(
   depends_on : Array[String],
   result_ref : String,
   status~ : String = "queued",
+  plan_step_id~ : String = "",
+  instruction~ : String = "",
 ) -> Unit {
   match self.tasks.val.get(task_id) {
     Some(_) => ()
@@ -99,6 +124,9 @@ pub fn TaskStore::register_task(
         goal_id,
         depends_on,
         result_ref,
+        plan_step_id,
+        instruction,
+        user_cancelled: false,
         status,
         text: "",
         step: "",
@@ -108,6 +136,36 @@ pub fn TaskStore::register_task(
       self.task_order.val.push(task_id)
     }
   }
+}
+
+///|
+/// Mark a task as cancelled by the user rather than by a failed prerequisite.
+/// Called by `cancel_json` before the terminal update, so the stall check can
+/// tell a user-requested stop from a failure that stopped the goal.
+pub fn TaskStore::mark_user_cancelled(
+  self : TaskStore,
+  task_id : String,
+) -> Unit {
+  match self.tasks.val.get(task_id) {
+    Some(record) => record.user_cancelled = true
+    None => ()
+  }
+}
+
+///|
+/// Whether a goal id is already used by a recorded goal. The gateway uses it
+/// to allocate an auto id that cannot merge with a model-chosen `delegate_task`
+/// goal.
+pub fn TaskStore::goal_exists(self : TaskStore, goal_id : String) -> Bool {
+  if goal_id == "" {
+    return false
+  }
+  for entry in self.goals.val {
+    if entry.1.goal_id == goal_id {
+      return true
+    }
+  }
+  false
 }
 
 ///|

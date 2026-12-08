@@ -24,6 +24,46 @@ pub type BackendFactory = async (String, String, String, String, String) -> Resu
 ]
 
 ///|
+/// Recompute only the unfinished part of a plan after a goal stalls.
+pub type ReplanFactory = async (
+  @ports.Goal,
+  @ports.Plan,
+  Array[@ports.StepStatus],
+) -> Result[@ports.Plan?, String]
+
+///|
+/// Normalize and shape-check a plan collected from `submit_plan` arguments.
+/// Present only for the model planner; its absence means `submit_plan` is not
+/// registered.
+pub type PlanNormalizer = (@ports.Plan) -> Result[@ports.Plan, String]
+
+///|
+/// The planner hooks injected into one gateway. The gateway never imports a
+/// planner implementation: `cmd/` supplies these functions, exactly like the
+/// provider and backend factories. Planning is not on the `delegate_task`
+/// acceptance path, so only replan and the synchronous submit normalizer are
+/// wired; no asynchronous model call runs inside the provider read loop.
+pub(all) struct Planner {
+  replan : ReplanFactory?
+  normalize : PlanNormalizer?
+}
+
+///|
+/// The degenerate planner used when a deployment supplies none: a stalled goal
+/// is never replanned and `submit_plan` is not registered.
+pub fn Planner::single() -> Planner {
+  { replan: None, normalize: None, }
+}
+
+///|
+pub fn Planner::new(
+  replan~ : ReplanFactory,
+  normalize? : PlanNormalizer,
+) -> Planner {
+  { replan: Some(replan), normalize, }
+}
+
+///|
 /// How many northbound events may queue before the provider reader blocks.
 /// This is the backpressure bound from `docs/architecture.md`.
 pub let outbound_capacity : Int32 = 256
@@ -47,7 +87,12 @@ pub async fn run_gateway(
   workspaces~ : Workspaces = Workspaces::disabled(),
   backends~ : BackendCatalog = BackendCatalog::disabled(),
   selections~ : SelectionCatalog = SelectionCatalog::disabled(),
+  planner? : Planner,
 ) -> Unit {
+  let planner = match planner {
+    Some(planner) => planner
+    None => Planner::single()
+  }
   let addr = @socket.Addr::parse(bind)
   let server = @http.Server(addr)
   println("[gateway] listening on " + bind)
@@ -67,6 +112,7 @@ pub async fn run_gateway(
         workspaces~,
         backends~,
         selections~,
+        planner~,
       )
     (Some(backend), None) =>
       serve(
@@ -82,6 +128,7 @@ pub async fn run_gateway(
         workspaces~,
         backends~,
         selections~,
+        planner~,
       )
     (None, Some(root)) =>
       serve(
@@ -97,6 +144,7 @@ pub async fn run_gateway(
         workspaces~,
         backends~,
         selections~,
+        planner~,
       )
     (None, None) =>
       serve(
@@ -111,6 +159,7 @@ pub async fn run_gateway(
         workspaces~,
         backends~,
         selections~,
+        planner~,
       )
   }
 }
@@ -132,7 +181,12 @@ pub async fn serve(
   workspaces~ : Workspaces = Workspaces::disabled(),
   backends~ : BackendCatalog = BackendCatalog::disabled(),
   selections~ : SelectionCatalog = SelectionCatalog::disabled(),
+  planner? : Planner,
 ) -> Unit {
+  let planner = match planner {
+    Some(planner) => planner
+    None => Planner::single()
+  }
   let limiter = SessionLimiter::new(max_sessions)
   server.run_forever((request, conn) => {
     let path = route_path(request.path)
@@ -187,11 +241,22 @@ pub async fn serve(
                 backends,
                 selections,
                 open_backend=backend,
+                planner~,
               )
             None =>
               handle_realtime(
-                request, conn, open_provider, limiter, max_tasks_per_session, max_running_tasks,
-                progress_flush_ms, progress_announce_ms, workspaces, backends, selections,
+                request,
+                conn,
+                open_provider,
+                limiter,
+                max_tasks_per_session,
+                max_running_tasks,
+                progress_flush_ms,
+                progress_announce_ms,
+                workspaces,
+                backends,
+                selections,
+                planner~,
               )
           }
         }
@@ -477,7 +542,12 @@ async fn handle_realtime(
   backends : BackendCatalog,
   selections : SelectionCatalog,
   open_backend? : BackendFactory,
+  planner? : Planner,
 ) -> Unit {
+  let planner = match planner {
+    Some(planner) => planner
+    None => Planner::single()
+  }
   let ws = @websocket.from_http_server(request, conn) catch {
     _ => {
       handle_not_found(conn)
@@ -635,8 +705,12 @@ async fn handle_realtime(
       None => None
     }
   }
+  let offers_submit_plan = match planner.normalize {
+    Some(_) => true
+    None => false
+  }
   let tools = match backend {
-    Some(_) => Some(Json::array(task_tools()))
+    Some(_) => Some(Json::array(task_tools_with_planner(offers_submit_plan)))
     None => None
   }
   let provider = match
@@ -665,7 +739,7 @@ async fn handle_realtime(
   )
   bridge(
     ws, provider, session_id, capabilities, max_tasks_per_session, max_running_tasks,
-    progress_flush_ms, progress_announce_ms, backend,
+    progress_flush_ms, progress_announce_ms, backend, planner,
   )
   provider.close()
   match backend {
@@ -784,10 +858,89 @@ pub fn cancel_agent_task_tool() -> Json {
 }
 
 ///|
+/// Ask the coordinator to submit a whole dependency graph at once.
+///
+/// Only registered under the model planner: `single` never decomposes, and the
+/// tool is a model tool, not a northbound capability.
+pub fn submit_plan_tool() -> Json {
+  Json::object({
+    "type": Json::string("function"),
+    "function": Json::object({
+      "name": Json::string("submit_plan"),
+      "description": Json::string(
+        "Submit one goal as a graph of steps in a single call. Use this instead of multiple delegate_task calls when the work has dependencies: steps without depends_on start immediately, and a step starts only after every step it lists has completed. Every step must carry a self-contained instruction.",
+      ),
+      "parameters": Json::object({
+        "type": Json::string("object"),
+        "properties": Json::object({
+          "instruction": Json::object({
+            "type": Json::string("string"),
+            "description": Json::string(
+              "The user's goal, in one self-contained sentence. The plan is a decomposition of this goal.",
+            ),
+          }),
+          "steps": Json::object({
+            "type": Json::string("array"),
+            "description": Json::string(
+              "The steps of the plan. At least one step is required. Two steps with no shared dependency run concurrently; a step that lists dependencies waits for all of them.",
+            ),
+            "items": Json::object({
+              "type": Json::string("object"),
+              "properties": Json::object({
+                "step_id": Json::object({
+                  "type": Json::string("string"),
+                  "description": Json::string(
+                    "A stable id for this step inside this plan. Task results point back to it; ids must be unique.",
+                  ),
+                }),
+                "instruction": Json::object({
+                  "type": Json::string("string"),
+                  "description": Json::string(
+                    "A self-contained instruction for this step. Include all context it needs, because the agent cannot hear the conversation.",
+                  ),
+                }),
+                "depends_on": Json::object({
+                  "type": Json::string("array"),
+                  "items": Json::object({ "type": Json::string("string") }),
+                  "description": Json::string(
+                    "Step ids of this plan that must finish before this step starts. Empty or omitted means the step can start immediately.",
+                  ),
+                }),
+              }),
+              "required": Json::array([
+                Json::string("step_id"),
+                Json::string("instruction"),
+              ]),
+              "additionalProperties": Json::boolean(false),
+            }),
+          }),
+        }),
+        "required": Json::array([
+          Json::string("instruction"),
+          Json::string("steps"),
+        ]),
+        "additionalProperties": Json::boolean(false),
+      }),
+    }),
+  })
+}
+
+///|
 /// Every tool offered when an agent backend is configured. Order is stable so
 /// provider request snapshots are easy to compare.
 pub fn task_tools() -> Array[Json] {
   [delegate_task_tool(), get_agent_task_status_tool(), cancel_agent_task_tool()]
+}
+
+///|
+/// The tool list for one session. `submit_plan` is appended only when the
+/// selected planner accepts a whole graph.
+pub fn task_tools_with_planner(include_submit_plan : Bool) -> Array[Json] {
+  let tools = task_tools()
+  if include_submit_plan {
+    tools.push(submit_plan_tool())
+  }
+  tools
 }
 
 ///|
@@ -835,6 +988,11 @@ priv struct SessionFlow {
   /// Whether the client negotiated `realtime.task-graph`. A client without it
   /// must never see the `blocked` status or a non-empty `blockedBy`.
   task_graph : Bool
+  /// Injected planner pair. The gateway never imports an implementation.
+  planner : Planner
+  /// Last task sequence number. Shared by tool acceptance and replan
+  /// acceptance so a revised plan never reuses a `task_id`.
+  task_seq : Ref[Int32]
 }
 
 ///|
@@ -899,6 +1057,7 @@ async fn bridge(
   progress_flush_ms : Int32,
   progress_announce_ms : Int32,
   backend : &@ports.BackendPort?,
+  planner : Planner,
 ) -> Unit {
   let outbound : @aqueue.Queue[@protocol.ServerEvent?] = @aqueue.Queue(
     kind=Blocking(outbound_capacity),
@@ -922,6 +1081,8 @@ async fn bridge(
       capabilities.contains(@protocol.capability_permission),
     ),
     task_graph: capabilities.contains(@protocol.capability_task_graph),
+    planner,
+    task_seq: Ref(0),
   }
   @async.with_task_group() <| group => {
     // Prepare the backend while the user is still talking, so the first
@@ -942,6 +1103,7 @@ async fn bridge(
       provider_pump(provider, flow, client_closing, backend)
     }
     group.spawn_bg(no_wait=true) <| () => { flow.sched.announcer(provider) }
+    group.spawn_bg(no_wait=true) <| () => { goal_stall_pump(flow) }
     group.spawn_bg(no_wait=true) <| () => {
       flow.sched.progress_flusher(
         flow as &@livesched.EventSink,
@@ -975,6 +1137,80 @@ async fn bridge(
       done.put(())
     }
     done.get()
+  }
+}
+
+///|
+/// Consume stalled-goal signals from livesched and ask the planner for a
+/// revised plan. The first version's planners return `None`, so the goal ends
+/// exactly as it does today; the interface and trigger stay in place.
+async fn goal_stall_pump(flow : SessionFlow) -> Unit {
+  for ;; {
+    match flow.sched.next_goal_stall() {
+      None => return
+      Some(goal_id) => {
+        let plan = match flow.sched.store.current_plan(goal_id) {
+          Some(plan) => plan
+          None => continue
+        }
+        let instruction = flow.sched.store.goal_instruction(goal_id)
+        let statuses = flow.sched.store.goal_step_statuses(goal_id)
+        let goal : @ports.Goal = { goal_id, instruction, }
+        let revised = match flow.planner.replan {
+          Some(replan) =>
+            match replan(goal, plan, statuses) {
+              Ok(Some(plan)) => plan
+              _ => continue
+            }
+          None => continue
+        }
+        let start = flow.task_seq.val
+        let task_ids : Array[String] = []
+        let mut next = start
+        let mut problem = ""
+        for step in revised.steps {
+          match flow.sched.store.plan_step_task(goal_id, step.step_id) {
+            Some(task_id) =>
+              match flow.sched.store.task_status(task_id) {
+                Some("completed") | Some("failed") | Some("cancelled") =>
+                  task_ids.push("")
+                _ => {
+                  problem = "replan reused active step " + step.step_id
+                  break
+                }
+              }
+            None => {
+              next = next + 1
+              task_ids.push("t-" + next.to_string())
+            }
+          }
+        }
+        if problem != "" {
+          continue
+        }
+        match flow.sched.validate_plan(goal_id, revised, task_ids) {
+          Err(_) => ()
+          Ok(projected) => {
+            // No await between validation and the bump; a rejected revision
+            // never consumes a task id.
+            flow.task_seq.val = next
+            match
+              flow.sched.commit_plan(
+                flow as &@livesched.EventSink,
+                goal_id,
+                instruction,
+                revised,
+                projected,
+              ) {
+              Ok(_) => ()
+              // The revision guard ran in `validate_plan`; a rejection here
+              // would mean the store changed in between, which cannot happen.
+              Err(_) => ()
+            }
+          }
+        }
+      }
+    }
   }
 }
 
@@ -1159,7 +1395,6 @@ async fn provider_pump(
   client_closing : Ref[Bool],
   backend : &@ports.BackendPort?,
 ) -> Unit {
-  let mut task_seq : Int32 = 0
   for ;; {
     match provider.next_event() {
       Some(@ports.RealtimeEvent::Forward(event~)) =>
@@ -1200,6 +1435,22 @@ async fn provider_pump(
                 continue
               }
             }
+            // An explicit plan is the goal's single source of truth:
+            // `current_plan` is the latest revision, so a task added
+            // afterwards would appear in `goal_step_statuses` but not in the
+            // plan handed to `replan`. Reject the mixed path instead.
+            if flow.sched.store.explicit_revision(goal_id) > 0 {
+              provider.send_tool_result(
+                call_id,
+                tool_error(
+                  "goal " +
+                  goal_id +
+                  " already has a submitted plan; use submit_plan to add steps",
+                ),
+                true,
+              )
+              continue
+            }
             match backend {
               None =>
                 provider.send_tool_result(
@@ -1210,7 +1461,11 @@ async fn provider_pump(
                   true,
                 )
               Some(_) => {
-                let task_id = "t-" + (task_seq + 1).to_string()
+                // No planning runs here: this loop also reads upstream voice
+                // events, so it must never await a model. The task is
+                // registered directly and `current_plan` projects its implicit
+                // one-step view on demand.
+                let task_id = "t-" + (flow.task_seq.val + 1).to_string()
                 match
                   flow.sched.store.validate_dependency(
                     task_id, goal_id, depends_on,
@@ -1250,7 +1505,7 @@ async fn provider_pump(
                         true,
                       )
                     } else {
-                      task_seq = task_seq + 1
+                      flow.task_seq.val = flow.task_seq.val + 1
                       let blocked = depends_on.length() > 0
                       let admitted = if blocked {
                         flow.sched.try_block({ task_id, instruction, })
@@ -1259,12 +1514,17 @@ async fn provider_pump(
                       }
                       if admitted {
                         let status = if blocked { "blocked" } else { "queued" }
+                        flow.sched.store.ensure_goal(
+                          goal_id, instruction, task_id,
+                        )
                         flow.sched.store.register_task(
                           task_id,
                           goal_id,
                           depends_on,
                           "",
                           status~,
+                          plan_step_id=task_id,
+                          instruction~,
                         )
                         flow.sched.task_updated(
                           flow as &@livesched.EventSink,
@@ -1293,6 +1553,96 @@ async fn provider_pump(
               }
             }
           }
+          "submit_plan" =>
+            match backend {
+              None =>
+                provider.send_tool_result(
+                  call_id,
+                  tool_error(
+                    "no backend is configured, so the plan cannot be delegated",
+                  ),
+                  true,
+                )
+              Some(_) =>
+                match flow.planner.normalize {
+                  None =>
+                    provider.send_tool_result(
+                      call_id,
+                      tool_error(
+                        "submit_plan is not available in this deployment; use delegate_task for a single step",
+                      ),
+                      true,
+                    )
+                  Some(normalize) => {
+                    let start = flow.task_seq.val
+                    let goal_id = next_plan_goal_id(flow.sched.store, start)
+                    match tool_submit_plan(arguments, goal_id) {
+                      Err(message) =>
+                        provider.send_tool_result(
+                          call_id,
+                          tool_error("submit_plan rejected: " + message),
+                          true,
+                        )
+                      Ok((instruction, raw)) =>
+                        match normalize(raw) {
+                          Err(message) =>
+                            provider.send_tool_result(
+                              call_id,
+                              tool_error("submit_plan rejected: " + message),
+                              true,
+                            )
+                          Ok(plan) => {
+                            let task_ids : Array[String] = []
+                            let count = plan.steps.length()
+                            for offset in 0..<count {
+                              task_ids.push(
+                                "t-" + (start + offset + 1).to_string(),
+                              )
+                            }
+                            match
+                              flow.sched.validate_plan(goal_id, plan, task_ids) {
+                              Err(message) =>
+                                provider.send_tool_result(
+                                  call_id,
+                                  tool_error("submit_plan rejected: " + message),
+                                  true,
+                                )
+                              Ok(projected) => {
+                                // No await happened between validation and
+                                // this bump, so a rejected graph never
+                                // consumes a task sequence number.
+                                flow.task_seq.val = start + count
+                                match
+                                  flow.sched.commit_plan(
+                                    flow as &@livesched.EventSink,
+                                    goal_id,
+                                    instruction,
+                                    plan,
+                                    projected,
+                                  ) {
+                                  Ok(_) =>
+                                    provider.send_tool_result(
+                                      call_id,
+                                      tool_plan_accepted(goal_id, projected),
+                                      true,
+                                    )
+                                  Err(message) =>
+                                    provider.send_tool_result(
+                                      call_id,
+                                      tool_error(
+                                        "submit_plan rejected: " + message,
+                                      ),
+                                      true,
+                                    )
+                                }
+                              }
+                            }
+                          }
+                        }
+                    }
+                  }
+                }
+            }
           "get_agent_task_status" =>
             provider.send_tool_result(
               call_id,
@@ -1330,11 +1680,112 @@ async fn provider_pump(
         }
         flow.sched.close_jobs()
         flow.sched.announcements.put(None)
+        flow.sched.close_goal_stalls()
         flow.outbound.put(None)
         return
       }
     }
   }
+}
+
+///|
+/// Allocate the goal id for a `submit_plan` call. It uses its own `plan-`
+/// prefix and skips any id already recorded in the session, so it can never
+/// merge with a model-chosen `delegate_task` goal (which keeps the `g-` space).
+fn next_plan_goal_id(store : @livesched.TaskStore, start : Int32) -> String {
+  let mut sequence = start + 1
+  let mut goal_id = "plan-" + sequence.to_string()
+  while store.goal_exists(goal_id) {
+    sequence = sequence + 1
+    goal_id = "plan-" + sequence.to_string()
+  }
+  goal_id
+}
+
+///|
+/// Read `submit_plan` arguments into a raw plan. Only the JSON shape is
+/// checked here; `normalize_plan` and `livesched` do the graph checks.
+fn tool_submit_plan(
+  arguments : String,
+  goal_id : String,
+) -> Result[(String, @ports.Plan), String] {
+  let parsed = @json.parse(arguments) catch {
+    _ => return Err("arguments must be a JSON object")
+  }
+  let map = match parsed {
+    Json::Object(map) => map
+    _ => return Err("arguments must be a JSON object")
+  }
+  let instruction = match map.get("instruction") {
+    Some(Json::String(text)) if text.trim() != "" => text
+    _ => return Err("instruction must be a non-empty string")
+  }
+  let items = match map.get("steps") {
+    Some(Json::Array(items)) if !items.is_empty() => items
+    _ => return Err("steps must be a non-empty array")
+  }
+  let steps : Array[@ports.PlanStep] = []
+  for item in items {
+    let fields = match item {
+      Json::Object(fields) => fields
+      _ => return Err("each step must be an object")
+    }
+    let step_id = match fields.get("step_id") {
+      Some(Json::String(value)) if value.trim() != "" => value
+      _ => return Err("step_id must be a non-empty string")
+    }
+    let step_instruction = match fields.get("instruction") {
+      Some(Json::String(value)) if value.trim() != "" => value
+      _ => return Err("step " + step_id + " has no instruction")
+    }
+    let depends_on : Array[String] = []
+    match fields.get("depends_on") {
+      None => ()
+      Some(Json::Array(deps)) =>
+        for dep in deps {
+          match dep {
+            Json::String(value) if value.trim() != "" =>
+              if !depends_on.contains(value) {
+                depends_on.push(value)
+              }
+            _ => return Err("step " + step_id + " has a malformed depends_on")
+          }
+        }
+      Some(_) => return Err("step " + step_id + " has a malformed depends_on")
+    }
+    steps.push(@ports.PlanStep::{
+      step_id,
+      instruction: step_instruction,
+      depends_on,
+    })
+  }
+  Ok((instruction, @ports.Plan::{ goal_id, revision: 1, steps, }))
+}
+
+///|
+/// Acceptance receipt for `submit_plan`: the model learns which task id each
+/// step id became.
+fn tool_plan_accepted(
+  goal_id : String,
+  projected : Array[@livesched.ProjectedTask],
+) -> String {
+  let tasks : Array[Json] = []
+  for task in projected {
+    tasks.push(
+      Json::object({
+        "step_id": Json::string(task.step_id),
+        "task_id": Json::string(task.task_id),
+      }),
+    )
+  }
+  Json::object({
+    "status": Json::string("accepted"),
+    "goal_id": Json::string(goal_id),
+    "tasks": Json::array(tasks),
+    "message": Json::string(
+      "计划已受理并开始执行。请用一句简短自然的口语告诉用户你正在处理，不要声称已经完成，也不要为同一目标再次调用 submit_plan。",
+    ),
+  }).stringify()
 }
 
 ///|

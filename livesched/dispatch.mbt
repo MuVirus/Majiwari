@@ -35,6 +35,11 @@ pub async fn Scheduler::task_updated(
     if is_terminal_status(status) || status == "blocked" {
       self.advance_dependents(sink)
     }
+    if is_terminal_status(status) {
+      // Cascades have finished, so a goal with no active task left is now
+      // stalled. The gateway consumes the signal; livesched never replans.
+      self.report_goal_stalls()
+    }
   }
 }
 
@@ -184,6 +189,7 @@ async fn Scheduler::advance_dependents(
         continue
       }
       let mut blocked_by_failure = false
+      let mut blocked_by_user_cancel = false
       let mut all_completed = true
       for dep in record.depends_on {
         match self.store.task_status(dep) {
@@ -191,11 +197,23 @@ async fn Scheduler::advance_dependents(
           Some("failed") | Some("cancelled") => {
             blocked_by_failure = true
             all_completed = false
+            match self.store.tasks.val.get(dep) {
+              Some(upstream) =>
+                if upstream.user_cancelled {
+                  blocked_by_user_cancel = true
+                }
+              None => ()
+            }
           }
           _ => all_completed = false
         }
       }
       if blocked_by_failure {
+        // A cancellation cascaded from a user-requested cancel is still a user
+        // stop; mark it so the goal is not reported as stalled.
+        if blocked_by_user_cancel {
+          self.store.mark_user_cancelled(task_id)
+        }
         self.blocked.val.remove(task_id)
         ignore(self.task_updated_raw(sink, task_id, "cancelled", "", ""))
         changed = true
@@ -296,6 +314,7 @@ pub async fn Scheduler::cancel_json(
             if status == "blocked" {
               self.drop_blocked(task_id)
             }
+            self.store.mark_user_cancelled(task_id)
             self.task_updated(sink, task_id, "cancelled", "", "")
             // Only a running task has a backend turn to stop; a queued or
             // blocked one is skipped by the runner before it reaches a backend.
@@ -356,6 +375,7 @@ pub async fn Scheduler::cancel_json(
             if record.status == "blocked" {
               self.drop_blocked(task_id)
             }
+            self.store.mark_user_cancelled(task_id)
             self.task_updated(sink, task_id, "cancelled", "", "")
             match backend {
               Some(backend) => backend.cancel(task_id)

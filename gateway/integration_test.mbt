@@ -146,6 +146,8 @@ struct FakeBackend {
   mut hold : Bool
   /// When true, every submission ends in `Failed` instead of `Completed`.
   mut fail : Bool
+  /// Specific task ids that fail while the rest complete, for mixed outcomes.
+  fail_ids : Array[String]
   gates : Map[String, @aqueue.Queue[Unit]]
   mut delta_burst : Int32
   cancelled : Array[String]
@@ -163,6 +165,7 @@ fn FakeBackend::new() -> FakeBackend {
     warmed: false,
     hold: false,
     fail: false,
+    fail_ids: [],
     gates: Map([]),
     delta_burst: 0,
     cancelled: [],
@@ -276,7 +279,7 @@ pub impl @ports.BackendPort for FakeBackend with fn submit(
   if self.hold {
     self.gate(task_id).get()
   }
-  if self.fail {
+  if self.fail || self.fail_ids.contains(task_id) {
     queue.put(
       Some(
         @ports.BackendEvent::Failed(
@@ -344,6 +347,52 @@ fn fake_backend_factory(backend : FakeBackend) -> @gateway.BackendFactory {
   fn(_session_id, _backend_id, _workspace, _agent, _model) {
     Ok(backend as &@ports.BackendPort)
   }
+}
+
+///|
+/// A planner double for submit and replan tests: records stalled goals and
+/// replays a queue of revised plans. The gateway receives it through the same
+/// `Planner` type `cmd/` uses, so no test depends on a concrete planner import.
+struct TestPlanner {
+  replans : Array[String]
+  /// The plan handed to each `replan` call, so tests can assert what the
+  /// gateway projected for the stalled goal.
+  stalled_plans : Array[@ports.Plan]
+  replies : Array[@ports.Plan?]
+  mut reply_index : Int32
+}
+
+///|
+fn TestPlanner::new() -> TestPlanner {
+  { replans: [], stalled_plans: [], replies: [], reply_index: 0, }
+}
+
+///|
+pub impl @ports.PlannerPort for TestPlanner with fn replan(
+  self,
+  goal,
+  plan,
+  _statuses,
+) {
+  self.replans.push(goal.goal_id)
+  self.stalled_plans.push(plan)
+  let index = self.reply_index
+  self.reply_index = index + 1
+  if index < self.replies.length() {
+    Ok(self.replies[index])
+  } else {
+    Ok(None)
+  }
+}
+
+///|
+fn test_planner(recorder : TestPlanner) -> @gateway.Planner {
+  @gateway.Planner::new(
+    replan=async fn(goal, plan, statuses) {
+      @ports.PlannerPort::replan(recorder, goal, plan, statuses)
+    },
+    normalize=fn(plan) { Ok(plan) },
+  )
 }
 
 ///|
@@ -478,9 +527,14 @@ async fn with_gateway_backend(
   max_running_tasks? : Int32,
   max_tasks_per_session? : Int32,
   progress_announce_ms? : Int32,
+  planner? : @gateway.Planner,
 ) -> Unit {
   let server = @http.Server(@socket.Addr::parse("127.0.0.1:0"))
   let port = server.local_addr().port
+  let planner = match planner {
+    Some(planner) => planner
+    None => @gateway.Planner::single()
+  }
   let flush = match progress_flush_ms {
     Some(value) => value
     None => @gateway.default_progress_flush_ms
@@ -510,6 +564,7 @@ async fn with_gateway_backend(
             max_running_tasks=runners,
             max_tasks_per_session=tasks,
             progress_announce_ms=announce,
+            planner~,
           )
         None =>
           @gateway.serve(
@@ -520,6 +575,7 @@ async fn with_gateway_backend(
             max_running_tasks=runners,
             max_tasks_per_session=tasks,
             progress_announce_ms=announce,
+            planner~,
           )
       }
     }
@@ -816,6 +872,491 @@ test "delegate_task tool is well-formed" {
   // Dependency declarations are additive: standalone delegation stays valid.
   assert_true(properties.contains("goal_id"))
   assert_true(properties.contains("depends_on"))
+}
+
+///|
+test "submit_plan tool is well-formed" {
+  let tool = @gateway.submit_plan_tool()
+  let parsed = @json.parse(tool.stringify())
+  let function = match parsed {
+    Json::Object(root) =>
+      match root.get("function") {
+        Some(Json::Object(function)) => function
+        _ => panic()
+      }
+    _ => panic()
+  }
+  assert_eq(function.get("name"), Some(Json::string("submit_plan")))
+  let parameters = match function.get("parameters") {
+    Some(Json::Object(parameters)) => parameters
+    _ => panic()
+  }
+  assert_eq(
+    parameters.get("required"),
+    Some(Json::array([Json::string("instruction"), Json::string("steps")])),
+  )
+  assert_eq(parameters.get("additionalProperties"), Some(Json::boolean(false)))
+  let properties = match parameters.get("properties") {
+    Some(Json::Object(properties)) => properties
+    _ => panic()
+  }
+  let steps = match properties.get("steps") {
+    Some(Json::Object(steps)) => steps
+    _ => panic()
+  }
+  let step = match steps.get("items") {
+    Some(Json::Object(step)) => step
+    _ => panic()
+  }
+  assert_eq(step.get("additionalProperties"), Some(Json::boolean(false)))
+  let step_properties = match step.get("properties") {
+    Some(Json::Object(step_properties)) => step_properties
+    _ => panic()
+  }
+  assert_true(step_properties.contains("step_id"))
+  assert_true(step_properties.contains("instruction"))
+  assert_true(step_properties.contains("depends_on"))
+}
+
+///|
+/// Two independent roots and one join are accepted in one call. The join must
+/// not reach the backend before both roots completed.
+async test "submit_plan accepts two branches and a join atomically" {
+  let provider = FakeProvider::new()
+  let backend = FakeBackend::new()
+  let planner = test_planner(TestPlanner::new())
+  with_gateway_backend(provider, Some(backend), planner~, async fn(ws) {
+    hello_with_task_graph(ws)
+    let _ = read_event(ws)
+    provider.push_tool_call(
+      "plan-1", "submit_plan", "{\"instruction\":\"改登录和支付\",\"steps\":[{\"step_id\":\"api\",\"instruction\":\"改接口\"},{\"step_id\":\"page\",\"instruction\":\"改页面\"},{\"step_id\":\"test\",\"instruction\":\"跑回归\",\"depends_on\":[\"api\",\"page\"]}]}",
+    )
+    for _ in 0..<40 {
+      if provider.tool_results.length() >= 1 {
+        break
+      }
+      @async.sleep(20)
+    }
+    assert_eq(provider.tool_results.length(), 1)
+    let output = provider.tool_results[0].1
+    assert_true(output.contains("\"status\":\"accepted\""))
+    assert_true(output.contains("\"step_id\":\"api\""))
+    assert_true(output.contains("\"task_id\":\"t-1\""))
+    assert_true(output.contains("\"step_id\":\"page\""))
+    assert_true(output.contains("\"task_id\":\"t-2\""))
+    assert_true(output.contains("\"step_id\":\"test\""))
+    assert_true(output.contains("\"task_id\":\"t-3\""))
+    // Both roots must reach the backend; the join only after both complete.
+    for _ in 0..<60 {
+      if backend.submitted.length() >= 3 {
+        break
+      }
+      @async.sleep(20)
+    }
+    assert_eq(backend.submitted.length(), 3)
+    let first = backend.submitted[0]
+    let second = backend.submitted[1]
+    let joined = backend.submitted[2]
+    assert_true(
+      (first.contains("改接口") && second.contains("改页面")) ||
+      (first.contains("改页面") && second.contains("改接口")),
+    )
+    assert_true(joined.contains("跑回归"))
+    assert_true(joined.contains("改接口"))
+    assert_true(joined.contains("改页面"))
+    assert_true(joined.contains("task:t-1"))
+    assert_true(joined.contains("task:t-2"))
+  })
+}
+
+///|
+/// A rejected graph leaves no task record, emits no task.updated, and does not
+/// consume a task sequence number: the next delegation is still `t-1`.
+async test "an illegal plan does not consume a task id" {
+  let provider = FakeProvider::new()
+  let backend = FakeBackend::new()
+  let planner = test_planner(TestPlanner::new())
+  with_gateway_backend(provider, Some(backend), planner~, async fn(ws) {
+    hello_with_task_graph(ws)
+    let _ = read_event(ws)
+    provider.push_tool_call(
+      "plan-1", "submit_plan", "{\"instruction\":\"坏图\",\"steps\":[{\"step_id\":\"a\",\"instruction\":\"A\"},{\"step_id\":\"a\",\"instruction\":\"B\"}]}",
+    )
+    for _ in 0..<40 {
+      if provider.tool_results.length() >= 1 {
+        break
+      }
+      @async.sleep(20)
+    }
+    assert_true(provider.tool_results[0].1.contains("duplicate step id"))
+    // Nothing was accepted or queued.
+    provider.push_tool_call(
+      "call-1", "delegate_task", "{\"instruction\":\"首任务\"}",
+    )
+    for _ in 0..<40 {
+      if provider.tool_results.length() >= 2 {
+        break
+      }
+      @async.sleep(20)
+    }
+    assert_true(provider.tool_results[1].1.contains("t-1"))
+    @async.sleep(120)
+    assert_eq(backend.submitted, ["首任务"])
+    match provider.tools {
+      Some(Json::Array(items)) =>
+        // The model planner registers submit_plan beside the base tools.
+        assert_eq(items.length(), 4)
+      _ => fail("the provider did not receive the planner tool list")
+    }
+  })
+}
+
+///|
+/// A failed goal is reported to the planner exactly once. The first version
+/// returns None, so the goal still ends failed and downstream stays cancelled.
+async test "a failed goal asks the planner to replan once" {
+  let provider = FakeProvider::new()
+  let backend = FakeBackend::new()
+  backend.fail = true
+  backend.hold = true
+  let recorder = TestPlanner::new()
+  let planner = test_planner(recorder)
+  with_gateway_backend(provider, Some(backend), planner~, async fn(ws) {
+    hello_with_task_graph(ws)
+    let _ = read_event(ws)
+    provider.push_tool_call(
+      "call-1", "delegate_task", "{\"instruction\":\"第一步\",\"goal_id\":\"g-1\"}",
+    )
+    for _ in 0..<40 {
+      if backend.submitted.length() > 0 {
+        break
+      }
+      @async.sleep(20)
+    }
+    provider.push_tool_call(
+      "call-2", "delegate_task", "{\"instruction\":\"第二步\",\"goal_id\":\"g-1\",\"depends_on\":[\"t-1\"]}",
+    )
+    for _ in 0..<40 {
+      if provider.tool_results.length() >= 2 {
+        break
+      }
+      @async.sleep(20)
+    }
+    assert_true(provider.tool_results[1].1.contains("accepted"))
+    // Release the held prerequisite so it fails and cancels its downstream.
+    backend.gate("t-1").put(())
+    for _ in 0..<80 {
+      if backend.submitted.length() >= 2 {
+        break
+      }
+      @async.sleep(20)
+    }
+    // t-2 is cancelled by the cascade and never reaches the backend.
+    assert_eq(backend.submitted, ["第一步"])
+    for _ in 0..<80 {
+      if recorder.replans.length() > 0 {
+        break
+      }
+      @async.sleep(20)
+    }
+    assert_eq(recorder.replans, ["g-1"])
+    @async.sleep(120)
+    // One stall report, not one per terminal task.
+    assert_eq(recorder.replans, ["g-1"])
+  })
+}
+
+///|
+/// Two `delegate_task` calls in one goal must project into one plan for a
+/// replanner; the plan is a view over every task, not a revision of the last
+/// delegation.
+async test "two delegations in one goal are replanned as one plan" {
+  let provider = FakeProvider::new()
+  let backend = FakeBackend::new()
+  backend.fail = true
+  backend.hold = true
+  let recorder = TestPlanner::new()
+  let planner = test_planner(recorder)
+  with_gateway_backend(provider, Some(backend), planner~, async fn(ws) {
+    hello_with_task_graph(ws)
+    let _ = read_event(ws)
+    provider.push_tool_call(
+      "call-1", "delegate_task", "{\"instruction\":\"第一步\",\"goal_id\":\"g-1\"}",
+    )
+    for _ in 0..<40 {
+      if backend.submitted.length() > 0 {
+        break
+      }
+      @async.sleep(20)
+    }
+    provider.push_tool_call(
+      "call-2", "delegate_task", "{\"instruction\":\"第二步\",\"goal_id\":\"g-1\",\"depends_on\":[\"t-1\"]}",
+    )
+    for _ in 0..<40 {
+      if provider.tool_results.length() >= 2 {
+        break
+      }
+      @async.sleep(20)
+    }
+    assert_true(provider.tool_results[1].1.contains("accepted"))
+    backend.gate("t-1").put(())
+    for _ in 0..<80 {
+      if recorder.replans.length() > 0 {
+        break
+      }
+      @async.sleep(20)
+    }
+    assert_eq(recorder.replans, ["g-1"])
+    assert_eq(recorder.stalled_plans.length(), 1)
+    let plan = recorder.stalled_plans[0]
+    assert_eq(plan.revision, 0)
+    assert_eq(plan.steps.length(), 2)
+    assert_eq(plan.steps[0].step_id, "t-1")
+    assert_eq(plan.steps[0].instruction, "第一步")
+    assert_eq(plan.steps[1].step_id, "t-2")
+    assert_eq(plan.steps[1].depends_on, ["t-1"])
+  })
+}
+
+///|
+/// A plan over the admission quota is rejected atomically and does not spend
+/// the next task id.
+async test "a plan over the quota does not consume a task id" {
+  let provider = FakeProvider::new()
+  let backend = FakeBackend::new()
+  let planner = test_planner(TestPlanner::new())
+  with_gateway_backend(
+    provider,
+    Some(backend),
+    planner~,
+    async fn(ws) {
+      hello_with_task_graph(ws)
+      let _ = read_event(ws)
+      provider.push_tool_call(
+        "plan-1", "submit_plan", "{\"instruction\":\"大图\",\"steps\":[{\"step_id\":\"a\",\"instruction\":\"A\"},{\"step_id\":\"b\",\"instruction\":\"B\"},{\"step_id\":\"c\",\"instruction\":\"C\"}]}",
+      )
+      for _ in 0..<40 {
+        if provider.tool_results.length() >= 1 {
+          break
+        }
+        @async.sleep(20)
+      }
+      assert_true(provider.tool_results[0].1.contains("too many queued tasks"))
+      provider.push_tool_call(
+        "call-1", "delegate_task", "{\"instruction\":\"首任务\"}",
+      )
+      for _ in 0..<40 {
+        if provider.tool_results.length() >= 2 {
+          break
+        }
+        @async.sleep(20)
+      }
+      assert_true(provider.tool_results[1].1.contains("t-1"))
+      @async.sleep(120)
+      assert_eq(backend.submitted, ["首任务"])
+    },
+    max_tasks_per_session=2,
+  )
+}
+
+///|
+/// A goal the user cancelled is not offered to the planner: a replanner must
+/// not resurrect work the user explicitly stopped.
+async test "a user-cancelled goal is not reported as stalled" {
+  let provider = FakeProvider::new()
+  let backend = FakeBackend::new()
+  backend.hold = true
+  let recorder = TestPlanner::new()
+  let planner = test_planner(recorder)
+  with_gateway_backend(provider, Some(backend), planner~, async fn(ws) {
+    hello_with_task_graph(ws)
+    let _ = read_event(ws)
+    provider.push_tool_call(
+      "call-1", "delegate_task", "{\"instruction\":\"长任务\",\"goal_id\":\"g-1\"}",
+    )
+    for _ in 0..<40 {
+      if backend.submitted.length() > 0 {
+        break
+      }
+      @async.sleep(20)
+    }
+    provider.push_tool_call(
+      "call-2", "cancel_agent_task", "{\"task_id\":\"t-1\"}",
+    )
+    for _ in 0..<40 {
+      if provider.tool_results.length() >= 2 {
+        break
+      }
+      @async.sleep(20)
+    }
+    assert_true(provider.tool_results[1].1.contains("\"status\":\"ok\""))
+    @async.sleep(200)
+    assert_eq(recorder.replans, [])
+  })
+}
+
+///|
+/// A revised plan accepted through the gateway keeps a completed step as a
+/// dependency, skips re-registering it, and rejects a later revision whose new
+/// step depends on a failed one.
+async test "a replan revision reuses a completed step and rejects a failed dependency" {
+  let provider = FakeProvider::new()
+  let backend = FakeBackend::new()
+  backend.fail_ids.push("t-2")
+  let recorder = TestPlanner::new()
+  recorder.replies.push(
+    Some(@ports.Plan::{
+      goal_id: "plan-1",
+      revision: 2,
+      steps: [
+        { step_id: "done", instruction: "已完成步骤", depends_on: [], },
+        {
+          step_id: "retry",
+          instruction: "重试补一步",
+          depends_on: ["done"],
+        },
+      ],
+    }),
+  )
+  recorder.replies.push(
+    Some(@ports.Plan::{
+      goal_id: "plan-1",
+      revision: 3,
+      steps: [
+        { step_id: "done", instruction: "已完成步骤", depends_on: [], },
+        { step_id: "bad", instruction: "坏步骤", depends_on: ["fail"], },
+      ],
+    }),
+  )
+  let planner = test_planner(recorder)
+  with_gateway_backend(provider, Some(backend), planner~, async fn(ws) {
+    hello_with_task_graph(ws)
+    let _ = read_event(ws)
+    provider.push_tool_call(
+      "plan-1", "submit_plan", "{\"instruction\":\"混合目标\",\"steps\":[{\"step_id\":\"done\",\"instruction\":\"已完成步骤\"},{\"step_id\":\"fail\",\"instruction\":\"会失败\"},{\"step_id\":\"after\",\"instruction\":\"失败下游\",\"depends_on\":[\"fail\"]}]}",
+    )
+    for _ in 0..<40 {
+      if provider.tool_results.length() >= 1 {
+        break
+      }
+      @async.sleep(20)
+    }
+    assert_true(provider.tool_results[0].1.contains("accepted"))
+    // The first revision adds only `retry` (t-4); `done` (t-1) is reused.
+    for _ in 0..<80 {
+      if backend.submitted.length() >= 3 {
+        break
+      }
+      @async.sleep(20)
+    }
+    assert_eq(backend.submitted.length(), 3)
+    assert_true(backend.submitted[2].contains("重试补一步"))
+    assert_true(backend.submitted[2].contains("task:t-1"))
+    // Finishing the retry stalls the goal again; the second revision depends
+    // on the failed step and must be rejected without registering t-5.
+    for _ in 0..<80 {
+      if recorder.replans.length() >= 2 {
+        break
+      }
+      @async.sleep(20)
+    }
+    assert_eq(recorder.replans.length(), 2)
+    @async.sleep(100)
+    assert_false(backend.submitted.contains("坏步骤"))
+    provider.push_tool_call(
+      "status-1", "get_agent_task_status", "{\"task_id\":\"t-5\"}",
+    )
+    for _ in 0..<40 {
+      if provider.tool_results.length() >= 2 {
+        break
+      }
+      @async.sleep(20)
+    }
+    assert_true(provider.tool_results[1].1.contains("not_found"))
+  })
+}
+
+///|
+/// The auto goal id of `submit_plan` uses its own prefix and skips an id a
+/// model-chosen `delegate_task` goal already occupies.
+async test "a submit_plan goal id does not collide with a delegate goal" {
+  let provider = FakeProvider::new()
+  let backend = FakeBackend::new()
+  let planner = test_planner(TestPlanner::new())
+  with_gateway_backend(provider, Some(backend), planner~, async fn(ws) {
+    hello_with_task_graph(ws)
+    let _ = read_event(ws)
+    provider.push_tool_call(
+      "call-1", "delegate_task", "{\"instruction\":\"独立任务\",\"goal_id\":\"plan-2\"}",
+    )
+    for _ in 0..<40 {
+      if provider.tool_results.length() >= 1 {
+        break
+      }
+      @async.sleep(20)
+    }
+    assert_true(provider.tool_results[0].1.contains("accepted"))
+    provider.push_tool_call(
+      "plan-2", "submit_plan", "{\"instruction\":\"整图目标\",\"steps\":[{\"step_id\":\"a\",\"instruction\":\"A\"}]}",
+    )
+    for _ in 0..<40 {
+      if provider.tool_results.length() >= 2 {
+        break
+      }
+      @async.sleep(20)
+    }
+    let output = provider.tool_results[1].1
+    assert_true(output.contains("\"status\":\"accepted\""))
+    assert_true(output.contains("\"goal_id\":\"plan-3\""))
+    assert_false(output.contains("\"goal_id\":\"plan-2\""))
+  })
+}
+
+///|
+/// An explicit plan is the single source of truth for its goal. A later
+/// `delegate_task` that reuses the receipt's goal id is rejected and pointed at
+/// `submit_plan`, so `current_plan` and the replan input cannot disagree.
+async test "delegate_task cannot extend a goal with an explicit plan" {
+  let provider = FakeProvider::new()
+  let backend = FakeBackend::new()
+  let planner = test_planner(TestPlanner::new())
+  with_gateway_backend(provider, Some(backend), planner~, async fn(ws) {
+    hello_with_task_graph(ws)
+    let _ = read_event(ws)
+    provider.push_tool_call(
+      "plan-1", "submit_plan", "{\"instruction\":\"整图\",\"steps\":[{\"step_id\":\"a\",\"instruction\":\"A\"}]}",
+    )
+    for _ in 0..<40 {
+      if provider.tool_results.length() >= 1 {
+        break
+      }
+      @async.sleep(20)
+    }
+    assert_true(provider.tool_results[0].1.contains("accepted"))
+    provider.push_tool_call(
+      "call-1", "delegate_task", "{\"instruction\":\"额外任务\",\"goal_id\":\"plan-1\"}",
+    )
+    for _ in 0..<40 {
+      if provider.tool_results.length() >= 2 {
+        break
+      }
+      @async.sleep(20)
+    }
+    let rejected = provider.tool_results[1].1
+    assert_true(rejected.contains("\"status\":\"error\""))
+    assert_true(rejected.contains("submit_plan"))
+    // The rejected delegation left no second task behind.
+    provider.push_tool_call(
+      "status-1", "get_agent_task_status", "{\"task_id\":\"t-2\"}",
+    )
+    for _ in 0..<40 {
+      if provider.tool_results.length() >= 3 {
+        break
+      }
+      @async.sleep(20)
+    }
+    assert_true(provider.tool_results[2].1.contains("not_found"))
+  })
 }
 
 ///|

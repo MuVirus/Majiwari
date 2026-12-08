@@ -22,10 +22,27 @@ pub fn task_spoken_message(TaskRecord) -> String
 // Errors
 
 // Types and methods
+pub(all) struct GoalRecord {
+  key : String
+  goal_id : String
+  instruction : String
+  mut plans : Array[@ports.Plan]
+  mut task_ids : Array[String]
+  mut stalled : Bool
+}
+
 pub(all) struct PermissionAnswer {
   request_id : String
   decision : @ports.PermissionDecision
   source : String
+}
+
+pub(all) struct ProjectedTask {
+  task_id : String
+  step_id : String
+  instruction : String
+  depends_on : Array[String]
+  skip : Bool
 }
 
 pub(all) struct Scheduler {
@@ -42,15 +59,20 @@ pub(all) struct Scheduler {
   can_ask : Bool
   dirty : @ref.Ref[Map[String, Bool]]
   announcements : @aqueue.Queue[String?]
+  goal_stalls : @aqueue.Queue[String?]
 }
+pub async fn Scheduler::accept_plan(Self, &EventSink, String, String, @ports.Plan, Array[String]) -> Result[Array[String], String]
 pub async fn Scheduler::announcer(Self, &@ports.RealtimeProvider) -> Unit
 pub async fn Scheduler::answer(Self, String, @ports.PermissionDecision, String) -> Bool
 pub async fn Scheduler::ask_permission(Self, &EventSink, String, String, String, String, timeout_ms? : Int32) -> @ports.PermissionDecision
 pub async fn Scheduler::cancel_json(Self, &EventSink, &@ports.BackendPort?, String) -> String
+pub async fn Scheduler::close_goal_stalls(Self) -> Unit
 pub async fn Scheduler::close_jobs(Self) -> Unit
+pub async fn Scheduler::commit_plan(Self, &EventSink, String, String, @ports.Plan, Array[ProjectedTask]) -> Result[Unit, String]
 pub fn Scheduler::latest_active_task_id(Self) -> String?
 pub fn Scheduler::new(String, Int32, Bool) -> Self
 pub async fn Scheduler::next_announcement(Self) -> String?
+pub async fn Scheduler::next_goal_stall(Self) -> String?
 pub async fn Scheduler::next_job(Self) -> TaskJob?
 pub fn Scheduler::pending_permission_id(Self) -> String
 pub async fn Scheduler::progress_flusher(Self, &EventSink, Int32) -> Unit
@@ -61,6 +83,7 @@ pub async fn Scheduler::task_updated(Self, &EventSink, String, String, String, S
 pub async fn Scheduler::tool_runner(Self, &EventSink, &@ports.BackendPort) -> Unit
 pub fn Scheduler::try_block(Self, TaskJob) -> Bool
 pub fn Scheduler::try_submit(Self, TaskJob) -> Bool
+pub fn Scheduler::validate_plan(Self, String, @ports.Plan, Array[String]) -> Result[Array[ProjectedTask], String]
 
 pub(all) struct TaskJob {
   task_id : String
@@ -72,6 +95,9 @@ pub(all) struct TaskRecord {
   goal_id : String
   depends_on : Array[String]
   mut result_ref : String
+  plan_step_id : String
+  instruction : String
+  mut user_cancelled : Bool
   mut status : String
   mut text : String
   mut step : String
@@ -81,11 +107,23 @@ pub(all) struct TaskRecord {
 pub(all) struct TaskStore {
   tasks : @ref.Ref[Map[String, TaskRecord]]
   task_order : @ref.Ref[Array[String]]
+  goals : @ref.Ref[Map[String, GoalRecord]]
+  goal_order : @ref.Ref[Array[String]]
 }
+pub fn TaskStore::current_plan(Self, String) -> @ports.Plan?
+pub fn TaskStore::ensure_goal(Self, String, String, String) -> Unit
+pub fn TaskStore::explicit_revision(Self, String) -> Int32
+pub fn TaskStore::goal_exists(Self, String) -> Bool
+pub fn TaskStore::goal_instruction(Self, String) -> String
+pub fn TaskStore::goal_step_statuses(Self, String) -> Array[@ports.StepStatus]
 pub fn TaskStore::is_cancelled(Self, String) -> Bool
 pub fn TaskStore::latest_task_id(Self) -> String?
+pub fn TaskStore::mark_user_cancelled(Self, String) -> Unit
 pub fn TaskStore::new() -> Self
-pub fn TaskStore::register_task(Self, String, String, Array[String], String, status? : String) -> Unit
+pub fn TaskStore::plan_revision_count(Self, String) -> Int32
+pub fn TaskStore::plan_step_task(Self, String, String) -> String?
+pub fn TaskStore::record_plan(Self, String, String, @ports.Plan, Array[String]) -> Result[Unit, String]
+pub fn TaskStore::register_task(Self, String, String, Array[String], String, status? : String, plan_step_id? : String, instruction? : String) -> Unit
 pub fn TaskStore::status_json(Self, String) -> String
 pub fn TaskStore::task_status(Self, String) -> String?
 pub fn TaskStore::task_store(Self, String, String, String, String) -> TaskRecord?
