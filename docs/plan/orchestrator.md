@@ -4,17 +4,119 @@
 
 场景：用户说「帮我把登录页和支付回调都改一下，先改接口再改页面」。上游规划者把这句话拆成三个有依赖的任务——改接口、改页面、跑回归——并标明后两个等前一个完成；livesched（会话调度器，见[术语表](../reference/glossary.md)）收到依赖图后不重新规划，只在前置任务到终态后放行下游，并把上游结果写进下游指令。用户中途问「到哪一步了」，语音和客户端看到同一张目标视图。
 
-目标只有四件事：目标归属、依赖门控、结果注入、状态暴露。规划由上游规划者产生，调度由 livesched 执行；这条分工决定后面的字段与状态机，也决定哪些能力不在本期。
+主 agent 自身要补的是四件事：目标归属、依赖门控、结果注入、状态暴露；规划与调度分开——规划由上游规划者经端口产生，调度由 livesched 执行。这条分工决定后面的字段与状态机，也决定哪些能力不在本期。
 
 ## 规划归属：上游出依赖图，livesched 只校验和执行
 
 规划由上游规划者产生依赖图（DAG，有向无环图），livesched 只校验并执行它，永不作 planner，也不作 agent runtime。
 
-现阶段规划由实时模型发起：它理解用户意图，能把「把 A 和 B 都办了」拆成带先后关系的任务。这不排除将来经 `ports/` 接入专门的 planner——只要它产出同一种依赖图，livesched 不关心规划来自实时模型还是独立组件。
+规划者的接入方式是 `ports/` 里可替换的端口：实时模型是默认实现，`single` 是内置的退化与回退实现。只要产出同一张 Plan，livesched 不关心规划来自实时模型、独立组件还是子 agent。
 
-livesched 对规划只做两件事：校验和调度。校验拒绝环依赖、未知前置和跨目标前置；`goal_id` 只是分组标签，不校验目标是否存在。调度按依赖与并发上限放行任务。它不替规划者补任务、不重写 instruction 的意图、不决定「这个目标还差什么」。把「怎么拆」塞进 livesched，等于让调度器理解自然语言和目标语义，在调度器里长出一个 agent runtime，违反根 [AGENTS.md](../../AGENTS.md) 对 livesched 的定位。
+livesched 对规划只做两件事：校验和调度。校验拒绝环依赖、未知前置和跨目标前置；`goal_id` 只是分组标签，不承载路由或优先级。调度按依赖与并发上限放行任务。它不替规划者补任务、不重写 instruction 的意图、不决定「这个目标还差什么」。把「怎么拆」塞进 livesched，等于让调度器理解自然语言和目标语义，在调度器里长出一个 agent runtime，违反根 [AGENTS.md](../../AGENTS.md) 对 livesched 的定位。
 
-## 当前缺口：一条 instruction 表达不了依赖图
+## 规划者：可替换的拆解端口
+
+目标态下，规划是 `ports/` 里的一个端口（取舍见 [0012](../decisions/0012-planner-port.md)），产出的 Plan 是会话内的一等产物；livesched 收到 Plan 后只校验与调度，不持有任何规划逻辑。
+
+### 端口只回答 Plan 从哪来
+
+规划者端口把「怎么拆」收成一个 trait：输入目标，输出一张待受理的 Plan，不做调度、不写任务状态、不碰 wire。
+
+```moonbit
+// 草图，未实现：ports/planner.mbt 的形状。
+pub(all) struct Goal {
+  goal_id : String
+  /// 用户原话或已归一化的目标描述，规划者的唯一输入。
+  instruction : String
+}
+
+pub(all) struct PlanStep {
+  /// 同一次规划内稳定的步骤 id，任务终态经它回指 plan 节点。
+  step_id : String
+  instruction : String
+  /// 同一次规划内的前置 step_id；空表示无依赖。
+  depends_on : Array[String]
+}
+
+pub(all) struct Plan {
+  goal_id : String
+  /// 从 1 起单调递增；重规划产出新版本，整份替换旧版本。
+  revision : Int
+  steps : Array[PlanStep]
+}
+
+pub(all) struct StepStatus {
+  step_id : String
+  status : String
+  text : String
+}
+
+pub(open) trait PlannerPort {
+  /// 把目标拆成一张 Plan；形状不合法时返回错误，由调用方原样退回。
+  async fn plan(Self, goal : Goal) -> Result[Plan, String]
+  /// 失败后只重算未到终态的部分；None 表示不重规划。
+  async fn replan(
+    Self,
+    goal : Goal,
+    plan : Plan,
+    statuses : Array[StepStatus],
+  ) -> Result[Plan?, String]
+}
+```
+
+`plan` 用 `async` 是因为将来的规划实现可能等待子 agent 回话；`single` 与 `model` 都立即返回，不引入新的调度器。`replan` 收全量 `StepStatus`，让实现自己决定哪些步骤还能改，livesched 不解释状态含义。
+
+### Plan 存在目标上
+
+目标态下 Plan 与目标记录一起存在 livesched 的会话状态里，随会话结束消失；每个任务带 `plan_step_id`，终态因此能回指 plan 节点。
+
+目标记录至少包含 `goal_id`、目标描述和 plan 的 revision 列表，当前 revision 指向正在执行的那一版。`delegate_task` 也生成目标和单步 Plan，所以「plan 始终存在」不是靠调用方自觉，而是受理路径的默认结果。
+
+任务与 Plan 的关系在一次投影里定下：受理时把 `PlanStep` 写成 `TaskRecord`，`task_id` 由服务端分配，`plan_step_id` 保留作者给的 `step_id`，`depends_on` 由步骤依赖映射成任务依赖。投影之后，`goal_id` 与 `depends_on` 仍是门控的唯一依据，Plan 只作来源，不参与放行判断。
+
+生命周期固定为四段：目标首次受理时创建；受理后 Plan 不可变；重规划追加新 revision 并整份替换当前版本；所有步骤到终态后 Plan 仍保留，供状态查询和后续重规划读取。Plan 不跨重连恢复。
+
+### 默认 model，single 作退化回退
+
+目标态下默认装配 `model`：实时模型经 `submit_plan` 把目标拆成步骤；`single` 是代码里的退化实现，把每次交办包成单节点 Plan，行为与今天一致。
+
+选择方式是代码装配：`cmd/` 直接选用 `model` 实现并注入会话，`single` 作为退化/回退实现保留；这里不引入环境变量或配置键，也不按会话选择。
+
+- `single`：Plan 永远一步，不注册 `submit_plan`；`delegate_task` 的受理、门控、注入、播报与今天逐字一致。
+- `model`：注册 `submit_plan`，实时模型把目标拆成步骤；适配器把工具参数收成 `Plan`，`plan` 只做归一化和形状校验，不自己调模型，也不需要工具目录。
+- 退化：`model` 下只调用 `delegate_task` 时同样生成单步 Plan；规划器不可用或返回非法 Plan 时，`submit_plan` 整单报错，`delegate_task` 退回单节点，实时回路不被规划失败拖住。
+
+以后加 `subagent`（子 agent 先出 plan）或 `tool_aware`（把工具目录作为规划输入）只新增一个实现并在 `cmd/` 装配，`livesched/` 不改；`plan` 需要额外上下文时只扩端口参数，也不改调度。
+
+### 整图提交复用现有校验与门控
+
+目标态下 `submit_plan` 一次受理多步骤与依赖，校验通过后整张图原子入表，只有根步骤进有界队列。
+
+参数是目标描述加 `steps[]`，每个步骤带 `step_id`、`instruction`、`depends_on`。受理分两阶段：先对临时投影跑现有 `validate_dependency`，再补步骤级检查（重复 `step_id`、空 instruction、步骤依赖指向本次提交之外）；全部通过才注册任务并入队，任一失败整单拒绝，不留半张图。
+
+门控、级联取消、结果注入与播报全部沿用 `depends_on` 路径，Plan 不新增执行语义。根步骤之外的步骤停在 `blocked`，不占 runner 也不进入排队名额；根步骤超过排队上限时整单拒绝，不做部分受理。
+
+`submit_plan` 是模型工具，不是北向能力，v1 不升协议版本。若以后把 plan 暴露给客户端，按根 [AGENTS.md](../../AGENTS.md) 的协议规则升 minor 并新增能力，不在本设计里改契约。
+
+### 失败重规划只重算剩余
+
+目标态下失败任务的直接与间接下游先按现有规则级联取消，gateway 再向规划者要一版只覆盖未完成部分的 Plan，已完成任务不重跑。
+
+触发点固定在 gateway 的 backend 事件循环：livesched 推完失败终态与级联后返回 `GoalStalled(goal_id)`，gateway 拿目标、当前 revision 和所有步骤的 `StepStatus` 调用 `replan`。livesched 不持有规划器，只报告「这个目标停住了」，调用端口不等于规划。
+
+规划者只能改写未到终态的步骤，已 completed 的 `step_id` 原样保留为可依赖节点。修订版按整图提交的同一套校验受理，已终态任务跳过，新步骤只对剩余部分生效。返回 `None`、报错或超过每个目标的 revision 上限时不重试，目标以失败收场，今天的行为不变。
+
+第一版只落接口与触发点：`single` 与 `model` 都先返回 `None`，失败路径与今天一致；模型重规划接入时不用再改调度路径。
+
+### 第一版不做
+
+多子 agent 路由、`Decision` 接口与工具目录注入都不在规划者端口的第一版里。路由要放开「一会话一个子进程」的约束，`Decision` 是模型侧的另一类能力，工具目录是 `tool_aware` 的输入而不是端口本身；三者都不阻塞单节点退化与整图提交。
+
+## 当前缺口：规划还挂在受理路径上
+
+今天 `delegate_task` 的受理直接生成任务记录，没有 `PlannerPort`，也没有目标与 Plan 记录；`ports/` 里没有 `planner.mbt`，`TaskRecord` 没有 `plan_step_id`，整图提交和重规划都不存在。`goal_id` 只是同一目标内任务的字符串标签，`depends_on` 是唯一图结构。在这些补上之前，换一种拆解方式只能改受理路径。
+
+## 起点：一条 instruction 表达不了依赖图
 
 起点是 `delegate_task` 只接受一条 `instruction`，没有 `depends_on`，依赖图还表达不出来；数据形状、门控、注入与暴露已按「落地步骤」补齐，这一段保留为设计起点，不代表现状。
 
@@ -72,7 +174,7 @@ ACP（见[术语表](../reference/glossary.md)）子任务之间互不可见，�
 
 ## 路由延后，Decision 属上层
 
-本期只到目标、依赖、门控和结果注入；路由与 Decision 不混进来。
+编排本身只到目标、依赖、门控与结果注入，规划经端口外置；路由与 Decision 不进这一层。
 
 按任务路由的多子 agent 仍是延后项，`target` 字段尚未实现。今天一个会话只有一个 agent 子进程（见 [backend.md](../design/backend.md) 的「一个会话一个子进程」），所有任务都落到会话选定的那个 backend；要按任务换 agent，必须先放开「一会话一个子进程」的约束，那是另一层设计，落地时再补字段和校验。
 
@@ -80,7 +182,7 @@ ACP（见[术语表](../reference/glossary.md)）子任务之间互不可见，�
 
 ## 落地步骤
 
-落地按数据形状、门控、注入、暴露的顺序推进，每步都能单独验证，单任务路径全程保持今天的行为。
+已完成数据形状、门控、注入与暴露之后，按规划者端口、Plan 落表、整图提交、失败重规划的顺序推进；每步都能单独验证，单任务路径全程保持今天的行为。
 
 - [x] *任务模型补字段*: `TaskRecord` 增加 `goal_id`、`depends_on`、`result_ref`，`delegate_task` 接受依赖声明并在受理时校验。
   - 判据：受理带 `depends_on` 的任务时能拒绝环、未知前置和跨目标依赖；不带依赖的任务事件与时序不变。
@@ -94,3 +196,15 @@ ACP（见[术语表](../reference/glossary.md)）子任务之间互不可见，�
 - [x] *状态暴露*: `status_json` 与 `task.updated` 补齐目标、前置是否满足和结果引用。
   - 判据：语音查询与客户端进度显示同一份状态；旧客户端遇到新字段或新事件能降级。
   - 为什么：目标视图必须只有一个来源，否则语音和界面会各说各话。
+- [ ] *规划者端口与 single 退化*: 新增 `ports/planner.mbt` 的 `PlannerPort` 与 `Goal` / `PlanStep` / `Plan`，代码里提供 `single` 与 `model` 两个实现，`cmd/` 默认装配 `model`，`single` 保留为回退实现。
+  - 判据：`single` 退化路径下 `delegate_task` 的事件与时序不变；换一个实现不改 `livesched/`。
+  - 为什么：Plan 要始终存在，「拆不拆」就不能散落在受理分支里。
+- [ ] *Plan 落在目标上*: livesched 保存目标记录与 plan revision，`TaskRecord` 增加 `plan_step_id`，受理时把步骤投影成任务记录。
+  - 判据：任一步骤的终态都能经 `plan_step_id` 回指 plan 节点；`depends_on` 由同一次投影生成，门控结果不变。
+  - 为什么：没有回指，重规划和状态展示只能靠任务 id 猜。
+- [ ] *整图提交*: 新增 `submit_plan` 工具，一次受理多步骤与依赖，复用现有依赖校验与门控。
+  - 判据：含两条互不依赖分支和一条汇合边的 plan 能原子受理并正确收尾；非法图整单拒绝，不留任务记录。
+  - 为什么：逐条 `delegate_task` 既表达不了「先定整张图再执行」，也无法在受理前发现图错误。
+- [ ] *失败重规划接口*: 定义 `replan` 的触发点与修订版受理规则，第一版两种实现都返回 `None`。
+  - 判据：失败时已完成前置不被重跑；`replan` 返回 `None` 时目标收场与今天一致。
+  - 为什么：先把接口和触发点钉住，接模型重规划时不用再改调度路径。

@@ -20,6 +20,11 @@
   - 判据：一个目标能拆出两个有依赖的任务并正确收尾；状态与上下文有可查询入口；只跑单任务时行为与今天一致。
   - 对应 [roadmap.md「livesched 会话调度内核 / 编排器演进」](roadmap.md#编排器演进)。
 
+- [ ] *规划者端口 + 整图提交*: 把拆解收成 `ports/` 的可替换端口，Plan 存在目标上，默认装配 `model`，`single` 保留为退化回退，多步骤一次受理。
+  - 为什么：拆解方式现在写死在受理路径里，换「子 agent 先出 plan」或「工具感知规划」都要改 livesched；设计见 [0012](../decisions/0012-planner-port.md) 与 [orchestrator.md](orchestrator.md)。
+  - 判据：`single` 退化路径下行为与今天一致；换实现不改 `livesched/`；一张多步骤 plan 能原子受理。
+  - 对应 [roadmap.md「livesched 会话调度内核 / 编排器演进」](roadmap.md#编排器演进)。
+
 - [ ] *`Voice` 接口 + 第二个 Voice 适配器*: 先让网关只依赖 `ports/voice.mbt`，再接 OpenAI/Gemini 验证 provider 可替换。
   - 为什么：provider 可替换目前只是承诺，只有 DashScope 一个适配器时无法证伪。
   - 判据：换 provider 不改 `gateway/` 与客户端一行代码；网关只依赖 `ports/voice.mbt`，行为不变。
