@@ -524,9 +524,9 @@ async test "concurrent permission requests show one dialog at a time" {
 
 ///|
 /// An interrupt drains the response the user just stopped. Only audio and
-/// transcripts belong to that response; terminal task state must survive or
-/// the client UI stays on `running`.
-test "drain drops audio and transcripts but keeps terminal state" {
+/// transcripts belong to that response; task state must survive or the client
+/// UI stays on `running`, and a blocked node would lose its `blockedBy`.
+test "drain drops audio and transcripts but keeps task state" {
   let audio = @protocol.ServerEvent::AudioDelta(
     session_id="s-1",
     data="x",
@@ -547,7 +547,7 @@ test "drain drops audio and transcripts but keeps terminal state" {
   assert_false(keep_on_drain(audio))
   assert_false(keep_on_drain(partial))
   assert_false(keep_on_drain(final_text))
-  for status in ["completed", "failed", "cancelled"] {
+  for status in ["completed", "failed", "cancelled", "blocked"] {
     assert_true(
       keep_on_drain(
         @protocol.ServerEvent::TaskUpdated(
@@ -612,6 +612,163 @@ async test "terminal task.updated survives an interrupt drain" {
     _ => fail("expected the terminal task.updated to survive")
   }
   assert_eq(sched.store.task_status("t-1"), Some("completed"))
+}
+
+///|
+/// `blocked` is the only event carrying `blockedBy`, so an interrupt must not
+/// drop it: the waiting node would vanish from the plan graph even though it
+/// still sits in the task table.
+async test "a blocked task.updated survives an interrupt drain" {
+  let sink = RecordingSink::new()
+  let sched = Scheduler::new("s-1", 4, true)
+  assert_true(sched.try_block({ task_id: "t-2", instruction: "second", }))
+  sched.store.register_task("t-2", "g-1", ["t-1"], "", status="blocked")
+  sched.task_updated(sink as &EventSink, "t-2", "blocked", "", "")
+  let kept = sink.events.val.filter(event => keep_on_drain(event))
+  assert_eq(kept.length(), 1)
+  match kept[0] {
+    @protocol.ServerEvent::TaskUpdated(status~, blocked_by~, ..) => {
+      assert_eq(status, "blocked")
+      assert_eq(blocked_by, ["t-1"])
+    }
+    _ => fail("expected the blocked task.updated to survive")
+  }
+  assert_eq(sched.store.task_status("t-2"), Some("blocked"))
+}
+
+///|
+/// An interrupt drops stale progress notes but keeps a queued result, and the
+/// shutdown sentinel still ends the announcer.
+async test "an interrupt clears progress announcements but keeps results" {
+  let sched = Scheduler::new("s-1", 4, true)
+  sched.announcements.put(Some({ kind: "progress", text: "still working", }))
+  sched.announcements.put(Some({ kind: "result", text: "done", }))
+  sched.clear_progress_announcements()
+  assert_eq(sched.next_announcement(), Some("done"))
+  sched.announcements.put(Some({ kind: "progress", text: "stale", }))
+  sched.announcements.put(None)
+  sched.clear_progress_announcements()
+  assert_eq(sched.next_announcement(), None)
+}
+
+///|
+/// Cancelling a running task closes its open permission prompt instead of
+/// leaving the dialog up for the timeout. The runner wakes with `deny`, the
+/// closing event carries `source = "cancelled"`, and the lock is free for the
+/// next task.
+async test "cancelling a running task settles its pending permission" {
+  let sink = RecordingSink::new()
+  let sched = Scheduler::new("s-1", 4, true)
+  sched.store.register_task("t-1", "", [], "")
+  sched.task_updated(sink as &EventSink, "t-1", "running", "", "")
+  @async.with_task_group() <| group => {
+    let pending = group.spawn(() => {
+      sched.ask_permission(
+        sink as &EventSink,
+        "t-1",
+        "p-1",
+        "execute",
+        "run moon test",
+        timeout_ms=5000,
+      )
+    })
+    @async.sleep(30)
+    assert_eq(sched.pending_permission_id(), "p-1")
+    ignore(sched.cancel_json(sink as &EventSink, None, "{\"task_id\":\"t-1\"}"))
+    assert_eq(sched.pending_permission_id(), "")
+    assert_eq(pending.wait(), @ports.PermissionDecision::Deny)
+  }
+  // The cancelled prompt was closed northbound as a deny caused by the cancel.
+  let mut settled = false
+  for event in sink.events.val {
+    match event {
+      @protocol.ServerEvent::PermissionResolved(
+        request_id~,
+        decision~,
+        source~,
+        ..
+      ) =>
+        if request_id == "p-1" && decision == "deny" && source == "cancelled" {
+          settled = true
+        }
+      _ => ()
+    }
+  }
+  assert_true(settled)
+  // permission_lock is released: another task can ask and be answered.
+  @async.with_task_group() <| group => {
+    let next = group.spawn(() => {
+      sched.ask_permission(
+        sink as &EventSink,
+        "t-2",
+        "p-2",
+        "execute",
+        "second",
+        timeout_ms=2000,
+      )
+    })
+    @async.sleep(30)
+    assert_eq(sched.pending_permission_id(), "p-2")
+    assert_true(
+      sched.answer("p-2", @ports.PermissionDecision::AllowOnce, "client"),
+    )
+    assert_eq(next.wait(), @ports.PermissionDecision::AllowOnce)
+  }
+  assert_eq(sched.pending_permission_id(), "")
+}
+
+///|
+/// A task cancelled while it waits for `permission_lock` must not put a stale
+/// prompt on screen once it gets the lock.
+async test "a task cancelled while waiting for the lock never prompts" {
+  let sink = RecordingSink::new()
+  let sched = Scheduler::new("s-1", 4, true)
+  sched.store.register_task("t-1", "", [], "")
+  sched.store.register_task("t-2", "", [], "")
+  sched.task_updated(sink as &EventSink, "t-1", "running", "", "")
+  sched.task_updated(sink as &EventSink, "t-2", "running", "", "")
+  @async.with_task_group() <| group => {
+    let first = group.spawn(() => {
+      sched.ask_permission(
+        sink as &EventSink,
+        "t-1",
+        "p-1",
+        "execute",
+        "first",
+        timeout_ms=5000,
+      )
+    })
+    @async.sleep(30)
+    let second = group.spawn(() => {
+      sched.ask_permission(
+        sink as &EventSink,
+        "t-2",
+        "p-2",
+        "execute",
+        "second",
+        timeout_ms=5000,
+      )
+    })
+    @async.sleep(30)
+    assert_eq(sched.pending_permission_id(), "p-1")
+    // Cancel the waiting task, then the one holding the dialog.
+    ignore(sched.cancel_json(sink as &EventSink, None, "{\"task_id\":\"t-2\"}"))
+    ignore(sched.cancel_json(sink as &EventSink, None, "{\"task_id\":\"t-1\"}"))
+    assert_eq(first.wait(), @ports.PermissionDecision::Deny)
+    assert_eq(second.wait(), @ports.PermissionDecision::Deny)
+  }
+  assert_eq(sched.pending_permission_id(), "")
+  let mut prompted_second = false
+  for event in sink.events.val {
+    match event {
+      @protocol.ServerEvent::PermissionRequest(request_id~, ..) =>
+        if request_id == "p-2" {
+          prompted_second = true
+        }
+      _ => ()
+    }
+  }
+  assert_false(prompted_second)
 }
 
 ///|

@@ -291,3 +291,41 @@ async test "static path with multiple separators" {
   }
   @fs.remove(base, recursive=true, allow_missing=true)
 }
+
+///|
+/// The `delegate_task` receipt tells the model whether the task actually
+/// started: a task with prerequisites waits in `blocked` and must not be
+/// announced as already processing.
+test "delegate_task receipt distinguishes a blocked task" {
+  let running = tool_accepted("t-1", false)
+  assert_true(running.contains("后台执行"))
+  assert_false(running.contains("等待前置"))
+  let waiting = tool_accepted("t-2", true)
+  assert_true(waiting.contains("等待前置"))
+  assert_false(waiting.contains("后台执行"))
+}
+
+///|
+/// The `submit_plan` receipt follows the projection: only a plan whose steps
+/// all start at once says it is already executing.
+test "submit_plan receipt distinguishes blocked steps" {
+  let root : @livesched.ProjectedTask = {
+    task_id: "t-1",
+    step_id: "a",
+    instruction: "A",
+    depends_on: [],
+    skip: false,
+  }
+  let join : @livesched.ProjectedTask = {
+    task_id: "t-2",
+    step_id: "b",
+    instruction: "B",
+    depends_on: ["t-1"],
+    skip: false,
+  }
+  let immediate = tool_plan_accepted("g-1", [root])
+  assert_true(immediate.contains("开始执行"))
+  assert_false(immediate.contains("等待前置"))
+  let waiting = tool_plan_accepted("g-1", [root, join])
+  assert_true(waiting.contains("等待前置"))
+}

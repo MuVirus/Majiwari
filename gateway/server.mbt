@@ -1355,6 +1355,7 @@ async fn client_pump(
         // is not cancelling work. Use `cancel_agent_task` for that.
         provider.interrupt()
         drain_outbound(flow.outbound)
+        flow.sched.clear_progress_announcements()
         flow.outbound.put(
           Some(
             @protocol.ServerEvent::PlaybackClear(
@@ -1397,8 +1398,18 @@ async fn provider_pump(
 ) -> Unit {
   for ;; {
     match provider.next_event() {
-      Some(@ports.RealtimeEvent::Forward(event~)) =>
+      Some(@ports.RealtimeEvent::Forward(event~)) => {
+        // Both interrupt paths cancel the response being spoken: client
+        // interrupt drains the outbound queue, server VAD only forwards the
+        // clear. Either way a queued progress note belongs to the interrupted
+        // response and must not be spoken as fresh content.
+        match event {
+          @protocol.ServerEvent::PlaybackClear(..) =>
+            flow.sched.clear_progress_announcements()
+          _ => ()
+        }
         flow.outbound.put(Some(event))
+      }
       Some(@ports.RealtimeEvent::ToolCall(call_id~, name~, arguments~)) =>
         match name {
           "delegate_task" => {
@@ -1535,7 +1546,7 @@ async fn provider_pump(
                         )
                         provider.send_tool_result(
                           call_id,
-                          tool_accepted(task_id),
+                          tool_accepted(task_id, blocked),
                           true,
                         )
                       } else {
@@ -1765,12 +1776,20 @@ fn tool_submit_plan(
 ///|
 /// Acceptance receipt for `submit_plan`: the model learns which task id each
 /// step id became.
+///
+/// A step with prerequisites is parked in `blocked`, so the receipt must not
+/// tell the model that every step is already running; only a plan whose
+/// non-skipped steps all lack dependencies starts at once.
 fn tool_plan_accepted(
   goal_id : String,
   projected : Array[@livesched.ProjectedTask],
 ) -> String {
   let tasks : Array[Json] = []
+  let mut waiting = false
   for task in projected {
+    if !task.skip && task.depends_on.length() > 0 {
+      waiting = true
+    }
     tasks.push(
       Json::object({
         "step_id": Json::string(task.step_id),
@@ -1778,13 +1797,16 @@ fn tool_plan_accepted(
       }),
     )
   }
+  let message = if waiting {
+    "计划已受理，部分步骤在等待前置，其余任务开始执行。请用一句简短自然的口语告诉用户任务已受理、部分步骤在等待前置，不要声称已经完成，也不要为同一目标再次调用 submit_plan。"
+  } else {
+    "计划已受理并开始执行。请用一句简短自然的口语告诉用户你正在处理，不要声称已经完成，也不要为同一目标再次调用 submit_plan。"
+  }
   Json::object({
     "status": Json::string("accepted"),
     "goal_id": Json::string(goal_id),
     "tasks": Json::array(tasks),
-    "message": Json::string(
-      "计划已受理并开始执行。请用一句简短自然的口语告诉用户你正在处理，不要声称已经完成，也不要为同一目标再次调用 submit_plan。",
-    ),
+    "message": Json::string(message),
   }).stringify()
 }
 
@@ -1798,14 +1820,19 @@ fn tool_error(message : String) -> String {
 /// Acceptance receipt for `delegate_task`.
 ///
 /// The model gets this before any backend work starts, so its next response is
-/// a short natural confirmation rather than a claim that the task finished.
-fn tool_accepted(task_id : String) -> String {
+/// a short natural confirmation rather than a claim that the task finished. A
+/// task with prerequisites is not running yet: the receipt says it waits for
+/// them instead of telling the model to claim it is processing.
+fn tool_accepted(task_id : String, blocked : Bool) -> String {
+  let message = if blocked {
+    "任务已受理，等待前置完成后开始执行。请用一句简短自然的口语告诉用户任务已受理、正在等待前置任务，不要声称已经开始处理，也不要为同一请求再次调用 delegate_task。"
+  } else {
+    "任务已受理并在后台执行。请用一句简短自然的口语告诉用户你正在处理，不要声称已经完成，也不要为同一请求再次调用 delegate_task。"
+  }
   Json::object({
     "status": Json::string("accepted"),
     "task_id": Json::string(task_id),
-    "message": Json::string(
-      "任务已受理并在后台执行。请用一句简短自然的口语告诉用户你正在处理，不要声称已经完成，也不要为同一请求再次调用 delegate_task。",
-    ),
+    "message": Json::string(message),
   }).stringify()
 }
 

@@ -14,6 +14,17 @@ pub(all) struct TaskJob {
 }
 
 ///|
+/// One text waiting to be injected into the voice conversation.
+///
+/// `kind` is `progress` for a periodic note about a running task or `result`
+/// for a terminal outcome. An interrupt may drop progress, which is stale by
+/// definition, but a result is kept.
+pub(all) struct Announcement {
+  kind : String
+  text : String
+}
+
+///|
 /// A client answer to one `permission.request`.
 pub(all) struct PermissionAnswer {
   request_id : String
@@ -47,6 +58,9 @@ pub(all) struct Scheduler {
   answers : @aqueue.Queue[PermissionAnswer]
   /// The request id the gateway is waiting on, or "" when none.
   pending_permission : Ref[String]
+  /// The task that owns `pending_permission`, so a cancel can settle only its
+  /// own prompt. "" when none.
+  pending_permission_task : Ref[String]
   /// Serializes permission prompts: one dialog at a time, a second task that
   /// needs approval waits here while the first prompt is on screen.
   permission_lock : @async.Mutex
@@ -59,7 +73,7 @@ pub(all) struct Scheduler {
   dirty : Ref[Map[String, Bool]]
   /// Texts waiting to be injected into the voice conversation: task results
   /// and periodic progress notes, serialized and merged by the announcer.
-  announcements : @aqueue.Queue[String?]
+  announcements : @aqueue.Queue[Announcement?]
   /// Goals that stopped because at least one task failed or was cancelled and
   /// every task reached a terminal state. The gateway consumes these and asks
   /// the planner for a revised plan; livesched itself never plans. Unbounded,
@@ -82,6 +96,7 @@ pub fn Scheduler::new(
     task_capacity,
     answers: @aqueue.Queue(kind=Blocking(4)),
     pending_permission: Ref(""),
+    pending_permission_task: Ref(""),
     permission_lock: @async.Mutex(),
     session_allow: Ref(false),
     can_ask,
@@ -177,6 +192,35 @@ pub fn Scheduler::pending_permission_id(self : Scheduler) -> String {
 }
 
 ///|
+/// Settle the prompt that belongs to a task the user just cancelled, so the
+/// runner waiting in `ask_permission` wakes with `deny` instead of holding
+/// `permission_lock` until the timeout and blocking every other task's prompt.
+///
+/// The closing `permission.resolved` (source `cancelled`) is emitted by
+/// `ask_permission` on its normal path; this only queues the answer and clears
+/// the pending id so a late client answer is rejected.
+fn Scheduler::settle_cancelled_permission(
+  self : Scheduler,
+  task_id : String,
+) -> Unit {
+  let request_id = self.pending_permission.val
+  if request_id == "" || self.pending_permission_task.val != task_id {
+    return
+  }
+  self.pending_permission.val = ""
+  self.pending_permission_task.val = ""
+  ignore(
+    self.answers.try_put({
+      request_id,
+      decision: @ports.PermissionDecision::Deny,
+      source: "cancelled",
+    }) catch {
+      _ => false
+    },
+  )
+}
+
+///|
 /// Serializes audit writes. The async stdio writer is not reentrant, and one
 /// process can host several sessions.
 let audit_lock : @async.Mutex = @async.Mutex()
@@ -250,10 +294,23 @@ pub async fn Scheduler::ask_permission(
   }
   // One dialog at a time: a second task that needs approval waits here while
   // the first prompt is on screen. Everything else about both tasks keeps
-  // running.
+  // running. A task cancelled while it waited for the lock never had a prompt
+  // on screen, so it is denied without emitting anything northbound.
   self.permission_lock.acquire()
   defer self.permission_lock.release()
+  if self.store.is_cancelled(task_id) {
+    audit_permission(
+      self.session_id,
+      task_id,
+      request_id,
+      operation,
+      @ports.PermissionDecision::Deny,
+      "cancelled",
+    )
+    return @ports.PermissionDecision::Deny
+  }
   self.pending_permission.val = request_id
+  self.pending_permission_task.val = task_id
   sink.emit(
     @protocol.ServerEvent::PermissionRequest(
       session_id=self.session_id,
@@ -270,6 +327,7 @@ pub async fn Scheduler::ask_permission(
     _ => None
   }
   self.pending_permission.val = ""
+  self.pending_permission_task.val = ""
   let (decision, source) = match answer {
     Some(answer) =>
       if answer.request_id == request_id {

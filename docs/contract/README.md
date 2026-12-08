@@ -356,7 +356,9 @@ ACP agent profile 决定启动哪个 agent、用什么命令与模型。选择�
 | --- | --- |
 | `requestId` | 被解决的请求 |
 | `decision` | 最终生效的 `decision` |
-| `source` | `client`、`timeout`、`policy`（客户端未声明能力或命中会话授权） |
+| `source` | `client`、`timeout`、`policy`（客户端未声明能力或命中会话授权）、`cancelled`（任务被取消，挂起请求按拒绝结算） |
+
+取消任务时，该任务挂起的权限请求不再等超时：网关立即发送同 `requestId` 的 `permission.resolved`，`decision = "deny"`、`source = "cancelled"`，并释放权限锁让下一个任务提问。由 `livesched/scheduler_wbtest.mbt` 的 “cancelling a running task settles its pending permission” 锁定。
 
 `allow_task` / `allow_session` 是网关侧的承诺：后续同类请求由网关直接按同一决定回答，客户端不会再看到 `permission.request`，但会看到 `source = "policy"` 的 `permission.resolved`。授权范围只影响当前连接；重连后的新会话重新询问。
 

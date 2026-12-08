@@ -22,6 +22,11 @@ pub fn task_spoken_message(TaskRecord) -> String
 // Errors
 
 // Types and methods
+pub(all) struct Announcement {
+  kind : String
+  text : String
+}
+
 pub(all) struct GoalRecord {
   key : String
   goal_id : String
@@ -29,6 +34,7 @@ pub(all) struct GoalRecord {
   mut plans : Array[@ports.Plan]
   mut task_ids : Array[String]
   mut stalled : Bool
+  mut user_stopped : Bool
 }
 
 pub(all) struct PermissionAnswer {
@@ -54,11 +60,12 @@ pub(all) struct Scheduler {
   task_capacity : Int32
   answers : @aqueue.Queue[PermissionAnswer]
   pending_permission : @ref.Ref[String]
+  pending_permission_task : @ref.Ref[String]
   permission_lock : @async.Mutex
   session_allow : @ref.Ref[Bool]
   can_ask : Bool
   dirty : @ref.Ref[Map[String, Bool]]
-  announcements : @aqueue.Queue[String?]
+  announcements : @aqueue.Queue[Announcement?]
   goal_stalls : @aqueue.Queue[String?]
 }
 pub async fn Scheduler::accept_plan(Self, &EventSink, String, String, @ports.Plan, Array[String]) -> Result[Array[String], String]
@@ -66,6 +73,7 @@ pub async fn Scheduler::announcer(Self, &@ports.RealtimeProvider) -> Unit
 pub async fn Scheduler::answer(Self, String, @ports.PermissionDecision, String) -> Bool
 pub async fn Scheduler::ask_permission(Self, &EventSink, String, String, String, String, timeout_ms? : Int32) -> @ports.PermissionDecision
 pub async fn Scheduler::cancel_json(Self, &EventSink, &@ports.BackendPort?, String) -> String
+pub async fn Scheduler::clear_progress_announcements(Self) -> Unit
 pub async fn Scheduler::close_goal_stalls(Self) -> Unit
 pub async fn Scheduler::close_jobs(Self) -> Unit
 pub async fn Scheduler::commit_plan(Self, &EventSink, String, String, @ports.Plan, Array[ProjectedTask]) -> Result[Unit, String]
@@ -118,6 +126,7 @@ pub fn TaskStore::goal_instruction(Self, String) -> String
 pub fn TaskStore::goal_step_statuses(Self, String) -> Array[@ports.StepStatus]
 pub fn TaskStore::is_cancelled(Self, String) -> Bool
 pub fn TaskStore::latest_task_id(Self) -> String?
+pub fn TaskStore::mark_goal_user_stopped(Self, String) -> Unit
 pub fn TaskStore::mark_user_cancelled(Self, String) -> Unit
 pub fn TaskStore::new() -> Self
 pub fn TaskStore::plan_revision_count(Self, String) -> Int32

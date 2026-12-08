@@ -370,7 +370,9 @@ fn handle_message(model : Model, emit : Emit[Msg], text : String) -> Cmd {
       @cmd.none
     }
     @client.ServerEvent::TaskUpdated(task_id~, status~, step~, text~, ..) => {
-      show_agent(model)
+      if status != "blocked" && status != "queued" {
+        show_agent(model)
+      }
       if step != "" {
         model.agent_step = step
       }
@@ -378,7 +380,16 @@ fn handle_message(model : Model, emit : Emit[Msg], text : String) -> Cmd {
         model.agent_text = text
       }
       match status {
-        "running" | "queued" | "blocked" => ()
+        // A blocked task is accepted but not executing: it waits for its
+        // prerequisites, so it must not show the agent as processing.
+        "blocked" =>
+          if !model.agent_active {
+            model.agent_state = "等待前置"
+          }
+        // Promotion out of `blocked` must drop the waiting label instead of
+        // leaving it until the task starts running.
+        "queued" => if !model.agent_active { model.agent_state = "排队中" }
+        "running" => ()
         "completed" => {
           finish_agent(
             model,
@@ -481,9 +492,8 @@ fn connect_socket(emit : Emit[Msg]) -> Cmd {
 fn hello(model : Model) -> Json {
   let capabilities = [
     "realtime.audio-in", "realtime.audio-out", "realtime.text-in", "realtime.interrupt",
-    "realtime.playback-clear", "realtime.task", "realtime.task-graph",
-    "realtime.permission", "realtime.workspace", "realtime.backend",
-    "realtime.agent-select",
+    "realtime.playback-clear", "realtime.task", "realtime.task-graph", "realtime.permission",
+    "realtime.workspace", "realtime.backend", "realtime.agent-select",
   ]
   if model.model_select_supported {
     capabilities.push("realtime.model-select")

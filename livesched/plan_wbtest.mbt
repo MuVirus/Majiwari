@@ -387,6 +387,129 @@ async test "a user cancel does not stall the goal" {
 }
 
 ///|
+/// A goal with one failed task and one running task: the user cancels all, so
+/// the goal is now all-terminal with a failure. It must not be reported as
+/// stalled, or the gateway would replan and resurrect the cancelled work.
+async test "cancel all does not replan a goal that also has a failed task" {
+  let sink = RecordingSink::new()
+  let sched = Scheduler::new("s-1", 8, true)
+  let plan : @ports.Plan = {
+    goal_id: "g-1",
+    revision: 1,
+    steps: [
+      { step_id: "a", instruction: "A", depends_on: [], },
+      { step_id: "b", instruction: "B", depends_on: [], },
+    ],
+  }
+  match
+    sched.accept_plan(sink as &EventSink, "g-1", "目标", plan, ["t-1", "t-2"]) {
+    Ok(_) => ()
+    Err(message) => fail("a valid plan must be accepted: " + message)
+  }
+  sched.task_updated(sink as &EventSink, "t-1", "failed", "boom", "")
+  sched.task_updated(sink as &EventSink, "t-2", "running", "", "")
+  ignore(sched.cancel_json(sink as &EventSink, None, "{\"all\":true}"))
+  assert_eq(sched.store.task_status("t-2"), Some("cancelled"))
+  assert_eq(sched.store.task_status("t-1"), Some("failed"))
+  match (sched.goal_stalls.try_get() catch { _ => None }) {
+    Some(_) => fail("a user cancel all must not be reported as stalled")
+    None => ()
+  }
+}
+
+///|
+/// Even without any failure, cancel all is a user stop: no stall signal.
+async test "cancel all on running tasks does not stall the goal" {
+  let sink = RecordingSink::new()
+  let sched = Scheduler::new("s-1", 8, true)
+  let plan : @ports.Plan = {
+    goal_id: "g-1",
+    revision: 1,
+    steps: [
+      { step_id: "a", instruction: "A", depends_on: [], },
+      { step_id: "b", instruction: "B", depends_on: [], },
+    ],
+  }
+  match
+    sched.accept_plan(sink as &EventSink, "g-1", "目标", plan, ["t-1", "t-2"]) {
+    Ok(_) => ()
+    Err(message) => fail("a valid plan must be accepted: " + message)
+  }
+  sched.task_updated(sink as &EventSink, "t-1", "running", "", "")
+  sched.task_updated(sink as &EventSink, "t-2", "running", "", "")
+  ignore(sched.cancel_json(sink as &EventSink, None, "{\"all\":true}"))
+  assert_eq(sched.store.task_status("t-1"), Some("cancelled"))
+  assert_eq(sched.store.task_status("t-2"), Some("cancelled"))
+  match (sched.goal_stalls.try_get() catch { _ => None }) {
+    Some(_) => fail("cancel all must not be reported as stalled")
+    None => ()
+  }
+}
+
+///|
+/// The goal-level stop survives a later failure in the same goal: once the
+/// user stopped it, no terminal transition may report it as stalled again.
+async test "a user-stopped goal stays out of replan after another failure" {
+  let sink = RecordingSink::new()
+  let sched = Scheduler::new("s-1", 8, true)
+  let plan : @ports.Plan = {
+    goal_id: "g-1",
+    revision: 1,
+    steps: [
+      { step_id: "a", instruction: "A", depends_on: [], },
+      { step_id: "b", instruction: "B", depends_on: [], },
+    ],
+  }
+  match
+    sched.accept_plan(sink as &EventSink, "g-1", "目标", plan, ["t-1", "t-2"]) {
+    Ok(_) => ()
+    Err(message) => fail("a valid plan must be accepted: " + message)
+  }
+  sched.task_updated(sink as &EventSink, "t-1", "running", "", "")
+  ignore(sched.cancel_json(sink as &EventSink, None, "{\"task_id\":\"t-1\"}"))
+  sched.task_updated(sink as &EventSink, "t-2", "failed", "boom", "")
+  match (sched.goal_stalls.try_get() catch { _ => None }) {
+    Some(_) => fail("a user-stopped goal must never be reported as stalled")
+    None => ()
+  }
+}
+
+///|
+/// A goal already holding a failure must not stall when the user cancels a
+/// different task whose dependent is cascade-cancelled: the goal-level stop
+/// wins over the failure, so the gateway never replans the stopped goal.
+async test "a cascade cancel after a sibling failure does not replan the goal" {
+  let sink = RecordingSink::new()
+  let sched = Scheduler::new("s-1", 8, true)
+  let plan : @ports.Plan = {
+    goal_id: "g-1",
+    revision: 1,
+    steps: [
+      { step_id: "a", instruction: "A", depends_on: [], },
+      { step_id: "b", instruction: "B", depends_on: [], },
+      { step_id: "c", instruction: "C", depends_on: ["b"], },
+    ],
+  }
+  match
+    sched.accept_plan(sink as &EventSink, "g-1", "目标", plan, [
+      "t-1", "t-2", "t-3",
+    ]) {
+    Ok(_) => ()
+    Err(message) => fail("a valid plan must be accepted: " + message)
+  }
+  sched.task_updated(sink as &EventSink, "t-1", "failed", "boom", "")
+  assert_eq(sched.store.task_status("t-3"), Some("blocked"))
+  ignore(sched.cancel_json(sink as &EventSink, None, "{\"task_id\":\"t-2\"}"))
+  // Cancelling B cascades into C, so the goal is all-terminal with a failure.
+  assert_eq(sched.store.task_status("t-2"), Some("cancelled"))
+  assert_eq(sched.store.task_status("t-3"), Some("cancelled"))
+  match (sched.goal_stalls.try_get() catch { _ => None }) {
+    Some(_) => fail("a user cancel must not replan a goal it stopped")
+    None => ()
+  }
+}
+
+///|
 /// A stall is an internal signal, not a retry: it must survive an already
 /// queued backlog without any further terminal event, and only once.
 async test "a stalled goal is queued behind a backlog exactly once" {

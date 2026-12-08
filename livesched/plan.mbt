@@ -21,6 +21,10 @@ pub(all) struct GoalRecord {
   /// Set once the goal has been reported as stalled, so the gateway is asked
   /// only once per revision.
   mut stalled : Bool
+  /// Set once the user cancels any task of the goal. A stalled goal would be
+  /// replanned by the gateway, which would resurrect work the user stopped, so
+  /// such a goal is never reported as stalled again.
+  mut user_stopped : Bool
 }
 
 ///|
@@ -66,6 +70,7 @@ pub fn TaskStore::ensure_goal(
     plans: [],
     task_ids: [],
     stalled: false,
+    user_stopped: false,
   }
   self.goals.val.set(key, record)
   self.goal_order.val.push(key)
@@ -157,6 +162,7 @@ pub fn TaskStore::record_plan(
         plans: [plan],
         task_ids,
         stalled: false,
+        user_stopped: false,
       }
       self.goals.val.set(key, record)
       self.goal_order.val.push(key)
@@ -324,6 +330,24 @@ pub async fn Scheduler::next_goal_stall(self : Scheduler) -> String? {
 }
 
 ///|
+/// Remember that the user stopped this goal. Called by `cancel_agent_task` on
+/// every cancelled task, so a goal that also has a failed task is still not
+/// reported as stalled and cannot be replanned back to life.
+pub fn TaskStore::mark_goal_user_stopped(
+  self : TaskStore,
+  goal_id : String,
+) -> Unit {
+  if goal_id == "" {
+    return
+  }
+  for entry in self.goals.val {
+    if entry.1.goal_id == goal_id {
+      entry.1.user_stopped = true
+    }
+  }
+}
+
+///|
 pub async fn Scheduler::close_goal_stalls(self : Scheduler) -> Unit {
   self.goal_stalls.put(None)
 }
@@ -333,12 +357,13 @@ pub async fn Scheduler::close_goal_stalls(self : Scheduler) -> Unit {
 /// progress. A goal stalls when every task has reached a terminal state and at
 /// least one of them failed, or was cancelled by a failure rather than by the
 /// user; a purely completed goal, or one stopped only by `cancel_agent_task`,
-/// is not reported. Standalone delegations have no goal label and are never
-/// reported.
+/// is not reported. A goal the user cancelled is never reported, even when it
+/// also has a failed task: a replan would resurrect work the user stopped.
+/// Standalone delegations have no goal label and are never reported.
 fn Scheduler::report_goal_stalls(self : Scheduler) -> Unit {
   for entry in self.store.goals.val {
     let record = entry.1
-    if record.goal_id == "" || record.stalled {
+    if record.goal_id == "" || record.stalled || record.user_stopped {
       continue
     }
     let mut tasks = 0

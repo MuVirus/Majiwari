@@ -2602,6 +2602,83 @@ async test "interrupt drain keeps a terminal task.updated already queued" {
 }
 
 ///|
+/// A `blocked` update is the only event carrying `blockedBy`, so a drain must
+/// keep it: otherwise the waiting node disappears from the plan graph until
+/// the next task event, even though the task table still has it.
+async test "interrupt drain keeps a blocked task.updated already queued" {
+  let provider = FakeProvider::new()
+  with_gateway(provider, async fn(ws) {
+    hello_with_task_graph(ws)
+    let _ = read_event(ws)
+    for _ in 0..<8 {
+      provider.push(
+        @protocol.ServerEvent::AudioDelta(
+          session_id="s-1",
+          data="AAEC",
+          format="pcm16",
+          sample_rate=24000,
+          channels=1,
+        ),
+      )
+    }
+    provider.push(
+      @protocol.ServerEvent::TaskUpdated(
+        session_id="s-1",
+        task_id="t-2",
+        status="blocked",
+        text="",
+        step="",
+        goal_id="g-1",
+        depends_on=["t-1"],
+        blocked_by=["t-1"],
+        result_ref="",
+      ),
+    )
+    // Let the provider pump forward all of the above into the outbound queue,
+    // so the interrupt drains that queue rather than racing the pushes.
+    @async.sleep(100)
+    send_client(ws, @protocol.ClientEvent::Interrupt)
+    let mut cleared = false
+    let mut blocked = false
+    let mut blocked_by_empty = false
+    let mut blocked_before_clear = false
+    let mut audio_after_clear = false
+    for _ in 0..<30 {
+      match read_event(ws) {
+        Some(@protocol.ServerEvent::TaskUpdated(status~, blocked_by~, ..)) =>
+          if status == "blocked" {
+            blocked = true
+            if blocked_by.is_empty() {
+              blocked_by_empty = true
+            }
+            if !cleared {
+              blocked_before_clear = true
+            }
+          }
+        Some(@protocol.ServerEvent::PlaybackClear(reason~, ..)) => {
+          assert_eq(reason, "client_interrupt")
+          cleared = true
+        }
+        Some(@protocol.ServerEvent::AudioDelta(..)) =>
+          if cleared {
+            audio_after_clear = true
+          }
+        Some(_) => ()
+        None => break
+      }
+      if cleared && blocked {
+        break
+      }
+    }
+    assert_true(cleared)
+    assert_true(blocked)
+    assert_true(blocked_before_clear)
+    assert_false(blocked_by_empty)
+    assert_false(audio_after_clear)
+  })
+}
+
+///|
 async test "text deltas coalesce into one update per tick" {
   let provider = FakeProvider::new()
   let backend = FakeBackend::new()

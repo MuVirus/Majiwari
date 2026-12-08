@@ -213,6 +213,7 @@ async fn Scheduler::advance_dependents(
         // stop; mark it so the goal is not reported as stalled.
         if blocked_by_user_cancel {
           self.store.mark_user_cancelled(task_id)
+          self.store.mark_goal_user_stopped(record.goal_id)
         }
         self.blocked.val.remove(task_id)
         ignore(self.task_updated_raw(sink, task_id, "cancelled", "", ""))
@@ -315,6 +316,10 @@ pub async fn Scheduler::cancel_json(
               self.drop_blocked(task_id)
             }
             self.store.mark_user_cancelled(task_id)
+            // A goal-level stop outlives the individual task: a sibling that
+            // already failed must not make the goal look stalled afterwards.
+            self.store.mark_goal_user_stopped(record.goal_id)
+            self.settle_cancelled_permission(task_id)
             self.task_updated(sink, task_id, "cancelled", "", "")
             // Only a running task has a backend turn to stop; a queued or
             // blocked one is skipped by the runner before it reaches a backend.
@@ -376,6 +381,8 @@ pub async fn Scheduler::cancel_json(
               self.drop_blocked(task_id)
             }
             self.store.mark_user_cancelled(task_id)
+            self.store.mark_goal_user_stopped(record.goal_id)
+            self.settle_cancelled_permission(task_id)
             self.task_updated(sink, task_id, "cancelled", "", "")
             match backend {
               Some(backend) => backend.cancel(task_id)
@@ -461,9 +468,13 @@ pub async fn Scheduler::tool_runner(
         }
         match outcome {
           Completed(text~) =>
-            self.announcements.put(Some(background_result_text(text)))
+            self.announcements.put(
+              Some({ kind: "result", text: background_result_text(text), }),
+            )
           Failed(message~) =>
-            self.announcements.put(Some(background_failure_text(message)))
+            self.announcements.put(
+              Some({ kind: "result", text: background_failure_text(message), }),
+            )
           Cancelled => ()
         }
       }
@@ -625,7 +636,9 @@ pub async fn Scheduler::progress_ticker(
         continue
       }
       record.announced = current
-      self.announcements.put(Some(background_progress_text(record)))
+      self.announcements.put(
+        Some({ kind: "progress", text: background_progress_text(record), }),
+      )
     }
   }
 }
@@ -638,16 +651,46 @@ pub async fn Scheduler::next_announcement(self : Scheduler) -> String? {
   match self.announcements.get() {
     None => None
     Some(first) => {
-      let mut merged = first
+      let mut merged = first.text
       for ;; {
         let next = self.announcements.try_get() catch { _ => break }
         match next {
-          Some(Some(text)) => merged = merged + "\n\n" + text
+          Some(Some(announcement)) =>
+            merged = merged + "\n\n" + announcement.text
           _ => break
         }
       }
       Some(merged)
     }
+  }
+}
+
+///|
+/// Drop queued progress notes without touching results. An interrupt cancels
+/// the response being spoken, so a periodic progress note queued for it is
+/// stale; a terminal result is not, and stays for the next announcement.
+pub async fn Scheduler::clear_progress_announcements(self : Scheduler) -> Unit {
+  let kept : Array[Announcement] = []
+  let mut sentinel = false
+  for ;; {
+    let item = self.announcements.try_get() catch { _ => break }
+    match item {
+      Some(Some(announcement)) =>
+        if announcement.kind != "progress" {
+          kept.push(announcement)
+        }
+      Some(None) => {
+        sentinel = true
+        break
+      }
+      None => break
+    }
+  }
+  for announcement in kept {
+    self.announcements.put(Some(announcement))
+  }
+  if sentinel {
+    self.announcements.put(None)
   }
 }
 
@@ -672,15 +715,20 @@ pub async fn Scheduler::announcer(
 ///
 /// An interrupt drops audio and transcripts of the cancelled response, but a
 /// terminal `task.updated` is state, not speech: dropping it leaves the client
-/// UI stuck on `running`. The terminal record itself stays in `TaskStore`, so
-/// status queries keep reporting it whether or not the event was written.
+/// UI stuck on `running`. `blocked` is state too, and the only event carrying
+/// `blockedBy`: dropping it makes a waiting node disappear from the plan graph
+/// while it is still in the task table. The terminal/blocked records stay in
+/// `TaskStore`, so status queries keep reporting them either way.
 pub fn keep_on_drain(event : @protocol.ServerEvent) -> Bool {
   match event {
     @protocol.ServerEvent::AudioDelta(..)
     | @protocol.ServerEvent::TranscriptPartial(..)
     | @protocol.ServerEvent::TranscriptFinal(..) => false
     @protocol.ServerEvent::TaskUpdated(status~, ..) =>
-      status == "completed" || status == "failed" || status == "cancelled"
+      status == "completed" ||
+      status == "failed" ||
+      status == "cancelled" ||
+      status == "blocked"
     _ => true
   }
 }
