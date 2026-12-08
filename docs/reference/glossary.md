@@ -16,7 +16,7 @@
 | 编排框架（orchestration framework） | 产品类别：提供会话、任务、权限、播报的编排骨架与扩展点（ports），以单个网关进程交付，客户端通过协议接入 | [../design/](../design/) |
 | livesched（会话调度器） | 会话内实时任务调度器：管任务生命周期、权限仲裁与播报调度，不碰音频、不跑模型；是「主编排 agent」这个目标角色的当前承载模块，组件不等于角色 | [../design/livesched.md](../design/livesched.md) |
 | 主编排 agent（orchestrator agent） | 目标角色：把一次请求拆成任务、驱动子 agent、跟踪任务状态与进度、仲裁权限并调度播报；推理由实时模型发起，执行落在 backend；当前承载模块是 livesched，规划与路由尚未实现 | [../design/livesched.md](../design/livesched.md) |
-| 规划者（planner） | 把一个目标拆成 Plan 的可替换组件，经 `PlannerPort` 接入；`single` 与实时模型是两种实现，livesched 只消费 Plan、不作规划 | [0012](../decisions/0012-planner-port.md) |
+| 规划者（planner） | 把一个目标拆成 Plan 的可替换组件，经 `PlannerPort` 接入；当前实现是实时模型，livesched 只消费 Plan、不作规划 | [0012](../decisions/0012-planner-port.md) |
 | 子 agent（sub-agent） | 被委派执行任务的上游 agent：会话选定的 ACP agent；任务在其上执行，上下文不跨会话共享 | [../design/backend.md](../design/backend.md) |
 | `protocol/` | 事件类型与 JSON 编解码所在包，不含 IO，必须能编译到 native 和 wasm | [../design/](../design/) |
 | `ports/`（接口定义包） | 只放接口（trait）的包：规定网关能向上游要求什么，具体实现放在各适配器里 | [../design/](../design/) |

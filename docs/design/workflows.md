@@ -14,10 +14,11 @@ tool_runner ×N    从任务队列取任务，驱动 backend.submit 直到终态
 announcer         把任务结果与周期进展逐条注入语音对话
 progress_flusher  每 1 秒把运行中任务的脏进度合并成至多一条 task.updated
 progress_ticker   每 60 秒把有变化的运行中任务进展放进播报队列
+goal_stall_pump   目标停住后取内部 GoalStalled 信号，调用 planner.replan；第一版返回 None
 backend.warmup/run  会话建立即预热 backend；run 托管 backend 内部循环直到会话结束
 ```
 
-泵之间共享一个 `SessionFlow`：出站队列、任务记录表（`TaskRecord`，按受理顺序可查最近任务）、播报队列、权限状态。这些调度状态是要搬进 livesched 的部分（见 [livesched.md](livesched.md)）；MoonBit 协程在 await 点交错，跨多条帧或多个 await 的序列（写上游、审计行、权限对话框）用互斥锁串行化，其余共享状态依赖协作式调度的让出点保证。
+泵之间共享一个 `SessionFlow`：出站队列、任务记录表（`TaskRecord`，按受理顺序可查最近任务）、目标与 plan revision、播报队列、权限状态，以及注入的 planner 与共享的 task 序号。这些调度状态是要搬进 livesched 的部分（见 [livesched.md](livesched.md)）；MoonBit 协程在 await 点交错，跨多条帧或多个 await 的序列（写上游、审计行、权限对话框）用互斥锁串行化，其余共享状态依赖协作式调度的让出点保证。
 
 ## 工作流一：语音实时交互
 
@@ -51,7 +52,7 @@ backend.warmup/run  会话建立即预热 backend；run 托管 backend 内部循
 
 ## 工作流二：任务派发
 
-客户端不能直接派任务：用户说出任务，实时模型调用网关注册的 `delegate_task`，模型带一句自包含的 `instruction`，还可以带可选的 `goal_id` 与 `depends_on` 声明目标归属和前置任务。受理时校验未知前置、跨目标依赖和环；带 `depends_on` 的任务必须有非空 `goal_id`，没有目标的任务不能声明依赖。
+客户端不能直接派任务：用户说出任务，实时模型调用网关注册的 `delegate_task`，模型带一句自包含的 `instruction`，还可以带可选的 `goal_id` 与 `depends_on` 声明目标归属和前置任务。受理时校验未知前置、跨目标依赖和环；带 `depends_on` 的任务必须有非空 `goal_id`，没有目标的任务不能声明依赖。默认装配 `model` 规划者时还会注册 `submit_plan`：模型一次提交目标描述与多步骤图，网关收成 `Plan`，先做形状校验，再由 livesched 对临时投影跑同一套依赖校验；任一非法整单拒绝，不注册任务、不发受理回执，也不消耗 task id。
 
 ```text
 实时模型           provider_pump          任务队列(4)      tool_runner ×2        backend
@@ -66,6 +67,9 @@ backend.warmup/run  会话建立即预热 backend；run 托管 backend 内部循
 ```
 
 - `provider_pump` 受理后立刻回执，模型马上说一句「正在处理」；真正的执行在 `tool_runner` 协程里进行，语音环完全不等待。
+- `delegate_task` 直接登记目标与一条任务，不生成 plan revision，也不等待规划模型：任务带 `plan_step_id`，`goal_id` 与 `depends_on` 不变，事件形状与时序与旧的单任务路径逐字一致。同一目标多次交办时，`current_plan` 从任务投影出完整视图供重规划读取。
+- `submit_plan` 是整图受理：根步骤（无依赖）进 `queued`，其余停在 `blocked`，不占 runner；根步骤超过准入名额时整单拒绝，不做部分受理。步骤 id 由作者给出，任务 id 由服务端分配，任务经 `plan_step_id` 回指节点；Plan 与 revision 只留在会话状态里，不上 wire。
+- 目标记录在首次受理时创建；只有 `submit_plan`（含其修订版）追加 plan revision，当前 revision 指向正在执行的版本。没有显式 revision 的目标由现有任务投影出单步/多步视图，投影不写进历史；所有步骤到终态后 Plan 仍保留，供状态查询和后续重规划读取。
 - 任务队列容量就是排队上限（默认 4，配置键见 [../reference/configuration.md](../reference/configuration.md)）：满了直接回错误结果，模型向用户解释，不阻塞实时连接。等待前置的任务也占用同一准入名额，但不进入 runner 队列。
 - 运行中的任务与语音完全解耦：用户照样说话、打断、派新任务；被打断的只是语音回复，任务照常执行。
 - 带 `depends_on` 的任务先停在 `blocked`：不占 runner、不进入待运行队列。前置全部 `completed` 后提升为 `queued`；任一前置 `failed` 或 `cancelled` 时，它的直接与间接下游从 `blocked` 直接 `cancelled`，不再执行。已经 `running` 的兄弟分支不回滚，按自己的终态收尾。门控只按依赖决定放行，不按串行牺牲并发。
@@ -86,6 +90,7 @@ cancelled ◀──────────────────────�
 - `task.updated` 同时携带目标归属、前置列表、仍未完成的前置（`blockedBy`）和终态结果引用（`resultRef`），客户端与 `status_json` 从同一张表读出同一份状态。
 - `get_agent_task_status` 读同一张表：查指定或最近任务，`list_all` 返回最近 20 条；每条任务带 `goalId`、每条前置的 `state` 与 `satisfied`、`blockedBy` 和 `resultRef`。用户语音问「刚才那个任务怎么样了」时，模型拿到的是真实状态而不是猜测。
 - `cancel_agent_task` 先把任务标记为 `cancelled`，再调 `backend.cancel`：状态表拒绝 `cancelled` 之后的任何更新，所以完成或失败永远竞争不过取消，不会出现迟到的结果播报。`all = true` 覆盖运行中、排队中和等待前置的任务；排队中的任务到达 runner 时被直接跳过，等待前置的任务从 `blocked` 直接改为 `cancelled`，其下游同样级联取消。
+- 失败收尾后 livesched 检查目标：所有任务都到终态且至少一个失败（或由失败级联取消）时，向 gateway 发内部 `GoalStalled` 信号；用户主动取消及其下游级联不触发。`goal_stall_pump` 拿目标、当前 revision（没有显式 revision 时是任务投影）与全部 `StepStatus` 调 `planner.replan`；第一版 `model` 的 `replan` 返回 `None`，目标以失败收场，行为与今天一致。返回修订版时按整图提交同一套校验受理，revision 必须为正且严格大于当前值，已 completed 的步骤不重跑并保留为依赖；failed/cancelled 的步骤不能复用或被新步骤依赖，否则整单拒绝。
 - 结果播报走播报队列：`announcer` 逐条取出，排队期间的多条合并成一条注入；`send_background_result` 等当前 response 结束（至多等 20 秒）后，以普通 message 加专用 instructions 注入，并带 `tool_choice = "none"`，防止播报本身又触发一轮工具调用。为什么分两条注入路径，见 [realtime.md](realtime.md)。
 - 周期进展：`progress_ticker` 每 60 秒把有变化的运行中任务放进同一播报队列；有未回答的权限提示时暂停注入，避免盖住对话框。
 - 打断排空（工作流一）只丢音频与转写类事件，终态 `task.updated` 保留：即使 `interrupt` 前已入队，终态仍会在 `drain` 后回写客户端，界面不会停在 `running`。状态表与结果播报照常；取舍见 [livesched.md](livesched.md) 的「不做的事与未定问题」。
