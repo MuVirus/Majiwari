@@ -7,6 +7,13 @@ import {
 }
 
 // Values
+pub let llm_code_http_status : String
+
+pub let llm_code_malformed : String
+
+pub let llm_code_timeout : String
+
+pub let llm_code_transport : String
 
 // Errors
 
@@ -30,6 +37,39 @@ pub(all) struct Goal {
   goal_id : String
   instruction : String
 }
+
+#derive(Eq, @debug.Debug)
+pub(all) struct LlmFailure {
+  code : String
+  message : String
+  retryable : Bool
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct LlmMessage {
+  role : LlmRole
+  content : String
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct LlmReply {
+  text : String
+  model : String?
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct LlmRequest {
+  messages : Array[LlmMessage]
+  model : String?
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum LlmRole {
+  System
+  User
+  Assistant
+}
+pub fn LlmRole::to_token(Self) -> String
 
 #derive(Eq, @debug.Debug)
 pub(all) enum PermissionDecision {
@@ -99,7 +139,12 @@ pub(open) trait BackendPort {
   async fn close(Self) -> Unit
 }
 
+pub(open) trait LlmPort {
+  async fn complete(Self, LlmRequest) -> Result[LlmReply, LlmFailure]
+}
+
 pub(open) trait PlannerPort {
+  async fn plan(Self, Goal) -> Result[Plan, String]
   async fn replan(Self, Goal, Plan, Array[StepStatus]) -> Result[Plan?, String]
 }
 

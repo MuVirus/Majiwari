@@ -56,6 +56,7 @@ compile error, not a convention.
 | `MuVirus/livesched` (`livesched/`) | In-session realtime task scheduling: task lifecycle, permission arbitration, announcement scheduling | `MuVirus/protocol`, `MuVirus/ports` |
 | `MuVirus/planner` (`planner/`) | Planner port implementation: `submit_plan` normalization and `replan` | `MuVirus/protocol`, `MuVirus/ports` |
 | `MuVirus/realtime` (`realtime/`) | Provider adapters (DashScope, OpenAI, Gemini, …) | `MuVirus/protocol`, `MuVirus/ports` |
+| `MuVirus/llm` (`llm/`) | Vendor-neutral OpenAI-compatible chat-completions adapter for the text planner | `MuVirus/ports` + core async HTTP |
 | `MuVirus/acp` (`acp/`) | ACP client fork: framing, methods, permissions, spawn | core + `moonbitlang/async`; only `MuVirus/backend` may depend on it |
 | `MuVirus/backend` (`backend/`) | Agent backends behind `BackendPort` (ACP) | `MuVirus/protocol`, `MuVirus/ports`, `MuVirus/acp` |
 | `audio/` (planned, no module) | Capture, playback, resampling | core only |

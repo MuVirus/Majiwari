@@ -22,6 +22,30 @@ pub(all) struct TaskEntry {
   depends_on : Array[String]
   blocked_by : Array[String]
   result_ref : String
+  /// Outline node this task was projected from, or `""` for a standalone task.
+  plan_step_id : String
+}
+
+///|
+/// One step of a goal outline. The array order is the planner's order.
+#derive(Eq, Debug)
+pub(all) struct GoalStepEntry {
+  step_id : String
+  task_id : String
+  instruction : String
+  status : String
+  depends_on : Array[String]
+}
+
+///|
+/// A full goal snapshot. `goal.updated` replaces the whole entry by `goal_id`.
+#derive(Eq, Debug)
+pub(all) struct GoalEntry {
+  goal_id : String
+  state : String
+  text : String
+  plan_version : Int32
+  steps : Array[GoalStepEntry]
 }
 
 ///|
@@ -62,6 +86,7 @@ pub(all) struct ClientState {
   mut realtime_voice : String
   mut acp_model : String
   mut tasks : Array[TaskEntry]
+  mut goals : Array[GoalEntry]
   mut transcript : Array[TranscriptEntry]
   mut permission : PermissionState?
   mut events : Array[String]
@@ -81,6 +106,7 @@ pub fn initial_state() -> ClientState {
     realtime_voice: "",
     acp_model: "",
     tasks: [],
+    goals: [],
     transcript: [],
     permission: None,
     events: [],
@@ -103,6 +129,23 @@ pub fn copy_state(state : ClientState) -> ClientState {
     realtime_voice: state.realtime_voice,
     acp_model: state.acp_model,
     tasks: state.tasks.map(fn(entry) { entry }),
+    goals: state.goals.map(fn(goal) {
+      {
+        goal_id: goal.goal_id,
+        state: goal.state,
+        text: goal.text,
+        plan_version: goal.plan_version,
+        steps: goal.steps.map(fn(step) {
+          {
+            step_id: step.step_id,
+            task_id: step.task_id,
+            instruction: step.instruction,
+            status: step.status,
+            depends_on: step.depends_on.map(fn(dep) { dep }),
+          }
+        }),
+      }
+    }),
     transcript: state.transcript.map(fn(entry) { entry }),
     permission: match state.permission {
       Some(permission) =>
@@ -163,6 +206,16 @@ pub fn mark_closed(state : ClientState, reason : String) -> Unit {
 pub fn find_task(state : ClientState, task_id : String) -> TaskEntry? {
   for entry in state.tasks {
     if entry.task_id == task_id {
+      return Some(entry)
+    }
+  }
+  None
+}
+
+///|
+pub fn find_goal(state : ClientState, goal_id : String) -> GoalEntry? {
+  for entry in state.goals {
+    if entry.goal_id == goal_id {
       return Some(entry)
     }
   }

@@ -240,6 +240,7 @@ test "task updated round trip" {
     depends_on=["t-0"],
     blocked_by=[],
     result_ref="",
+    plan_step_id="s1",
   )
   let decoded = @protocol.decode_server_event(
     @protocol.encode_server_event_string(event),
@@ -259,6 +260,7 @@ test "task updated encodes goal, dependencies, and result reference" {
     depends_on=["t-1"],
     blocked_by=["t-1"],
     result_ref="",
+    plan_step_id="s2",
   )
   match @protocol.encode_server_event(event) {
     @json.Json::Object(map) => {
@@ -309,6 +311,127 @@ test "task graph capability is advertised" {
 }
 
 ///|
+test "plan graph capability is advertised" {
+  assert_true(
+    @protocol.all_capabilities().contains(@protocol.capability_plan_graph),
+  )
+}
+
+///|
+test "goal updated round trip keeps the full outline" {
+  let event = @protocol.ServerEvent::GoalUpdated(
+    session_id="s-1",
+    goal_id="g-1",
+    state="running",
+    text="改登录",
+    plan_version=1,
+    steps=[
+      @protocol.GoalStep::{
+        step_id: "s1",
+        task_id: "t-1",
+        instruction: "改接口",
+        status: "completed",
+        depends_on: [],
+      },
+      @protocol.GoalStep::{
+        step_id: "s2",
+        task_id: "t-2",
+        instruction: "改页面",
+        status: "running",
+        depends_on: ["s1"],
+      },
+    ],
+  )
+  let decoded = @protocol.decode_server_event(
+    @protocol.encode_server_event_string(event),
+  )
+  assert_eq(decoded, Some(event))
+}
+
+///|
+test "goal updated encodes the documented shape" {
+  let event = @protocol.ServerEvent::GoalUpdated(
+    session_id="s-1",
+    goal_id="g-1",
+    state="planned",
+    text="改登录",
+    plan_version=0,
+    steps=[
+      @protocol.GoalStep::{
+        step_id: "t-1",
+        task_id: "t-1",
+        instruction: "整包执行",
+        status: "queued",
+        depends_on: [],
+      },
+    ],
+  )
+  match @protocol.encode_server_event(event) {
+    @json.Json::Object(map) => {
+      assert_eq(map.length(), 7)
+      assert_eq(map.get("type"), Some(@json.Json::string("goal.updated")))
+      assert_eq(map.get("goalId"), Some(@json.Json::string("g-1")))
+      assert_eq(map.get("state"), Some(@json.Json::string("planned")))
+      assert_eq(map.get("planVersion"), Some(@json.Json::number(0.0)))
+      match map.get("steps") {
+        Some(@json.Json::Array(steps)) =>
+          match steps[0] {
+            @json.Json::Object(step) => {
+              assert_eq(step.length(), 5)
+              assert_eq(step.get("stepId"), Some(@json.Json::string("t-1")))
+              assert_eq(step.get("taskId"), Some(@json.Json::string("t-1")))
+              assert_eq(
+                step.get("instruction"),
+                Some(@json.Json::string("整包执行")),
+              )
+              assert_eq(step.get("status"), Some(@json.Json::string("queued")))
+              assert_eq(step.get("dependsOn"), Some(@json.Json::array([])))
+            }
+            _ => fail("a step must be an object")
+          }
+        _ => fail("steps must be an array")
+      }
+    }
+    _ => fail("goal.updated must be an object")
+  }
+}
+
+///|
+test "goal updated ignores unknown fields and missing optional fields" {
+  let decoded = @protocol.decode_server_event(
+    "{\"type\":\"goal.updated\",\"sessionId\":\"s-1\",\"goalId\":\"g-1\",\"state\":\"planning\",\"steps\":[],\"futureField\":true}",
+  )
+  match decoded {
+    Some(@protocol.ServerEvent::GoalUpdated(text~, plan_version~, steps~, ..)) => {
+      assert_eq(text, "")
+      assert_eq(plan_version, 0)
+      assert_eq(steps, [])
+    }
+    _ => fail("expected goal.updated")
+  }
+}
+
+///|
+test "task updated carries an optional plan step id" {
+  let decoded = @protocol.decode_server_event(
+    "{\"type\":\"task.updated\",\"sessionId\":\"s-1\",\"taskId\":\"t-1\",\"status\":\"running\",\"text\":\"\",\"planStepId\":\"s1\"}",
+  )
+  match decoded {
+    Some(@protocol.ServerEvent::TaskUpdated(plan_step_id~, ..)) =>
+      assert_eq(plan_step_id, "s1")
+    _ => fail("expected task.updated")
+  }
+  let legacy = @protocol.decode_server_event(
+    "{\"type\":\"task.updated\",\"sessionId\":\"s-1\",\"taskId\":\"t-1\",\"status\":\"running\",\"text\":\"\"}",
+  )
+  match legacy {
+    Some(@protocol.ServerEvent::TaskUpdated(plan_step_id~, ..)) =>
+      assert_eq(plan_step_id, "")
+    _ => fail("expected task.updated")
+  }
+}
+
+///|
 test "task updated without step still decodes" {
   let decoded = @protocol.decode_server_event(
     "{\"type\":\"task.updated\",\"sessionId\":\"s-1\",\"taskId\":\"t-1\",\"status\":\"running\",\"text\":\"partial\"}",
@@ -331,6 +454,7 @@ test "task updated queued round trip" {
     depends_on=[],
     blocked_by=[],
     result_ref="",
+    plan_step_id="",
   )
   let decoded = @protocol.decode_server_event(
     @protocol.encode_server_event_string(event),

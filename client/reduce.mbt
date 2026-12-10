@@ -44,6 +44,7 @@ fn upsert_task(
   depends_on : Array[String],
   blocked_by : Array[String],
   result_ref : String,
+  plan_step_id : String,
 ) -> Unit {
   for index = 0; index < state.tasks.length(); index = index + 1 {
     if state.tasks[index].task_id == task_id {
@@ -77,6 +78,11 @@ fn upsert_task(
         } else {
           result_ref
         },
+        plan_step_id: if plan_step_id == "" {
+          previous.plan_step_id
+        } else {
+          plan_step_id
+        },
       }
       return
     }
@@ -90,7 +96,45 @@ fn upsert_task(
     depends_on,
     blocked_by,
     result_ref,
+    plan_step_id,
   })
+}
+
+///|
+/// Replace a goal wholesale. `goal.updated` is a snapshot, so a missing step in
+/// the new outline is gone, not merged away.
+fn upsert_goal(
+  state : ClientState,
+  goal_id : String,
+  goal_state : String,
+  text : String,
+  plan_version : Int32,
+  steps : Array[GoalStep],
+) -> Unit {
+  let entries : Array[GoalStepEntry] = []
+  for step in steps {
+    entries.push({
+      step_id: step.step_id,
+      task_id: step.task_id,
+      instruction: step.instruction,
+      status: step.status,
+      depends_on: step.depends_on.map(fn(dep) { dep }),
+    })
+  }
+  let entry : GoalEntry = {
+    goal_id,
+    state: goal_state,
+    text,
+    plan_version,
+    steps: entries,
+  }
+  for index = 0; index < state.goals.length(); index = index + 1 {
+    if state.goals[index].goal_id == goal_id {
+      state.goals[index] = entry
+      return
+    }
+  }
+  state.goals.push(entry)
 }
 
 ///|
@@ -119,11 +163,17 @@ pub fn apply_event(state : ClientState, event : ServerEvent) -> Unit {
       depends_on~,
       blocked_by~,
       result_ref~,
+      plan_step_id~,
     ) => {
       add_event_log(state, "task \{task_id} \{status}")
       upsert_task(
         state, task_id, status, step, text, goal_id, depends_on, blocked_by, result_ref,
+        plan_step_id,
       )
+    }
+    GoalUpdated(goal_id~, state=goal_state, text~, plan_version~, steps~) => {
+      add_event_log(state, "goal \{goal_id} \{goal_state}")
+      upsert_goal(state, goal_id, goal_state, text, plan_version, steps)
     }
     TextDelta(role~, text~, is_final~) =>
       write_transcript(state, role, text, is_final)

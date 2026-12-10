@@ -45,10 +45,14 @@ pub(all) struct StepStatus {
 ///
 /// The port only answers "where does this plan come from". It does not
 /// schedule, write task state, or touch the wire; `livesched` validates and
-/// runs the plan it receives. The first version only exposes `replan`: a goal's
-/// plan is built by `submit_plan`, and `delegate_task` registers tasks without
-/// a revision.
+/// runs the plan it receives. `plan` produces the first revision of a goal and
+/// is called from a background coroutine; `replan` recomputes only the
+/// unfinished part after a failure. Neither runs inside the realtime read
+/// loop.
 pub(open) trait PlannerPort {
+  /// Produce the first revision of a goal. A failure is not fatal: the caller
+  /// degrades the goal to a single-step task.
+  async fn plan(Self, goal : Goal) -> Result[Plan, String]
   /// Recompute only the part of a plan that has not reached a terminal state.
   /// `None` means the goal is not replanned.
   async fn replan(Self, goal : Goal, plan : Plan, statuses : Array[StepStatus]) -> Result[

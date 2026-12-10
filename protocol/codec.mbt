@@ -110,6 +110,16 @@ fn bool_field(
 }
 
 ///|
+/// Read an optional integer. A missing or malformed field yields 0, so an
+/// older peer's event still decodes.
+fn optional_int_field(map : Map[String, Json], key : String) -> Int32 {
+  match map.get(key) {
+    Some(Json::Number(value, ..)) => value.to_int()
+    _ => 0
+  }
+}
+
+///|
 fn string_array_field(
   map : Map[String, Json],
   key : String,
@@ -150,6 +160,48 @@ fn optional_string_array_field(
     _ => ()
   }
   values
+}
+
+///|
+fn goal_steps_to_json(steps : Array[GoalStep]) -> Json {
+  let items : Array[Json] = []
+  for step in steps {
+    items.push(
+      make_object([
+        ("stepId", Json::string(step.step_id)),
+        ("taskId", Json::string(step.task_id)),
+        ("instruction", Json::string(step.instruction)),
+        ("status", Json::string(step.status)),
+        ("dependsOn", strings_to_json(step.depends_on)),
+      ]),
+    )
+  }
+  Json::array(items)
+}
+
+///|
+/// Read an outline. A missing or malformed `steps` field yields an empty
+/// array, and unknown step fields are ignored, so a newer peer stays usable.
+fn goal_steps_field(map : Map[String, Json], key : String) -> Array[GoalStep] {
+  let steps : Array[GoalStep] = []
+  match map.get(key) {
+    Some(Json::Array(items)) =>
+      for item in items {
+        match item {
+          Json::Object(step) =>
+            steps.push(GoalStep::{
+              step_id: optional_string_field(step, "stepId"),
+              task_id: optional_string_field(step, "taskId"),
+              instruction: optional_string_field(step, "instruction"),
+              status: optional_string_field(step, "status"),
+              depends_on: optional_string_array_field(step, "dependsOn"),
+            })
+          _ => ()
+        }
+      }
+    _ => ()
+  }
+  steps
 }
 
 ///|
@@ -340,6 +392,7 @@ pub fn encode_server_event(event : ServerEvent) -> Json {
       depends_on~,
       blocked_by~,
       result_ref~,
+      plan_step_id~,
     ) =>
       make_object([
         ("type", Json::string("task.updated")),
@@ -352,6 +405,17 @@ pub fn encode_server_event(event : ServerEvent) -> Json {
         ("dependsOn", strings_to_json(depends_on)),
         ("blockedBy", strings_to_json(blocked_by)),
         ("resultRef", Json::string(result_ref)),
+        ("planStepId", Json::string(plan_step_id)),
+      ])
+    GoalUpdated(session_id~, goal_id~, state~, text~, plan_version~, steps~) =>
+      make_object([
+        ("type", Json::string("goal.updated")),
+        ("sessionId", Json::string(session_id)),
+        ("goalId", Json::string(goal_id)),
+        ("state", Json::string(state)),
+        ("text", Json::string(text)),
+        ("planVersion", Json::number(plan_version.to_double())),
+        ("steps", goal_steps_to_json(steps)),
       ])
     PermissionRequest(
       session_id~,
@@ -458,6 +522,18 @@ pub fn decode_server_event(input : String) -> ServerEvent? raise ProtocolError {
           depends_on=optional_string_array_field(map, "dependsOn"),
           blocked_by=optional_string_array_field(map, "blockedBy"),
           result_ref=optional_string_field(map, "resultRef"),
+          plan_step_id=optional_string_field(map, "planStepId"),
+        ),
+      )
+    "goal.updated" =>
+      Some(
+        GoalUpdated(
+          session_id=string_field(map, "sessionId"),
+          goal_id=string_field(map, "goalId"),
+          state=string_field(map, "state"),
+          text=optional_string_field(map, "text"),
+          plan_version=optional_int_field(map, "planVersion"),
+          steps=goal_steps_field(map, "steps"),
         ),
       )
     "permission.request" =>

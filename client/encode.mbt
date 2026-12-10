@@ -3,6 +3,18 @@
 // `MuVirus/protocol`, so the wire shape has one implementation.
 
 ///|
+/// Capabilities the portable client core speaks. A shell may add a conditional
+/// capability (for example `realtime.model-select`) before sending `hello`.
+pub fn base_capabilities() -> Array[String] {
+  [
+    @protocol.capability_audio_in, @protocol.capability_audio_out, @protocol.capability_text_in,
+    @protocol.capability_interrupt, @protocol.capability_playback_clear, @protocol.capability_task,
+    @protocol.capability_task_graph, @protocol.capability_plan_graph, @protocol.capability_permission,
+    @protocol.capability_workspace, @protocol.capability_backend, @protocol.capability_agent_select,
+  ]
+}
+
+///|
 /// The `session.hello` envelope. The agent field is optional: an older gateway
 /// does not advertise it, so the caller passes `None` and the key is omitted
 /// instead of sending an empty string the peer may reject.

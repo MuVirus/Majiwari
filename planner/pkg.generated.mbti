@@ -8,14 +8,17 @@ import {
 // Values
 pub fn normalize_plan(@ports.Plan) -> Result[@ports.Plan, String]
 
+pub let text_planner_timeout_ms : Int32
+
 // Errors
 
 // Types and methods
-pub struct ModelPlanner {
-  marker : Unit
+pub struct TextPlanner {
+  llm : &@ports.LlmPort
+  timeout_ms : Int32
 }
-pub fn ModelPlanner::new() -> Self
-pub impl @ports.PlannerPort for ModelPlanner
+pub fn TextPlanner::new(&@ports.LlmPort, timeout_ms? : Int32) -> Self
+pub impl @ports.PlannerPort for TextPlanner
 
 // Type aliases
 

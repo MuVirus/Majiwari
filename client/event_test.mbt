@@ -33,6 +33,7 @@ test "task updated without step still decodes" {
       depends_on=[],
       blocked_by=[],
       result_ref="",
+      plan_step_id="",
     ),
   )
 }
@@ -40,7 +41,7 @@ test "task updated without step still decodes" {
 ///|
 test "task updated graph fields decode and unknown fields are ignored" {
   let event = @client.decode_server_event(
-    "{\"type\":\"task.updated\",\"sessionId\":\"s-1\",\"taskId\":\"t-2\",\"status\":\"blocked\",\"text\":\"\",\"goalId\":\"g-1\",\"dependsOn\":[\"t-1\"],\"blockedBy\":[\"t-1\"],\"resultRef\":\"\",\"futureField\":1}",
+    "{\"type\":\"task.updated\",\"sessionId\":\"s-1\",\"taskId\":\"t-2\",\"status\":\"blocked\",\"text\":\"\",\"goalId\":\"g-1\",\"dependsOn\":[\"t-1\"],\"blockedBy\":[\"t-1\"],\"resultRef\":\"\",\"planStepId\":\"s2\",\"futureField\":1}",
   )
   assert_eq(
     event,
@@ -53,6 +54,7 @@ test "task updated graph fields decode and unknown fields are ignored" {
       depends_on=["t-1"],
       blocked_by=["t-1"],
       result_ref="",
+      plan_step_id="s2",
     ),
   )
 }
@@ -69,6 +71,50 @@ test "permission request maps operation and description to display text" {
       text="edit · write file",
       timeout_ms=5000,
       options=@client.permission_options(),
+    ),
+  )
+}
+
+///|
+test "goal updated decodes the outline and tolerates missing optional fields" {
+  let event = @client.decode_server_event(
+    "{\"type\":\"goal.updated\",\"sessionId\":\"s-1\",\"goalId\":\"g-1\",\"state\":\"running\",\"text\":\"改登录\",\"planVersion\":1,\"steps\":[{\"stepId\":\"s1\",\"taskId\":\"t-1\",\"instruction\":\"改接口\",\"status\":\"completed\",\"dependsOn\":[]},{\"stepId\":\"s2\",\"taskId\":\"\",\"instruction\":\"改页面\",\"status\":\"blocked\",\"dependsOn\":[\"s1\"],\"futureField\":2}]}",
+  )
+  assert_eq(
+    event,
+    @client.ServerEvent::GoalUpdated(
+      goal_id="g-1",
+      state="running",
+      text="改登录",
+      plan_version=1,
+      steps=[
+        @client.GoalStep::{
+          step_id: "s1",
+          task_id: "t-1",
+          instruction: "改接口",
+          status: "completed",
+          depends_on: [],
+        },
+        @client.GoalStep::{
+          step_id: "s2",
+          task_id: "",
+          instruction: "改页面",
+          status: "blocked",
+          depends_on: ["s1"],
+        },
+      ],
+    ),
+  )
+  assert_eq(
+    @client.decode_server_event(
+      "{\"type\":\"goal.updated\",\"goalId\":\"g-2\",\"state\":\"planning\"}",
+    ),
+    @client.ServerEvent::GoalUpdated(
+      goal_id="g-2",
+      state="planning",
+      text="",
+      plan_version=0,
+      steps=[],
     ),
   )
 }

@@ -6,6 +6,7 @@ import {
   "MuVirus/backend",
   "MuVirus/config",
   "MuVirus/gateway",
+  "MuVirus/llm",
   "MuVirus/planner",
   "MuVirus/ports",
   "MuVirus/protocol",

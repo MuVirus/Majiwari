@@ -329,3 +329,207 @@ test "submit_plan receipt distinguishes blocked steps" {
   let waiting = tool_plan_accepted("g-1", [root, join])
   assert_true(waiting.contains("等待前置"))
 }
+
+///|
+fn tool_name(tool : Json) -> String {
+  let parsed = @json.parse(tool.stringify()) catch { _ => panic() }
+  match parsed {
+    Json::Object(root) =>
+      match root.get("function") {
+        Some(Json::Object(function)) =>
+          match function.get("name") {
+            Some(Json::String(name)) => name
+            _ => panic()
+          }
+        _ => panic()
+      }
+    _ => panic()
+  }
+}
+
+///|
+/// The default tool set lets the model hand over a goal, never a step graph:
+/// `delegate_task` and `submit_plan` are not offered unless a deployment
+/// explicitly assembles the model planner.
+test "default tool set is delegate_goal, status and cancel" {
+  let names : Array[String] = []
+  for tool in task_tools() {
+    names.push(tool_name(tool))
+  }
+  assert_eq(names, [
+    "delegate_goal", "get_agent_task_status", "cancel_agent_task",
+  ])
+  let with_model_planner : Array[String] = []
+  for tool in task_tools_with_planner(true) {
+    with_model_planner.push(tool_name(tool))
+  }
+  assert_eq(with_model_planner, [
+    "delegate_goal", "get_agent_task_status", "cancel_agent_task", "submit_plan",
+  ])
+}
+
+///|
+test "delegate_goal tool takes only the goal instruction" {
+  let tool = delegate_goal_tool()
+  let parsed = @json.parse(tool.stringify()) catch { _ => panic() }
+  let function = match parsed {
+    Json::Object(root) =>
+      match root.get("function") {
+        Some(Json::Object(function)) => function
+        _ => panic()
+      }
+    _ => panic()
+  }
+  assert_eq(function.get("name"), Some(Json::string("delegate_goal")))
+  let parameters = match function.get("parameters") {
+    Some(Json::Object(parameters)) => parameters
+    _ => panic()
+  }
+  assert_eq(
+    parameters.get("required"),
+    Some(Json::array([Json::string("instruction")])),
+  )
+  let properties = match parameters.get("properties") {
+    Some(Json::Object(properties)) => properties
+    _ => panic()
+  }
+  assert_true(properties.contains("instruction"))
+  assert_false(properties.contains("goal_id"))
+  assert_false(properties.contains("depends_on"))
+  assert_false(properties.contains("steps"))
+}
+
+///|
+/// A terminal goal snapshot must survive a full outbound queue: the gateway
+/// parks it and the writer flushes it once a slot frees, instead of dropping
+/// the last snapshot the client will ever see for that goal.
+async test "a terminal goal snapshot survives a full outbound queue" {
+  let outbound : @aqueue.Queue[@protocol.ServerEvent?] = @aqueue.Queue(
+    kind=Blocking(1),
+  )
+  let flow : SessionFlow = {
+    outbound,
+    session_id: "s-1",
+    sched: @livesched.Scheduler::new("s-1", 4, false),
+    task_graph: true,
+    plan_graph: true,
+    planner: Planner::single(),
+    plan_jobs: @aqueue.Queue(kind=Unbounded),
+    task_seq: Ref(0),
+    plan_timeout_ms: 1000,
+    pending_goals: Ref(Map([])),
+  }
+  let filler = @protocol.ServerEvent::TranscriptFinal(
+    session_id="s-1",
+    role="assistant",
+    text="filler",
+  )
+  outbound.put(Some(filler))
+  let terminal = @protocol.ServerEvent::GoalUpdated(
+    session_id="s-1",
+    goal_id="g-1",
+    state="completed",
+    text="目标",
+    plan_version=1,
+    steps=[],
+  )
+  @livesched.EventSink::emit(flow, terminal)
+  // The queue is still full, so the snapshot waits in its slot rather than
+  // being dropped or blocking the caller.
+  assert_eq(flow.pending_goals.val.get("g-1"), Some(terminal))
+  let first = outbound.try_get() catch { _ => None }
+  assert_eq(first, Some(Some(filler)))
+  // This is what `writer_pump` does after freeing a slot.
+  flush_pending_goals(flow.pending_goals, outbound)
+  assert_true(flow.pending_goals.val.is_empty())
+  let second = outbound.try_get() catch { _ => None }
+  assert_eq(second, Some(Some(terminal)))
+}
+
+///|
+/// Two snapshots of one goal that both miss a full queue must not pile up: the
+/// second replaces the first under the same goal id, so the slot count stays
+/// at one and the writer later sends only the freshest state.
+async test "a repeated full-queue goal snapshot replaces the parked one" {
+  let outbound : @aqueue.Queue[@protocol.ServerEvent?] = @aqueue.Queue(
+    kind=Blocking(1),
+  )
+  let flow : SessionFlow = {
+    outbound,
+    session_id: "s-1",
+    sched: @livesched.Scheduler::new("s-1", 4, false),
+    task_graph: true,
+    plan_graph: true,
+    planner: Planner::single(),
+    plan_jobs: @aqueue.Queue(kind=Unbounded),
+    task_seq: Ref(0),
+    plan_timeout_ms: 1000,
+    pending_goals: Ref(Map([])),
+  }
+  let filler = @protocol.ServerEvent::TranscriptFinal(
+    session_id="s-1",
+    role="assistant",
+    text="filler",
+  )
+  outbound.put(Some(filler))
+  let first = @protocol.ServerEvent::GoalUpdated(
+    session_id="s-1",
+    goal_id="g-1",
+    state="running",
+    text="第一步",
+    plan_version=1,
+    steps=[],
+  )
+  let latest = @protocol.ServerEvent::GoalUpdated(
+    session_id="s-1",
+    goal_id="g-1",
+    state="completed",
+    text="第二步",
+    plan_version=1,
+    steps=[],
+  )
+  @livesched.EventSink::emit(flow, first)
+  @livesched.EventSink::emit(flow, latest)
+  let mut slot_count = 0
+  for _ in flow.pending_goals.val {
+    slot_count += 1
+  }
+  assert_eq(slot_count, 1)
+  assert_eq(flow.pending_goals.val.get("g-1"), Some(latest))
+  // The full queue itself was never touched by the two failed puts.
+  let head = outbound.try_get() catch { _ => None }
+  assert_eq(head, Some(Some(filler)))
+  let empty = outbound.try_get() catch { _ => None }
+  assert_eq(empty, None)
+}
+
+///|
+/// `drain_outbound` frees slots without the writer consuming an item, so it
+/// must flush parked goal snapshots itself; otherwise a quiet session would
+/// leave the last snapshot waiting behind an already-drained queue.
+async test "drain_outbound flushes parked goal snapshots into freed slots" {
+  let outbound : @aqueue.Queue[@protocol.ServerEvent?] = @aqueue.Queue(
+    kind=Blocking(1),
+  )
+  let pending_goals : Ref[Map[String, @protocol.ServerEvent]] = Ref(Map([]))
+  let speech = @protocol.ServerEvent::TranscriptFinal(
+    session_id="s-1",
+    role="assistant",
+    text="cancelled speech",
+  )
+  outbound.put(Some(speech))
+  let snapshot = @protocol.ServerEvent::GoalUpdated(
+    session_id="s-1",
+    goal_id="g-1",
+    state="completed",
+    text="目标",
+    plan_version=1,
+    steps=[],
+  )
+  pending_goals.val.set("g-1", snapshot)
+  drain_outbound(outbound, pending_goals)
+  // The dropped speech freed the only slot and the parked snapshot took it.
+  assert_true(pending_goals.val.is_empty())
+  let flushed = outbound.try_get() catch { _ => None }
+  assert_eq(flushed, Some(Some(snapshot)))
+}

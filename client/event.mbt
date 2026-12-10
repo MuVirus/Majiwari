@@ -13,6 +13,18 @@ pub fn permission_options() -> Array[String] {
 }
 
 ///|
+/// One node of a goal outline. Order is the planner's order; hierarchy comes
+/// from `depends_on`.
+#derive(Eq, Debug)
+pub(all) struct GoalStep {
+  step_id : String
+  task_id : String
+  instruction : String
+  status : String
+  depends_on : Array[String]
+}
+
+///|
 #derive(Eq, Debug)
 pub(all) enum ServerEvent {
   /// The handshake succeeded. `capabilities` is the resolved capability list
@@ -37,6 +49,16 @@ pub(all) enum ServerEvent {
     depends_on~ : Array[String],
     blocked_by~ : Array[String],
     result_ref~ : String,
+    plan_step_id~ : String,
+  )
+  /// A full goal snapshot: replace the whole goal by `goal_id`. `steps` is
+  /// empty while planning. `plan_version` 0 marks a single-step fallback.
+  GoalUpdated(
+    goal_id~ : String,
+    state~ : String,
+    text~ : String,
+    plan_version~ : Int32,
+    steps~ : Array[GoalStep],
   )
   /// Cumulative transcript text for one role. `final` marks the end of a
   /// segment; the next segment starts a new line.
@@ -120,6 +142,29 @@ fn string_array_field(json : Json, key : String) -> Array[String] {
 }
 
 ///|
+fn goal_steps_field(json : Json, key : String) -> Array[GoalStep] {
+  let steps : Array[GoalStep] = []
+  match field(json, key) {
+    Some(Json::Array(items)) =>
+      for item in items {
+        match item {
+          Json::Object(_) =>
+            steps.push(GoalStep::{
+              step_id: string_field(item, "stepId"),
+              task_id: string_field(item, "taskId"),
+              instruction: string_field(item, "instruction"),
+              status: string_field(item, "status"),
+              depends_on: string_array_field(item, "dependsOn"),
+            })
+          _ => ()
+        }
+      }
+    _ => ()
+  }
+  steps
+}
+
+///|
 fn permission_text(json : Json) -> String {
   let operation = string_field(json, "operation")
   let description = string_field(json, "description")
@@ -171,6 +216,15 @@ pub fn decode_server_event(json_text : String) -> ServerEvent {
         depends_on=string_array_field(json, "dependsOn"),
         blocked_by=string_array_field(json, "blockedBy"),
         result_ref=string_field(json, "resultRef"),
+        plan_step_id=string_field(json, "planStepId"),
+      )
+    "goal.updated" =>
+      GoalUpdated(
+        goal_id=string_field(json, "goalId"),
+        state=string_field(json, "state"),
+        text=string_field(json, "text"),
+        plan_version=int_field(json, "planVersion"),
+        steps=goal_steps_field(json, "steps"),
       )
     "permission.request" =>
       PermissionRequest(

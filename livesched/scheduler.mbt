@@ -79,6 +79,14 @@ pub(all) struct Scheduler {
   /// the planner for a revised plan; livesched itself never plans. Unbounded,
   /// so a full runner queue can never drop a stall signal.
   goal_stalls : @aqueue.Queue[String?]
+  /// The last emitted `goal.updated` signature per goal. A full snapshot is
+  /// resent only when the goal state or a step changed, so committing a plan
+  /// does not repeat the same outline once per projected step.
+  goal_snapshots : Ref[Map[String, String]]
+  /// False when the client did not negotiate `realtime.plan-graph`. Goal
+  /// snapshots are then never built or emitted, so the old-client path keeps
+  /// exactly the 0.8.0 event stream and timing.
+  expose_goals : Bool
 }
 
 ///|
@@ -86,6 +94,7 @@ pub fn Scheduler::new(
   session_id : String,
   task_capacity : Int32,
   can_ask : Bool,
+  expose_goals~ : Bool = true,
 ) -> Scheduler {
   {
     session_id,
@@ -103,6 +112,8 @@ pub fn Scheduler::new(
     dirty: Ref(Map([])),
     announcements: @aqueue.Queue(kind=Blocking(64)),
     goal_stalls: @aqueue.Queue(kind=Unbounded),
+    goal_snapshots: Ref(Map([])),
+    expose_goals,
   }
 }
 

@@ -2,7 +2,7 @@
 
 本文件是外部客户端（Web、桌面、CLI、第三方集成）**唯一**可以依赖的承诺清单。未列出的内容——内部模块路径、数据库结构、配置目录里的文件、日志格式——都不是契约，可以随时改变。
 
-状态：`v0.8.0`。之后的协议变更必须升版本并更新此表；项目进度见 [../plan/roadmap.md](../plan/roadmap.md)。
+状态：`v0.9.0`。之后的协议变更必须升版本并更新此表；项目进度见 [../plan/roadmap.md](../plan/roadmap.md)。
 
 范围：当前契约只覆盖实时音频。视频复用同一会话与事件模型，尚未进入契约。
 
@@ -14,7 +14,7 @@
 
 ```json
 {
-  "protocolVersion": "0.8.0",
+  "protocolVersion": "0.9.0",
   "capabilities": ["realtime.audio-in", "realtime.audio-out", "realtime.model-select"],
   "status": "ok",
   "sessions": 1,
@@ -33,6 +33,7 @@
 
 - `sessions` 是当前已准入的客户端会话数，`maxSessions` 是本次进程的并发上限。两者都是聚合值，不包含会话 ID、用户或来源信息。
 - 0.x 阶段的版本策略：patch 是内部修复、不产生 wire 变化；minor 是任何客户端可见变化，包括破坏性移除，迁移路径写在本文件；major 只在宣布稳定 1.0 时升。
+- `v0.9.0` 的迁移：新增服务端事件 `goal.updated`、能力 `realtime.plan-graph`，以及 `task.updated` 的可选 `planStepId`。未声明 `realtime.plan-graph` 的旧客户端完全收不到 `goal.updated`，规划期间只有语音回执，其余行为回到 `v0.8.0`；`planStepId` 是纯增量字段，旧客户端忽略即可，网关始终发送（不按能力省略），这样声明大纲能力但未声明任务图能力的客户端也能把任务正文挂回节点。未知事件仍须忽略，未知能力仍须降级。
 - `v0.8.0` 的迁移：`task.updated` 新增可选的 `goalId`、`dependsOn`、`blockedBy`、`resultRef` 字段和 `blocked` 状态值，并新增能力 `realtime.task-graph`。这是纯增量变更：旧客户端忽略未知字段即可；未声明 `realtime.task-graph` 的客户端不会收到 `blocked`，网关把该状态降级为 `queued` 并清空 `blockedBy`。终态 `completed` / `failed` / `cancelled` 和既有字段语义不变。
 - 客户端按 **能力 ID** 分支，不比较产品版本号。未知能力必须降级，不能崩溃。
 - 未知事件类型必须忽略，不能断开连接。
@@ -47,13 +48,14 @@
 | `realtime.playback-clear` | 服务端可要求客户端停止播放已缓冲音频 | `protocol/codec_test.mbt` |
 | `realtime.task` | 服务端可推送 `task.updated` 背景任务进度 | `gateway/integration_test.mbt` |
 | `realtime.task-graph` | `task.updated` 携带 `goalId`、`dependsOn`、`blockedBy`、`resultRef`，并可报告 `blocked` 前态 | `protocol/codec_test.mbt`、`gateway/integration_test.mbt` |
+| `realtime.plan-graph` | 服务端推送 `goal.updated` 目标状态与全量大纲；步骤状态可直接出现 `blocked`，不要求同时声明 `realtime.task-graph` | `protocol/codec_test.mbt`、`gateway/integration_test.mbt` |
 | `realtime.permission` | 服务端可要求客户端批准后台操作 | `gateway/integration_test.mbt` |
 | `realtime.workspace` | 客户端可在 `session.hello` 中选择 agent 工作目录，并通过 `GET /api/fs/*` 浏览目录 | `gateway/integration_test.mbt` |
 | `realtime.backend` | 客户端可在 `session.hello` 中从 `GET /api/backends` 选择后端 | `gateway/integration_test.mbt` |
 | `realtime.agent-select` | 客户端可在 `session.hello.agent` 中从 `GET /api/backends` 选择 ACP agent profile | `gateway/integration_test.mbt` |
 | `realtime.model-select` | 客户端可在 `session.hello` 中按会话选择实时模型、音色和 ACP 模型 | `protocol/codec_test.mbt`、`gateway/integration_test.mbt` |
 
-事件的 JSON 形状由 `protocol/codec_test.mbt` 锁定（含 `session.hello.agent`、`task.updated` 的 `goalId`/`dependsOn`/`blockedBy`/`resultRef` 与缺省字段降级）；`GET /api/health` 的响应形状（含 `sessions` / `maxSessions`）由 `gateway/gateway_test.mbt` 锁定；token 解析与 `SessionLimiter` 由 `gateway/server_wbtest.mbt` 锁定，超限拒绝对端的行为由 `gateway/integration_test.mbt` 锁定。工作目录的路径解析与目录枚举由 `gateway/server_wbtest.mbt` 锁定，agent id 的校验与 `GET /api/backends` 的 agent 列表由 `gateway/server_wbtest.mbt` 锁定，`GET /api/backends`、`GET /api/fs/roots` 与 `GET /api/fs/list` 的鉴权、响应和错误码由 `gateway/integration_test.mbt` 锁定。默认后端 `acp` 与无 agent 时降级 `none` 由 `cmd/main/main_wbtest.mbt` 和 `gateway/server_wbtest.mbt` 锁定。三个选择字段的编解码（含缺失与空串归一化为未提供）由 `protocol/codec_test.mbt` 锁定，`GET /api/health` 的枚举和未知模型/音色的 `invalid_event` 拒绝由 `gateway/gateway_test.mbt` 与 `gateway/integration_test.mbt` 锁定。
+事件的 JSON 形状由 `protocol/codec_test.mbt` 锁定（含 `session.hello.agent`、`task.updated` 的 `goalId`/`dependsOn`/`blockedBy`/`resultRef`/`planStepId` 与缺省字段降级，以及 `goal.updated` 的全量大纲与缺省字段）；`GET /api/health` 的响应形状（含 `sessions` / `maxSessions`）由 `gateway/gateway_test.mbt` 锁定；token 解析与 `SessionLimiter` 由 `gateway/server_wbtest.mbt` 锁定，超限拒绝对端的行为由 `gateway/integration_test.mbt` 锁定。工作目录的路径解析与目录枚举由 `gateway/server_wbtest.mbt` 锁定，agent id 的校验与 `GET /api/backends` 的 agent 列表由 `gateway/server_wbtest.mbt` 锁定，`GET /api/backends`、`GET /api/fs/roots` 与 `GET /api/fs/list` 的鉴权、响应和错误码由 `gateway/integration_test.mbt` 锁定。默认后端 `acp` 与无 agent 时降级 `none` 由 `cmd/main/main_wbtest.mbt` 和 `gateway/server_wbtest.mbt` 锁定。三个选择字段的编解码（含缺失与空串归一化为未提供）由 `protocol/codec_test.mbt` 锁定，`GET /api/health` 的枚举和未知模型/音色的 `invalid_event` 拒绝由 `gateway/gateway_test.mbt` 与 `gateway/integration_test.mbt` 锁定。
 
 ## 端点
 
@@ -159,8 +161,8 @@
 {
   "type": "session.hello",
   "requestId": "c-1",
-  "protocolVersion": "0.8.0",
-  "capabilities": ["realtime.audio-in", "realtime.audio-out"],
+  "protocolVersion": "0.9.0",
+  "capabilities": ["realtime.audio-in", "realtime.audio-out", "realtime.task-graph", "realtime.plan-graph"],
   "backend": "acp",
   "workspace": "D:\\work\\beta",
   "agent": "codebuddy",
@@ -177,8 +179,8 @@
   "type": "session.ready",
   "requestId": "c-1",
   "sessionId": "s-1",
-  "protocolVersion": "0.8.0",
-  "capabilities": ["realtime.audio-in", "realtime.audio-out"],
+  "protocolVersion": "0.9.0",
+  "capabilities": ["realtime.audio-in", "realtime.audio-out", "realtime.plan-graph"],
   "backend": "acp",
   "workspace": "D:\\work\\beta"
 }
@@ -261,7 +263,8 @@ ACP agent profile 决定启动哪个 agent、用什么命令与模型。选择�
 | `transcript.final` | `role`, `text` | 一段话的最终转写 |
 | `audio.delta` | `data`, `format`, `sampleRate`, `channels` | 一段可播放音频 |
 | `playback.clear` | `reason` | 立即停止播放并丢弃已缓冲音频 |
-| `task.updated` | `taskId`, `status`, `text`, `step`, `goalId`, `dependsOn`, `blockedBy`, `resultRef` | 背景任务进度、目标归属、依赖与结果引用 |
+| `task.updated` | `taskId`, `status`, `text`, `step`, `goalId`, `dependsOn`, `blockedBy`, `resultRef`, `planStepId` | 背景任务进度、目标归属、依赖与结果引用 |
+| `goal.updated` | `goalId`, `state`, `text`, `planVersion`, `steps[]` | 目标状态与全量大纲；`steps[]` 每项含 `stepId`、`taskId`、`instruction`、`status`、`dependsOn` |
 | `permission.request` | `requestId`, `taskId`, `operation`, `description`, `timeoutMs` | 请求批准一次后台操作 |
 | `permission.resolved` | `requestId`, `decision`, `source` | 该请求已有结果，客户端应关闭等待界面 |
 | `error` | `code`, `message`, `retryable` | 可恢复或不可恢复错误 |
@@ -297,6 +300,27 @@ ACP agent profile 决定启动哪个 agent、用什么命令与模型。选择�
 同一个 `taskId` 先收到一条 `blocked` 或 `queued`，再收到若干 `running`，最后收到一个终态。前置全部 `completed` 时任务从 `blocked` 提升为 `queued`；任一前置 `failed` 或 `cancelled` 时，它的所有直接与间接下游从 `blocked` 直接变为 `cancelled`，不会执行，也不会有结果播报。已经 `running` 的兄弟分支按自己的终态收尾。`cancelled` 是终态：它只出现一次，之后该 `taskId` 不再有任何更新。`running` 的 `text`/`step` 更新按固定节奏合并推送（每秒至多一条），客户端不能假设每个后端增量都对应一条事件。客户端应在 `running` 时显示进度，但不能把增量 `text` 当作最终答案。`task.updated` 只是进度展示。
 
 一个会话可以同时执行多个任务。同时执行中的任务数由部署配置限制（默认 `2`），超出的任务保持 `queued`，前面的任务结束后自动开始。互不依赖的任务彼此独立：取消一个不影响其他任务，一个失败也不影响其他任务；带依赖的任务按前置状态放行或级联取消。由 `gateway/integration_test.mbt` 的“two tasks run concurrently”、“a dependent task waits for its prerequisite and receives its result”、“a failed prerequisite cancels its downstream without running it” 锁定。
+
+`goal.updated` 是目标级全量快照，只发送给声明了 `realtime.plan-graph` 的客户端；未声明的客户端收不到任何目标事件，行为回到 `v0.8.0`。客户端按 `goalId` 整份替换，与 `transcript.partial` 的整行替换同一语义。`steps` 的顺序是规划顺序，层级由 `dependsOn` 推导，不额外发送 `depth`；步骤的 `status` 复用 `task.updated` 的稳定 token，因此可以直接出现 `blocked`，不要求客户端同时声明 `realtime.task-graph`。
+
+`goal.updated` 的 `state` 是稳定 token：
+
+| `state` | 含义 |
+| --- | --- |
+| `planning` | 目标已受理，Plan 尚未产出；`steps` 为空，客户端只显示“规划中” |
+| `planned` | Plan 已入表或退化为单步；`steps` 为完整大纲，根步骤已排队或等待前置 |
+| `running` | 至少一个步骤正在执行 |
+| `completed` | 全部步骤 `completed` |
+| `failed` | 至少一个步骤 `failed`，且没有步骤被取消 |
+| `cancelled` | 任一 `cancelled` 步骤优先聚合为 `cancelled`；用户取消规划中的目标时也为 `cancelled` |
+
+`planVersion` 是显式 Plan 的 revision，从 `1` 起；单步退化或由任务临时投影出的隐式视图为 `0`，客户端不需要为退化路径特判。步骤的 `taskId` 在投影成任务前为空字符串，投影后指向 `task.updated.taskId`；`instruction` 是截断摘要，只用于展示，正文仍以 `task.updated.text` 为准。
+
+`task.updated` 的 `planStepId` 把任务正文挂回大纲节点，客户端用 `goalId` + `planStepId` 关联两层视图。它是增量字段，网关始终发送（不按能力省略）：声明 `realtime.plan-graph` 但未声明 `realtime.task-graph` 的客户端同样需要它，而旧客户端会忽略未知字段。规划中取消目标后不再提交迟到的 Plan，也不会产生新任务。
+
+`goal.updated` 是状态而不是语音：下行队列满时网关保留该目标最新一份快照，writer 腾出空位后补发，终态快照不会因背压丢失。由 `gateway/server_wbtest.mbt` 的“a terminal goal snapshot survives a full outbound queue” 锁定。
+
+由 `protocol/codec_test.mbt` 的 goal/schema 测试与 `gateway/integration_test.mbt` 的“goal.updated reports planning, outline, running, and completion”、“an old client never receives goal.updated”、“a degraded goal emits a one-step outline with planVersion 0” 锁定；`livesched/plan_wbtest.mbt` 锁定终态聚合（含 `cancelled` 优先于 `failed`）。
 
 `delegate_task` 受理后，网关立即让实时模型回一句简短的受理确认；任务完成后，网关再以一个新的语音轮次播报结果。因此最终答案通常出现在 `task.updated(status=completed)` 之后的 `audio.delta` / `transcript.final` 中，而不是受理那一轮。任务失败时同样会有一个语音轮次说明原因；用户显式取消导致 `cancelled` 时不再播报。客户端不能假设受理确认和最终结果是同一个回复。
 

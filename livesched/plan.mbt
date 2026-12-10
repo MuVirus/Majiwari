@@ -15,6 +15,10 @@ pub(all) struct GoalRecord {
   goal_id : String
   instruction : String
   mut plans : Array[@ports.Plan]
+  /// Internal goal state: `planning`, `planned`, `running`, `completed`,
+  /// `failed`, or `cancelled`. `planning` means the goal record exists but no
+  /// task has been created yet. Not exposed on the wire in this phase.
+  mut status : String
   /// Task ids of the latest revision, one per step, in step order. A skipped
   /// replan step keeps the id of the task it reuses.
   mut task_ids : Array[String]
@@ -68,6 +72,7 @@ pub fn TaskStore::ensure_goal(
     goal_id,
     instruction,
     plans: [],
+    status: "planned",
     task_ids: [],
     stalled: false,
     user_stopped: false,
@@ -151,6 +156,7 @@ pub fn TaskStore::record_plan(
     Some(record) => {
       record.plans.push(plan)
       record.task_ids = task_ids
+      record.status = "planned"
       // A new revision revives the goal for the next stall report.
       record.stalled = false
     }
@@ -160,6 +166,7 @@ pub fn TaskStore::record_plan(
         goal_id,
         instruction,
         plans: [plan],
+        status: "planned",
         task_ids,
         stalled: false,
         user_stopped: false,
@@ -223,6 +230,272 @@ fn TaskStore::project_goal_plan(
   } else {
     Some(@ports.Plan::{ goal_id, revision: 0, steps, })
   }
+}
+
+///|
+/// Create a goal that is waiting for a background plan. No task exists yet and
+/// no revision is stored, so `current_plan` projects an empty view until the
+/// plan is committed or the goal degrades to one step.
+pub fn TaskStore::begin_planning(
+  self : TaskStore,
+  goal_id : String,
+  instruction : String,
+) -> Unit {
+  if goal_id == "" {
+    return
+  }
+  let key = goal_key(goal_id, "")
+  if self.goals.val.contains(key) {
+    return
+  }
+  let record : GoalRecord = {
+    key,
+    goal_id,
+    instruction,
+    plans: [],
+    status: "planning",
+    task_ids: [],
+    stalled: false,
+    user_stopped: false,
+  }
+  self.goals.val.set(key, record)
+  self.goal_order.val.push(key)
+}
+
+///|
+/// The internal state of a goal, or `None` when the id names no goal. A
+/// standalone `delegate_task` has no goal label and is never returned.
+pub fn TaskStore::goal_status(self : TaskStore, goal_id : String) -> String? {
+  if goal_id == "" {
+    return None
+  }
+  for entry in self.goals.val {
+    if entry.1.goal_id == goal_id {
+      return Some(entry.1.status)
+    }
+  }
+  None
+}
+
+///|
+/// Move a planning goal to `planned` once its plan was committed or it degraded
+/// to a single task. A cancelled goal keeps its terminal state.
+pub fn TaskStore::mark_goal_planned(self : TaskStore, goal_id : String) -> Unit {
+  for entry in self.goals.val {
+    if entry.1.goal_id == goal_id && entry.1.status == "planning" {
+      entry.1.status = "planned"
+    }
+  }
+}
+
+///|
+/// Mark a planning goal as failed when its plan cannot be committed and the
+/// single-step fallback cannot be admitted either.
+pub fn TaskStore::mark_goal_failed(self : TaskStore, goal_id : String) -> Unit {
+  for entry in self.goals.val {
+    if entry.1.goal_id == goal_id && entry.1.status == "planning" {
+      entry.1.status = "failed"
+    }
+  }
+}
+
+///|
+/// Cancel a goal that is still planning. Returns `true` when the goal was
+/// waiting for a plan, so the caller can report the stop. A late plan is
+/// discarded by the planner pump after it rechecks the goal state.
+pub fn TaskStore::cancel_planning_goal(
+  self : TaskStore,
+  goal_id : String,
+) -> Bool {
+  if goal_id == "" {
+    return false
+  }
+  for entry in self.goals.val {
+    if entry.1.goal_id == goal_id && entry.1.status == "planning" {
+      entry.1.status = "cancelled"
+      entry.1.user_stopped = true
+      return true
+    }
+  }
+  false
+}
+
+///|
+/// The most recently accepted goal with a non-empty id.
+pub fn TaskStore::latest_goal_id(self : TaskStore) -> String? {
+  let order = self.goal_order.val
+  let mut index = order.length() - 1
+  while index >= 0 {
+    match self.goals.val.get(order[index]) {
+      Some(record) => if record.goal_id != "" { return Some(record.goal_id) }
+      None => ()
+    }
+    index = index - 1
+  }
+  None
+}
+
+///|
+/// The most recent goal that is still waiting for a plan.
+pub fn TaskStore::latest_planning_goal(self : TaskStore) -> String? {
+  let order = self.goal_order.val
+  let mut index = order.length() - 1
+  while index >= 0 {
+    match self.goals.val.get(order[index]) {
+      Some(record) =>
+        if record.goal_id != "" && record.status == "planning" {
+          return Some(record.goal_id)
+        }
+      None => ()
+    }
+    index = index - 1
+  }
+  None
+}
+
+///|
+/// Recompute a goal's state from its tasks after a lifecycle transition.
+///
+/// `planning` and a user-requested `cancelled` are terminal for this function:
+/// a plan must finish before tasks exist, and a stopped goal must never look
+/// alive again. While any task runs the goal is `running`; while tasks are
+/// still queued or blocked it stays `planned`; once every task is terminal it
+/// aggregates to `cancelled`, then `failed`, then `completed`.
+pub fn TaskStore::refresh_goal_status(
+  self : TaskStore,
+  goal_id : String,
+) -> Unit {
+  if goal_id == "" {
+    return
+  }
+  let mut record : GoalRecord? = None
+  for entry in self.goals.val {
+    if entry.1.goal_id == goal_id {
+      record = Some(entry.1)
+    }
+  }
+  let record = match record {
+    Some(record) => record
+    None => return
+  }
+  if record.status == "planning" || record.status == "cancelled" {
+    return
+  }
+  let mut tasks = 0
+  let mut running = false
+  let mut unfinished = false
+  let mut cancelled = false
+  let mut failed = false
+  for task_id in self.task_order.val {
+    match self.tasks.val.get(task_id) {
+      Some(task) =>
+        if task.goal_id == goal_id {
+          tasks = tasks + 1
+          match task.status {
+            "running" => running = true
+            "completed" => ()
+            "failed" => failed = true
+            "cancelled" => cancelled = true
+            _ => unfinished = true
+          }
+        }
+      None => ()
+    }
+  }
+  if tasks == 0 {
+    return
+  }
+  if running {
+    record.status = "running"
+    return
+  }
+  if unfinished {
+    record.status = "planned"
+    return
+  }
+  if cancelled {
+    record.status = "cancelled"
+  } else if failed {
+    record.status = "failed"
+  } else {
+    record.status = "completed"
+  }
+}
+
+///|
+/// Emit the goal's full outline when its state or any step changed.
+///
+/// `goal.updated` is a snapshot, not a delta, so the client replaces the whole
+/// goal by id. Committing a plan emits one `task.updated` per step; this
+/// signature check keeps that from repeating an identical outline once per
+/// step. The gateway filters this event for clients that did not negotiate
+/// `realtime.plan-graph`; livesched itself has no transport knowledge.
+pub async fn Scheduler::emit_goal_updated(
+  self : Scheduler,
+  sink : &EventSink,
+  goal_id : String,
+) -> Unit {
+  if goal_id == "" || !self.expose_goals {
+    return
+  }
+  let state = match self.store.goal_status(goal_id) {
+    Some(state) => state
+    None => return
+  }
+  let plan_version = self.store.explicit_revision(goal_id)
+  let text = truncate_text(self.store.goal_instruction(goal_id), 200)
+  let steps : Array[@protocol.GoalStep] = []
+  let mut signature = state + "|" + plan_version.to_string()
+  match self.store.current_plan(goal_id) {
+    Some(plan) =>
+      for step in plan.steps {
+        let task_id = match self.store.plan_step_task(goal_id, step.step_id) {
+          Some(task_id) => task_id
+          None => ""
+        }
+        // A step without a projected task has not started; `queued` is the
+        // contract's pre-start task token, so no `pending` value is invented.
+        let status = if task_id == "" {
+          "queued"
+        } else {
+          match self.store.task_status(task_id) {
+            Some(status) => status
+            None => "queued"
+          }
+        }
+        steps.push(@protocol.GoalStep::{
+          step_id: step.step_id,
+          task_id,
+          instruction: truncate_text(step.instruction, 200),
+          status,
+          depends_on: step.depends_on,
+        })
+        signature = signature +
+          "|" +
+          step.step_id +
+          ":" +
+          task_id +
+          ":" +
+          status +
+          ":" +
+          step.depends_on.join(",")
+      }
+    None => ()
+  }
+  if self.goal_snapshots.val.get(goal_id) == Some(signature) {
+    return
+  }
+  self.goal_snapshots.val.set(goal_id, signature)
+  sink.emit(
+    @protocol.ServerEvent::GoalUpdated(
+      session_id=self.session_id,
+      goal_id~,
+      state~,
+      text~,
+      plan_version~,
+      steps~,
+    ),
+  )
 }
 
 ///|

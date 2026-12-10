@@ -360,11 +360,35 @@ struct TestPlanner {
   stalled_plans : Array[@ports.Plan]
   replies : Array[@ports.Plan?]
   mut reply_index : Int32
+  /// Goals handed to `plan`, and one reply per call.
+  plans : Array[@ports.Goal]
+  plan_replies : Array[Result[@ports.Plan, String]]
+  mut plan_index : Int32
 }
 
 ///|
 fn TestPlanner::new() -> TestPlanner {
-  { replans: [], stalled_plans: [], replies: [], reply_index: 0, }
+  {
+    replans: [],
+    stalled_plans: [],
+    replies: [],
+    reply_index: 0,
+    plans: [],
+    plan_replies: [],
+    plan_index: 0,
+  }
+}
+
+///|
+pub impl @ports.PlannerPort for TestPlanner with fn plan(self, goal) {
+  self.plans.push(goal)
+  let index = self.plan_index
+  self.plan_index = index + 1
+  if index < self.plan_replies.length() {
+    self.plan_replies[index]
+  } else {
+    Err("no plan configured")
+  }
 }
 
 ///|
@@ -392,6 +416,19 @@ fn test_planner(recorder : TestPlanner) -> @gateway.Planner {
       @ports.PlannerPort::replan(recorder, goal, plan, statuses)
     },
     normalize=fn(plan) { Ok(plan) },
+  )
+}
+
+///|
+/// A planner double that also supplies a background `plan` source, used by
+/// `delegate_goal` tests. `normalize` stays off so `submit_plan` is not
+/// registered, matching the default deployment.
+fn test_planner_with_plan(recorder : TestPlanner) -> @gateway.Planner {
+  @gateway.Planner::new(
+    replan=async fn(goal, plan, statuses) {
+      @ports.PlannerPort::replan(recorder, goal, plan, statuses)
+    },
+    plan=async fn(goal) { @ports.PlannerPort::plan(recorder, goal) },
   )
 }
 
@@ -493,6 +530,49 @@ async fn hello_with_task_graph(ws : @websocket.Conn) -> Unit {
 }
 
 ///|
+/// Handshake as a client that negotiated the goal outline. It deliberately
+/// does not declare `realtime.task-graph`: `realtime.plan-graph` carries the
+/// outline's dependency semantics on its own.
+async fn hello_with_plan_graph(ws : @websocket.Conn) -> Unit {
+  send_client(
+    ws,
+    @protocol.ClientEvent::Hello(
+      request_id="c-1",
+      protocol_version=@protocol.protocol_version,
+      capabilities=[
+        @protocol.capability_audio_in, @protocol.capability_audio_out, @protocol.capability_text_in,
+        @protocol.capability_interrupt, @protocol.capability_task, @protocol.capability_plan_graph,
+        @protocol.capability_permission,
+      ],
+      backend="",
+      workspace="",
+      agent="",
+      realtime_model=None,
+      realtime_voice=None,
+      acp_model=None,
+    ),
+  )
+}
+
+///|
+/// Read one event with a short bound, so a drain test does not wait the full
+/// five seconds of `read_event` at the end of the stream.
+async fn read_event_within(
+  ws : @websocket.Conn,
+  timeout_ms : Int32,
+) -> @protocol.ServerEvent? {
+  let raw = try
+    @async.with_timeout_opt(timeout_ms) <| () => { ws.recv().text.read_all() }
+  catch {
+    _ => return None
+  }
+  match raw {
+    None => None
+    Some(text) => @protocol.decode_server_event(text) catch { _ => None }
+  }
+}
+
+///|
 /// Fetch `url` and decode the body as UTF-8, returning the response status
 /// alongside the text. `@http.get_text` is gone; the current client exposes
 /// `get` plus `MessageBody::text`.
@@ -527,6 +607,7 @@ async fn with_gateway_backend(
   max_running_tasks? : Int32,
   max_tasks_per_session? : Int32,
   progress_announce_ms? : Int32,
+  plan_timeout_ms? : Int32,
   planner? : @gateway.Planner,
 ) -> Unit {
   let server = @http.Server(@socket.Addr::parse("127.0.0.1:0"))
@@ -551,6 +632,10 @@ async fn with_gateway_backend(
     Some(value) => value
     None => @gateway.default_progress_announce_ms
   }
+  let plan_timeout = match plan_timeout_ms {
+    Some(value) => value
+    None => 20000
+  }
   @async.with_task_group() <| group => {
     group.spawn_bg(no_wait=true) <| () => {
       match backend {
@@ -564,6 +649,7 @@ async fn with_gateway_backend(
             max_running_tasks=runners,
             max_tasks_per_session=tasks,
             progress_announce_ms=announce,
+            plan_timeout_ms=plan_timeout,
             planner~,
           )
         None =>
@@ -575,6 +661,7 @@ async fn with_gateway_backend(
             max_running_tasks=runners,
             max_tasks_per_session=tasks,
             progress_announce_ms=announce,
+            plan_timeout_ms=plan_timeout,
             planner~,
           )
       }
@@ -2565,6 +2652,7 @@ async test "interrupt drain keeps a terminal task.updated already queued" {
         depends_on=[],
         blocked_by=[],
         result_ref="",
+        plan_step_id="",
       ),
     )
     // Finishing the task makes the scheduler emit a terminal task.updated
@@ -2632,6 +2720,7 @@ async test "interrupt drain keeps a blocked task.updated already queued" {
         depends_on=["t-1"],
         blocked_by=["t-1"],
         result_ref="",
+        plan_step_id="",
       ),
     )
     // Let the provider pump forward all of the above into the outbound queue,
@@ -3563,4 +3652,815 @@ async test "hello rejects a voice not allowed for the selected model" {
     selections=test_selection_catalog(),
   )
   assert_eq(provider.model, "")
+}
+
+///|
+fn goal_id_from(result : String) -> String {
+  let parsed = @json.parse(result) catch { _ => panic() }
+  match parsed {
+    Json::Object(map) =>
+      match map.get("goal_id") {
+        Some(Json::String(value)) => value
+        _ => panic()
+      }
+    _ => panic()
+  }
+}
+
+///|
+/// `delegate_goal` returns a receipt before any plan exists, then the
+/// background planner commits the graph and the tasks run in dependency order.
+async test "delegate_goal accepts and plans in the background" {
+  let provider = FakeProvider::new()
+  let backend = FakeBackend::new()
+  let recorder = TestPlanner::new()
+  recorder.plan_replies.push(
+    Ok(@ports.Plan::{
+      goal_id: "ignored",
+      revision: 1,
+      steps: [
+        { step_id: "s1", instruction: "改接口", depends_on: [], },
+        { step_id: "s2", instruction: "改页面", depends_on: ["s1"], },
+      ],
+    }),
+  )
+  let planner = test_planner_with_plan(recorder)
+  with_gateway_backend(provider, Some(backend), planner~, async fn(ws) {
+    hello_with_task_graph(ws)
+    let _ = read_event(ws)
+    provider.push_tool_call(
+      "call-1", "delegate_goal", "{\"instruction\":\"改登录\"}",
+    )
+    for _ in 0..<80 {
+      if provider.tool_results.length() >= 1 {
+        break
+      }
+      @async.sleep(10)
+    }
+    assert_true(provider.tool_results[0].1.contains("accepted"))
+    assert_true(provider.tool_results[0].1.contains("规划"))
+    let goal_id = goal_id_from(provider.tool_results[0].1)
+    assert_true(goal_id.has_prefix("g-"))
+    for _ in 0..<80 {
+      if backend.submitted.length() >= 1 {
+        break
+      }
+      @async.sleep(10)
+    }
+    assert_eq(backend.submitted[0], "改接口")
+    // The join step is blocked until its prerequisite completes, then runs
+    // with the upstream result injected.
+    for _ in 0..<80 {
+      if backend.submitted.length() >= 2 {
+        break
+      }
+      @async.sleep(10)
+    }
+    assert_eq(backend.submitted.length(), 2)
+    assert_true(backend.submitted[1].contains("改页面"))
+    assert_eq(recorder.plans.length(), 1)
+    assert_eq(recorder.plans[0].goal_id, goal_id)
+  })
+}
+
+///|
+/// A `realtime.plan-graph` client sees the goal from acceptance: planning with
+/// no steps, then a full outline with task ids and dependencies, then step
+/// refreshes through the terminal aggregate.
+async test "goal.updated reports planning, outline, running, and completion" {
+  let provider = FakeProvider::new()
+  let backend = FakeBackend::new()
+  let recorder = TestPlanner::new()
+  recorder.plan_replies.push(
+    Ok(@ports.Plan::{
+      goal_id: "ignored",
+      revision: 1,
+      steps: [
+        { step_id: "s1", instruction: "改接口", depends_on: [], },
+        { step_id: "s2", instruction: "改页面", depends_on: ["s1"], },
+      ],
+    }),
+  )
+  let planner = test_planner_with_plan(recorder)
+  with_gateway_backend(provider, Some(backend), planner~, async fn(ws) {
+    hello_with_plan_graph(ws)
+    let _ = read_event(ws)
+    provider.push_tool_call(
+      "call-1", "delegate_goal", "{\"instruction\":\"改登录\"}",
+    )
+    for _ in 0..<80 {
+      if provider.tool_results.length() >= 1 {
+        break
+      }
+      @async.sleep(10)
+    }
+    let goal_id = goal_id_from(provider.tool_results[0].1)
+    let mut planning = false
+    let mut outline = false
+    let mut running = false
+    let mut completed = false
+    for _ in 0..<200 {
+      match read_event(ws) {
+        Some(
+          @protocol.ServerEvent::GoalUpdated(
+            goal_id=event_goal,
+            state~,
+            plan_version~,
+            steps~,
+            ..
+          ),
+        ) =>
+          if event_goal == goal_id {
+            match state {
+              "planning" => {
+                planning = true
+                assert_eq(steps.length(), 0)
+              }
+              "planned" | "running" => {
+                if !outline {
+                  outline = true
+                  assert_eq(plan_version, 1)
+                  assert_eq(steps.length(), 2)
+                  assert_eq(steps[0].step_id, "s1")
+                  assert_eq(steps[1].step_id, "s2")
+                  assert_true(steps[0].task_id != "")
+                  assert_true(steps[1].task_id != "")
+                  assert_eq(steps[1].depends_on, ["s1"])
+                  assert_eq(steps[1].status, "blocked")
+                }
+                if state == "running" {
+                  running = true
+                }
+              }
+              "completed" => {
+                completed = true
+                assert_eq(plan_version, 1)
+                assert_eq(steps.length(), 2)
+                assert_eq(steps[0].status, "completed")
+                assert_eq(steps[1].status, "completed")
+              }
+              _ => ()
+            }
+          }
+        Some(_) => ()
+        None => break
+      }
+      if completed {
+        break
+      }
+    }
+    assert_true(planning)
+    assert_true(outline)
+    assert_true(running)
+    assert_true(completed)
+  })
+}
+
+///|
+/// A client that did not negotiate `realtime.plan-graph` keeps the 0.8.0
+/// behavior: no `goal.updated` at all, while task progress is unchanged.
+async test "an old client never receives goal.updated" {
+  let provider = FakeProvider::new()
+  let backend = FakeBackend::new()
+  let recorder = TestPlanner::new()
+  recorder.plan_replies.push(
+    Ok(@ports.Plan::{
+      goal_id: "ignored",
+      revision: 1,
+      steps: [{ step_id: "s1", instruction: "一步", depends_on: [], }],
+    }),
+  )
+  let planner = test_planner_with_plan(recorder)
+  with_gateway_backend(provider, Some(backend), planner~, async fn(ws) {
+    hello_with_task_graph(ws)
+    let _ = read_event(ws)
+    provider.push_tool_call(
+      "call-1", "delegate_goal", "{\"instruction\":\"改登录\"}",
+    )
+    for _ in 0..<80 {
+      if provider.tool_results.length() >= 1 {
+        break
+      }
+      @async.sleep(10)
+    }
+    for _ in 0..<120 {
+      if backend.submitted.length() >= 1 {
+        break
+      }
+      @async.sleep(10)
+    }
+    let mut saw_goal = false
+    for _ in 0..<40 {
+      match read_event_within(ws, 200) {
+        Some(@protocol.ServerEvent::GoalUpdated(..)) => saw_goal = true
+        Some(_) => ()
+        None => break
+      }
+    }
+    assert_false(saw_goal)
+  })
+}
+
+///|
+/// A one-step fallback is a normal outline with `planVersion` 0, so a client
+/// needs no special case for a goal that could not be planned.
+async test "a degraded goal emits a one-step outline with planVersion 0" {
+  let provider = FakeProvider::new()
+  let backend = FakeBackend::new()
+  with_gateway_backend(provider, Some(backend), async fn(ws) {
+    hello_with_plan_graph(ws)
+    let _ = read_event(ws)
+    provider.push_tool_call(
+      "call-1", "delegate_goal", "{\"instruction\":\"查一下天气\"}",
+    )
+    for _ in 0..<80 {
+      if provider.tool_results.length() >= 1 {
+        break
+      }
+      @async.sleep(10)
+    }
+    let goal_id = goal_id_from(provider.tool_results[0].1)
+    let mut saw_step = false
+    for _ in 0..<80 {
+      match read_event(ws) {
+        Some(
+          @protocol.ServerEvent::GoalUpdated(
+            goal_id=event_goal,
+            state~,
+            plan_version~,
+            steps~,
+            ..
+          ),
+        ) =>
+          if event_goal == goal_id && state != "planning" {
+            assert_eq(plan_version, 0)
+            assert_eq(steps.length(), 1)
+            assert_eq(steps[0].step_id, steps[0].task_id)
+            saw_step = true
+          }
+        Some(_) => ()
+        None => break
+      }
+      if saw_step {
+        break
+      }
+    }
+    assert_true(saw_step)
+  })
+}
+
+///|
+/// Without a text model the goal is still accepted and degrades to one task;
+/// the outline has a single step and `planVersion` 0.
+async test "delegate_goal degrades to one task without a planner" {
+  let provider = FakeProvider::new()
+  let backend = FakeBackend::new()
+  with_gateway_backend(provider, Some(backend), async fn(ws) {
+    hello_with_task_graph(ws)
+    let _ = read_event(ws)
+    provider.push_tool_call(
+      "call-1", "delegate_goal", "{\"instruction\":\"查一下天气\"}",
+    )
+    for _ in 0..<80 {
+      if provider.tool_results.length() >= 1 {
+        break
+      }
+      @async.sleep(10)
+    }
+    let goal_id = goal_id_from(provider.tool_results[0].1)
+    // Without a planner the receipt must not claim planning started.
+    assert_true(provider.tool_results[0].1.contains("直接执行"))
+    assert_true(!provider.tool_results[0].1.contains("正在规划"))
+    for _ in 0..<80 {
+      if backend.submitted.length() >= 1 {
+        break
+      }
+      @async.sleep(10)
+    }
+    assert_eq(backend.submitted, ["查一下天气"])
+    provider.push_tool_call(
+      "call-2",
+      "get_agent_task_status",
+      "{\"task_id\":\"" + goal_id + "\"}",
+    )
+    for _ in 0..<80 {
+      if provider.tool_results.length() >= 2 {
+        break
+      }
+      @async.sleep(10)
+    }
+    let status = provider.tool_results[1].1
+    assert_true(status.contains("\"planVersion\":0"))
+    assert_true(status.contains("\"stepId\""))
+    assert_true(status.contains("\"goal\""))
+  })
+}
+
+///|
+/// Cancelling a goal that is still planning stops it: the late plan is
+/// discarded and no task reaches the backend.
+async test "cancelling a planning goal discards the late plan" {
+  let provider = FakeProvider::new()
+  let backend = FakeBackend::new()
+  let planner = @gateway.Planner::new(
+    replan=fn(_goal, _plan, _statuses) { Ok(None) },
+    plan=async fn(_goal) {
+      @async.sleep(300)
+      Ok(@ports.Plan::{
+        goal_id: "g-1",
+        revision: 1,
+        steps: [{ step_id: "s1", instruction: "不该执行", depends_on: [], }],
+      })
+    },
+  )
+  with_gateway_backend(provider, Some(backend), planner~, async fn(ws) {
+    hello_with_plan_graph(ws)
+    let _ = read_event(ws)
+    provider.push_tool_call(
+      "call-1", "delegate_goal", "{\"instruction\":\"不要开始\"}",
+    )
+    for _ in 0..<80 {
+      if provider.tool_results.length() >= 1 {
+        break
+      }
+      @async.sleep(10)
+    }
+    let goal_id = goal_id_from(provider.tool_results[0].1)
+    provider.push_tool_call(
+      "call-2",
+      "cancel_agent_task",
+      "{\"task_id\":\"" + goal_id + "\"}",
+    )
+    for _ in 0..<80 {
+      if provider.tool_results.length() >= 2 {
+        break
+      }
+      @async.sleep(10)
+    }
+    assert_true(provider.tool_results[1].1.contains("已取消"))
+    let mut saw_cancelled = false
+    for _ in 0..<60 {
+      match read_event(ws) {
+        Some(@protocol.ServerEvent::GoalUpdated(goal_id=event_goal, state~, ..)) =>
+          if event_goal == goal_id && state == "cancelled" {
+            saw_cancelled = true
+          }
+        Some(_) => ()
+        None => break
+      }
+      if saw_cancelled {
+        break
+      }
+    }
+    assert_true(saw_cancelled)
+    @async.sleep(450)
+    assert_eq(backend.submitted, [])
+    provider.push_tool_call(
+      "call-3",
+      "get_agent_task_status",
+      "{\"task_id\":\"" + goal_id + "\"}",
+    )
+    for _ in 0..<80 {
+      if provider.tool_results.length() >= 3 {
+        break
+      }
+      @async.sleep(10)
+    }
+    assert_true(provider.tool_results[2].1.contains("cancelled"))
+  })
+}
+
+///|
+/// A goal is queryable while it is still planning: the status tool reports the
+/// goal state and an empty outline before any task exists.
+async test "a planning goal is visible to the status tool" {
+  let provider = FakeProvider::new()
+  let backend = FakeBackend::new()
+  let planner = @gateway.Planner::new(
+    replan=fn(_goal, _plan, _statuses) { Ok(None) },
+    plan=async fn(_goal) {
+      @async.sleep(250)
+      Ok(@ports.Plan::{
+        goal_id: "g-1",
+        revision: 1,
+        steps: [{ step_id: "s1", instruction: "一步", depends_on: [], }],
+      })
+    },
+  )
+  with_gateway_backend(provider, Some(backend), planner~, async fn(ws) {
+    hello_with_task_graph(ws)
+    let _ = read_event(ws)
+    provider.push_tool_call(
+      "call-1", "delegate_goal", "{\"instruction\":\"慢慢规划\"}",
+    )
+    for _ in 0..<80 {
+      if provider.tool_results.length() >= 1 {
+        break
+      }
+      @async.sleep(10)
+    }
+    let goal_id = goal_id_from(provider.tool_results[0].1)
+    provider.push_tool_call(
+      "call-2",
+      "get_agent_task_status",
+      "{\"task_id\":\"" + goal_id + "\"}",
+    )
+    for _ in 0..<80 {
+      if provider.tool_results.length() >= 2 {
+        break
+      }
+      @async.sleep(10)
+    }
+    let status = provider.tool_results[1].1
+    assert_true(status.contains("\"status\":\"planning\""))
+    assert_true(status.contains("\"steps\":[]"))
+    for _ in 0..<80 {
+      if backend.submitted.length() >= 1 {
+        break
+      }
+      @async.sleep(10)
+    }
+    assert_eq(backend.submitted, ["一步"])
+  })
+}
+
+///|
+/// A no-argument cancel has no task to stop while a goal is still planning, so
+/// it must cancel the goal itself. The pump's recheck then discards the late
+/// plan instead of executing it.
+async test "a no-argument cancel stops a planning goal" {
+  let provider = FakeProvider::new()
+  let backend = FakeBackend::new()
+  let planner = @gateway.Planner::new(
+    replan=fn(_goal, _plan, _statuses) { Ok(None) },
+    plan=async fn(_goal) {
+      @async.sleep(300)
+      Ok(@ports.Plan::{
+        goal_id: "g-1",
+        revision: 1,
+        steps: [{ step_id: "s1", instruction: "不该执行", depends_on: [], }],
+      })
+    },
+  )
+  with_gateway_backend(provider, Some(backend), planner~, async fn(ws) {
+    hello_with_task_graph(ws)
+    let _ = read_event(ws)
+    provider.push_tool_call(
+      "call-1", "delegate_goal", "{\"instruction\":\"不要开始\"}",
+    )
+    for _ in 0..<80 {
+      if provider.tool_results.length() >= 1 {
+        break
+      }
+      @async.sleep(10)
+    }
+    let goal_id = goal_id_from(provider.tool_results[0].1)
+    provider.push_tool_call("call-2", "cancel_agent_task", "{}")
+    for _ in 0..<80 {
+      if provider.tool_results.length() >= 2 {
+        break
+      }
+      @async.sleep(10)
+    }
+    assert_true(provider.tool_results[1].1.contains("已取消"))
+    assert_true(provider.tool_results[1].1.contains(goal_id))
+    @async.sleep(450)
+    assert_eq(backend.submitted, [])
+    provider.push_tool_call(
+      "call-3",
+      "get_agent_task_status",
+      "{\"task_id\":\"" + goal_id + "\"}",
+    )
+    for _ in 0..<80 {
+      if provider.tool_results.length() >= 3 {
+        break
+      }
+      @async.sleep(10)
+    }
+    assert_true(provider.tool_results[2].1.contains("\"status\":\"cancelled\""))
+  })
+}
+
+///|
+/// A planner error degrades the goal to one task through the same admission
+/// path as a normal task, so the user still gets work done.
+async test "a failed plan degrades the goal to one task" {
+  let provider = FakeProvider::new()
+  let backend = FakeBackend::new()
+  let planner = @gateway.Planner::new(
+    replan=fn(_goal, _plan, _statuses) { Ok(None) },
+    plan=fn(_goal) { Err("text model down") },
+  )
+  with_gateway_backend(provider, Some(backend), planner~, async fn(ws) {
+    hello_with_task_graph(ws)
+    let _ = read_event(ws)
+    provider.push_tool_call(
+      "call-1", "delegate_goal", "{\"instruction\":\"整包执行\"}",
+    )
+    for _ in 0..<80 {
+      if provider.tool_results.length() >= 1 {
+        break
+      }
+      @async.sleep(10)
+    }
+    let goal_id = goal_id_from(provider.tool_results[0].1)
+    assert_true(provider.tool_results[0].1.contains("规划将在后台进行"))
+    for _ in 0..<80 {
+      if backend.submitted.length() >= 1 {
+        break
+      }
+      @async.sleep(10)
+    }
+    assert_eq(backend.submitted, ["整包执行"])
+    provider.push_tool_call(
+      "call-2",
+      "get_agent_task_status",
+      "{\"task_id\":\"" + goal_id + "\"}",
+    )
+    for _ in 0..<80 {
+      if provider.tool_results.length() >= 2 {
+        break
+      }
+      @async.sleep(10)
+    }
+    let status = provider.tool_results[1].1
+    assert_true(status.contains("\"planVersion\":0"))
+    assert_true(status.contains("\"stepId\""))
+  })
+}
+
+///|
+/// A planner that never returns is bounded by the gateway, so the goal cannot
+/// stay in `planning` forever: it degrades to one task.
+async test "a timed-out plan degrades the goal to one task" {
+  let provider = FakeProvider::new()
+  let backend = FakeBackend::new()
+  let planner = @gateway.Planner::new(
+    replan=fn(_goal, _plan, _statuses) { Ok(None) },
+    plan=async fn(_goal) {
+      @async.sleep(400)
+      Ok(@ports.Plan::{
+        goal_id: "g-1",
+        revision: 1,
+        steps: [{ step_id: "s1", instruction: "太慢", depends_on: [], }],
+      })
+    },
+  )
+  with_gateway_backend(provider, Some(backend), planner~, plan_timeout_ms=100, async fn(
+    ws,
+  ) {
+    hello_with_task_graph(ws)
+    let _ = read_event(ws)
+    provider.push_tool_call(
+      "call-1", "delegate_goal", "{\"instruction\":\"整包执行\"}",
+    )
+    for _ in 0..<80 {
+      if provider.tool_results.length() >= 1 {
+        break
+      }
+      @async.sleep(10)
+    }
+    for _ in 0..<200 {
+      if backend.submitted.length() >= 1 {
+        break
+      }
+      @async.sleep(10)
+    }
+    assert_eq(backend.submitted, ["整包执行"])
+  })
+}
+
+///|
+/// A plan that fails graph validation (here a duplicate step id) is rejected
+/// atomically and the goal degrades instead of leaving a half-accepted graph.
+async test "a rejected plan degrades the goal to one task" {
+  let provider = FakeProvider::new()
+  let backend = FakeBackend::new()
+  let planner = @gateway.Planner::new(
+    replan=fn(_goal, _plan, _statuses) { Ok(None) },
+    plan=fn(_goal) {
+      Ok(@ports.Plan::{
+        goal_id: "g-1",
+        revision: 1,
+        steps: [
+          { step_id: "dup", instruction: "A", depends_on: [], },
+          { step_id: "dup", instruction: "B", depends_on: [], },
+        ],
+      })
+    },
+  )
+  with_gateway_backend(provider, Some(backend), planner~, async fn(ws) {
+    hello_with_task_graph(ws)
+    let _ = read_event(ws)
+    provider.push_tool_call(
+      "call-1", "delegate_goal", "{\"instruction\":\"整包执行\"}",
+    )
+    for _ in 0..<80 {
+      if provider.tool_results.length() >= 1 {
+        break
+      }
+      @async.sleep(10)
+    }
+    for _ in 0..<80 {
+      if backend.submitted.length() >= 1 {
+        break
+      }
+      @async.sleep(10)
+    }
+    assert_eq(backend.submitted, ["整包执行"])
+  })
+}
+
+///|
+/// Interrupting speech is not cancelling work: a goal in `planning` keeps
+/// planning, and its plan still commits and runs.
+async test "an interrupt during planning keeps the goal planning" {
+  let provider = FakeProvider::new()
+  let backend = FakeBackend::new()
+  let planner = @gateway.Planner::new(
+    replan=fn(_goal, _plan, _statuses) { Ok(None) },
+    plan=async fn(_goal) {
+      @async.sleep(400)
+      Ok(@ports.Plan::{
+        goal_id: "g-1",
+        revision: 1,
+        steps: [{ step_id: "s1", instruction: "一步", depends_on: [], }],
+      })
+    },
+  )
+  with_gateway_backend(provider, Some(backend), planner~, async fn(ws) {
+    hello_with_task_graph(ws)
+    let _ = read_event(ws)
+    provider.push_tool_call(
+      "call-1", "delegate_goal", "{\"instruction\":\"慢慢规划\"}",
+    )
+    for _ in 0..<80 {
+      if provider.tool_results.length() >= 1 {
+        break
+      }
+      @async.sleep(10)
+    }
+    let goal_id = goal_id_from(provider.tool_results[0].1)
+    send_client(ws, @protocol.ClientEvent::Interrupt)
+    provider.push_tool_call(
+      "call-2",
+      "get_agent_task_status",
+      "{\"task_id\":\"" + goal_id + "\"}",
+    )
+    for _ in 0..<80 {
+      if provider.tool_results.length() >= 2 {
+        break
+      }
+      @async.sleep(10)
+    }
+    assert_true(provider.tool_results[1].1.contains("\"status\":\"planning\""))
+    for _ in 0..<200 {
+      if backend.submitted.length() >= 1 {
+        break
+      }
+      @async.sleep(10)
+    }
+    assert_eq(backend.submitted, ["一步"])
+  })
+}
+
+///|
+/// One pump serves the session, so plans run one at a time. A later goal stays
+/// `planning` while the earlier one is planned, then runs its own plan.
+async test "goals are planned one at a time" {
+  let provider = FakeProvider::new()
+  let backend = FakeBackend::new()
+  let order : Ref[Array[String]] = Ref([])
+  let planner = @gateway.Planner::new(
+    replan=fn(_goal, _plan, _statuses) { Ok(None) },
+    plan=async fn(goal) {
+      order.val.push("start:" + goal.goal_id)
+      @async.sleep(300)
+      order.val.push("end:" + goal.goal_id)
+      Ok(@ports.Plan::{
+        goal_id: goal.goal_id,
+        revision: 1,
+        steps: [
+          { step_id: "s1", instruction: goal.instruction, depends_on: [], },
+        ],
+      })
+    },
+  )
+  with_gateway_backend(provider, Some(backend), planner~, async fn(ws) {
+    hello_with_task_graph(ws)
+    let _ = read_event(ws)
+    provider.push_tool_call(
+      "call-1", "delegate_goal", "{\"instruction\":\"第一件事\"}",
+    )
+    for _ in 0..<80 {
+      if provider.tool_results.length() >= 1 {
+        break
+      }
+      @async.sleep(10)
+    }
+    provider.push_tool_call(
+      "call-2", "delegate_goal", "{\"instruction\":\"第二件事\"}",
+    )
+    for _ in 0..<80 {
+      if provider.tool_results.length() >= 2 {
+        break
+      }
+      @async.sleep(10)
+    }
+    let second_goal = goal_id_from(provider.tool_results[1].1)
+    provider.push_tool_call(
+      "call-3",
+      "get_agent_task_status",
+      "{\"task_id\":\"" + second_goal + "\"}",
+    )
+    for _ in 0..<80 {
+      if provider.tool_results.length() >= 3 {
+        break
+      }
+      @async.sleep(10)
+    }
+    assert_true(provider.tool_results[2].1.contains("\"status\":\"planning\""))
+    for _ in 0..<200 {
+      if backend.submitted.length() >= 2 {
+        break
+      }
+      @async.sleep(10)
+    }
+    assert_eq(backend.submitted, ["第一件事", "第二件事"])
+    assert_eq(order.val, ["start:g-1", "end:g-1", "start:g-2", "end:g-2"])
+  })
+}
+
+///|
+/// When even the single-step fallback cannot get an admission slot, the goal
+/// is marked failed and the user is told why through the failure announcement
+/// path instead of the goal disappearing silently.
+async test "a degraded goal without a slot is announced as failed" {
+  let provider = FakeProvider::new()
+  let backend = FakeBackend::new()
+  backend.hold = true
+  with_gateway_backend(
+    provider,
+    Some(backend),
+    max_running_tasks=1,
+    max_tasks_per_session=1,
+    async fn(ws) {
+      hello_with_task_graph(ws)
+      let _ = read_event(ws)
+      provider.push_tool_call(
+        "call-1", "delegate_task", "{\"instruction\":\"占用名额\"}",
+      )
+      for _ in 0..<80 {
+        if provider.tool_results.length() >= 1 {
+          break
+        }
+        @async.sleep(10)
+      }
+      // Let the only runner take the first task and block on its gate, so the
+      // next task occupies the last admission slot.
+      @async.sleep(80)
+      provider.push_tool_call(
+        "call-2", "delegate_task", "{\"instruction\":\"排满队列\"}",
+      )
+      for _ in 0..<80 {
+        if provider.tool_results.length() >= 2 {
+          break
+        }
+        @async.sleep(10)
+      }
+      provider.push_tool_call(
+        "call-3", "delegate_goal", "{\"instruction\":\"挤不进去\"}",
+      )
+      for _ in 0..<80 {
+        if provider.tool_results.length() >= 3 {
+          break
+        }
+        @async.sleep(10)
+      }
+      let goal_id = goal_id_from(provider.tool_results[2].1)
+      for _ in 0..<120 {
+        if provider.background_results.length() >= 1 {
+          break
+        }
+        @async.sleep(10)
+      }
+      assert_true(provider.background_results.length() >= 1)
+      assert_true(provider.background_results[0].contains("无法开始执行"))
+      provider.push_tool_call(
+        "call-4",
+        "get_agent_task_status",
+        "{\"task_id\":\"" + goal_id + "\"}",
+      )
+      for _ in 0..<80 {
+        if provider.tool_results.length() >= 4 {
+          break
+        }
+        @async.sleep(10)
+      }
+      assert_true(provider.tool_results[3].1.contains("\"status\":\"failed\""))
+      // Release the held tasks so the session can shut down cleanly.
+      backend.gate("t-1").put(())
+      backend.gate("t-2").put(())
+    },
+  )
 }

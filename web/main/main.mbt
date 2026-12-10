@@ -408,6 +408,10 @@ fn handle_message(model : Model, emit : Emit[Msg], text : String) -> Cmd {
       }
       @cmd.none
     }
+    @client.ServerEvent::GoalUpdated(goal_id~, state~, ..) => {
+      add_log(model, "goal \{goal_id} \{state}")
+      @cmd.none
+    }
     @client.ServerEvent::PermissionRequest(timeout_ms~, ..) => {
       add_log(model, "permission requested: \{model.permission_text}")
       model.permission_started_ms = now_ms()
@@ -490,11 +494,7 @@ fn connect_socket(emit : Emit[Msg]) -> Cmd {
 
 ///|
 fn hello(model : Model) -> Json {
-  let capabilities = [
-    "realtime.audio-in", "realtime.audio-out", "realtime.text-in", "realtime.interrupt",
-    "realtime.playback-clear", "realtime.task", "realtime.task-graph", "realtime.permission",
-    "realtime.workspace", "realtime.backend", "realtime.agent-select",
-  ]
+  let capabilities = @client.base_capabilities()
   if model.model_select_supported {
     capabilities.push("realtime.model-select")
   }

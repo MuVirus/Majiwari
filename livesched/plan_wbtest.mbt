@@ -768,4 +768,130 @@ async test "a replan revision skips terminal steps and keeps the rest" {
     }
     None => fail("the new step must be registered")
   }
+  // The latest snapshot replaces the whole outline with revision 2: the old
+  // three-step view is gone, the reused step keeps its task, and the new step
+  // carries the freshly allocated one.
+  let mut latest_version = -1
+  let mut latest_steps : Array[@protocol.GoalStep] = []
+  for event in sink.events.val {
+    match event {
+      @protocol.ServerEvent::GoalUpdated(plan_version~, steps~, ..) => {
+        latest_version = plan_version
+        latest_steps = steps
+      }
+      _ => ()
+    }
+  }
+  assert_eq(latest_version, 2)
+  assert_eq(latest_steps.length(), 2)
+  assert_eq(latest_steps[0].step_id, "c")
+  assert_eq(latest_steps[0].task_id, "t-1")
+  assert_eq(latest_steps[0].status, "completed")
+  assert_eq(latest_steps[1].step_id, "d")
+  assert_eq(latest_steps[1].task_id, "t-4")
+  assert_eq(latest_steps[1].status, "queued")
+}
+
+///|
+/// The northbound goal view starts empty while planning, then repeats the full
+/// outline as steps change and aggregates the terminal state.
+async test "goal.updated covers planning, outline, and failed aggregation" {
+  let sink = RecordingSink::new()
+  let sched = Scheduler::new("s-1", 8, true)
+  sched.store.begin_planning("g-1", "先改接口，再改页面")
+  sched.emit_goal_updated(sink as &EventSink, "g-1")
+  let plan : @ports.Plan = {
+    goal_id: "g-1",
+    revision: 1,
+    steps: [
+      { step_id: "s1", instruction: "改接口", depends_on: [], },
+      { step_id: "s2", instruction: "改页面", depends_on: [], },
+    ],
+  }
+  match
+    sched.accept_plan(
+      sink as &EventSink,
+      "g-1",
+      "先改接口，再改页面",
+      plan,
+      ["t-1", "t-2"],
+    ) {
+    Ok(_) => ()
+    Err(message) => fail("a valid plan must be accepted: " + message)
+  }
+  let mut planning = false
+  let mut planned = false
+  for event in sink.events.val {
+    match event {
+      @protocol.ServerEvent::GoalUpdated(state~, plan_version~, steps~, ..) =>
+        match state {
+          "planning" => {
+            planning = true
+            assert_eq(steps.length(), 0)
+          }
+          "planned" => {
+            planned = true
+            assert_eq(plan_version, 1)
+            assert_eq(steps.length(), 2)
+            assert_eq(steps[1].task_id, "t-2")
+          }
+          _ => ()
+        }
+      _ => ()
+    }
+  }
+  assert_true(planning)
+  assert_true(planned)
+  sched.task_updated(sink as &EventSink, "t-1", "failed", "boom", "")
+  sched.task_updated(sink as &EventSink, "t-2", "completed", "done", "")
+  let mut failed = false
+  for event in sink.events.val {
+    match event {
+      @protocol.ServerEvent::GoalUpdated(state~, steps~, ..) =>
+        if state == "failed" {
+          failed = true
+          assert_eq(steps.length(), 2)
+          assert_eq(steps[0].status, "failed")
+          assert_eq(steps[1].status, "completed")
+        }
+      _ => ()
+    }
+  }
+  assert_true(failed)
+}
+
+///|
+/// `cancelled` outranks `failed` when both appear: a user stop must not be
+/// reported as a failure, even if a sibling already failed.
+async test "goal.updated aggregates cancelled over failed" {
+  let sink = RecordingSink::new()
+  let sched = Scheduler::new("s-1", 8, true)
+  let plan : @ports.Plan = {
+    goal_id: "g-1",
+    revision: 1,
+    steps: [
+      { step_id: "s1", instruction: "改接口", depends_on: [], },
+      { step_id: "s2", instruction: "改页面", depends_on: [], },
+    ],
+  }
+  match
+    sched.accept_plan(sink as &EventSink, "g-1", "目标", plan, ["t-1", "t-2"]) {
+    Ok(_) => ()
+    Err(message) => fail("a valid plan must be accepted: " + message)
+  }
+  sched.task_updated(sink as &EventSink, "t-1", "failed", "boom", "")
+  sched.task_updated(sink as &EventSink, "t-2", "cancelled", "", "")
+  let mut aggregated = false
+  for event in sink.events.val {
+    match event {
+      @protocol.ServerEvent::GoalUpdated(state~, steps~, ..) =>
+        if state == "cancelled" {
+          aggregated = true
+          assert_eq(steps[0].status, "failed")
+          assert_eq(steps[1].status, "cancelled")
+        }
+      _ => ()
+    }
+  }
+  assert_true(aggregated)
 }

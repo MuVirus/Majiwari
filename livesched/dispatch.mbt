@@ -35,6 +35,17 @@ pub async fn Scheduler::task_updated(
     if is_terminal_status(status) || status == "blocked" {
       self.advance_dependents(sink)
     }
+    // The goal view is derived from its tasks; refresh after cascades so a
+    // terminal transition is reflected in the goal state in the same step.
+    match self.store.tasks.val.get(task_id) {
+      Some(record) => {
+        self.store.refresh_goal_status(record.goal_id)
+        if self.expose_goals {
+          self.emit_goal_updated(sink, record.goal_id)
+        }
+      }
+      None => ()
+    }
     if is_terminal_status(status) {
       // Cascades have finished, so a goal with no active task left is now
       // stalled. The gateway consumes the signal; livesched never replans.
@@ -98,6 +109,7 @@ async fn Scheduler::task_updated_raw(
           depends_on=record.depends_on,
           blocked_by=self.blocked_by(record),
           result_ref=record.result_ref,
+          plan_step_id=record.plan_step_id,
         ),
       )
       true
@@ -304,6 +316,23 @@ pub async fn Scheduler::cancel_json(
         already_cancelled.set(task_id, true)
       }
     }
+    // A goal that has not produced a task yet is stopped at the goal level; a
+    // late plan is discarded instead of creating work the user just cancelled.
+    let cancelled_goals : Array[Json] = []
+    for key in self.store.goal_order.val {
+      match self.store.goals.val.get(key) {
+        Some(record) =>
+          if record.goal_id != "" && record.status == "planning" {
+            if self.store.cancel_planning_goal(record.goal_id) {
+              cancelled_goals.push(Json::string(record.goal_id))
+              if self.expose_goals {
+                self.emit_goal_updated(sink, record.goal_id)
+              }
+            }
+          }
+        None => ()
+      }
+    }
     let running : Array[String] = []
     for task_id in self.store.task_order.val {
       match self.store.tasks.val.get(task_id) {
@@ -345,12 +374,32 @@ pub async fn Scheduler::cancel_json(
         }
       None => ()
     }
+    // Nothing was actually stopped: report it instead of claiming a cancel of
+    // zero items.
+    if cancelled.is_empty() && cancelled_goals.is_empty() {
+      return Json::object({
+        "status": Json::string("none"),
+        "cancelled": Json::array([]),
+        "goals": Json::array([]),
+        "message": Json::string(
+          "没有正在执行、排队中或规划中的目标可以取消。",
+        ),
+      }).stringify()
+    }
+    let message = if cancelled_goals.is_empty() {
+      "已取消 " + cancelled.length().to_string() + " 项任务。"
+    } else {
+      "已取消 " +
+      cancelled.length().to_string() +
+      " 项任务、" +
+      cancelled_goals.length().to_string() +
+      " 个目标。"
+    }
     return Json::object({
       "status": Json::string("ok"),
       "cancelled": Json::array(cancelled),
-      "message": Json::string(
-        "已取消 " + cancelled.length().to_string() + " 项任务。",
-      ),
+      "goals": Json::array(cancelled_goals),
+      "message": Json::string(message),
     }).stringify()
   }
   let target = match tool_string_arg(args, "task_id") {
@@ -359,20 +408,61 @@ pub async fn Scheduler::cancel_json(
   }
   match target {
     None =>
-      Json::object({
-        "status": Json::string("none"),
-        "message": Json::string(
-          "没有正在执行或排队中的任务可以取消。",
-        ),
-      }).stringify()
+      // No task exists, so the only thing a no-argument cancel can stop is a
+      // goal still waiting for its plan. Cancel it for real: the pump rechecks
+      // the goal state, so a late plan is discarded instead of executed.
+      match self.store.latest_planning_goal() {
+        Some(goal_id) =>
+          if self.store.cancel_planning_goal(goal_id) {
+            if self.expose_goals {
+              self.emit_goal_updated(sink, goal_id)
+            }
+            Json::object({
+              "status": Json::string("ok"),
+              "goal_id": Json::string(goal_id),
+              "message": Json::string(
+                "目标 " + goal_id + " 已取消，不再规划。",
+              ),
+            }).stringify()
+          } else {
+            Json::object({
+              "status": Json::string("none"),
+              "message": Json::string(
+                "没有正在执行或排队中的任务可以取消。",
+              ),
+            }).stringify()
+          }
+        None =>
+          Json::object({
+            "status": Json::string("none"),
+            "message": Json::string(
+              "没有正在执行或排队中的任务可以取消。",
+            ),
+          }).stringify()
+      }
     Some(task_id) =>
       match self.store.tasks.val.get(task_id) {
         None =>
-          Json::object({
-            "status": Json::string("not_found"),
-            "task_id": Json::string(task_id),
-            "message": Json::string("没有找到任务 " + task_id + "。"),
-          }).stringify()
+          // A goal id is not a task id. While the goal is still planning it is
+          // the only thing to stop; a late plan is discarded by the pump.
+          if self.store.cancel_planning_goal(task_id) {
+            if self.expose_goals {
+              self.emit_goal_updated(sink, task_id)
+            }
+            Json::object({
+              "status": Json::string("ok"),
+              "goal_id": Json::string(task_id),
+              "message": Json::string(
+                "目标 " + task_id + " 已取消，不再规划。",
+              ),
+            }).stringify()
+          } else {
+            Json::object({
+              "status": Json::string("not_found"),
+              "task_id": Json::string(task_id),
+              "message": Json::string("没有找到任务 " + task_id + "。"),
+            }).stringify()
+          }
         Some(record) =>
           if record.status == "running" ||
             record.status == "queued" ||
@@ -429,8 +519,9 @@ fn background_progress_text(record : TaskRecord) -> String {
 }
 
 ///|
-/// Ask the model to explain a failed background task honestly.
-fn background_failure_text(message : String) -> String {
+/// Ask the model to explain a failed background task honestly. Public so the
+/// gateway can reuse the same wording when a goal fails before any task exists.
+pub fn background_failure_text(message : String) -> String {
   "任务失败。请如实、简短地告诉用户失败原因，不要编造成功。\n\n原因：\n" +
   message
 }
@@ -600,6 +691,7 @@ pub async fn Scheduler::progress_flusher(
                 depends_on=record.depends_on,
                 blocked_by=self.blocked_by(record),
                 result_ref=record.result_ref,
+                plan_step_id=record.plan_step_id,
               ),
             )
           }

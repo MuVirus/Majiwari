@@ -12,7 +12,7 @@ preferred_target = "native"
 
 supported_targets = "native"
 
-description = "Planner port implementation: submit_plan normalization and replan"
+description = "Planner implementations: text-model planning and submit_plan normalization"
 
 import {
   "MuVirus/ports@0.1.1",

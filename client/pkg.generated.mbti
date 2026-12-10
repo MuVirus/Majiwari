@@ -15,6 +15,8 @@ pub fn base64_decode(String) -> Bytes
 
 pub fn base64_encode(Bytes) -> String
 
+pub fn base_capabilities() -> Array[String]
+
 pub fn copy_state(ClientState) -> ClientState
 
 pub fn decode_server_event(String) -> ServerEvent
@@ -34,6 +36,8 @@ pub fn encode_task_cancel(task_id~ : String) -> @json.Json?
 pub fn encode_text_input(text~ : String) -> @json.Json
 
 pub fn envelope_to_string(@json.Json) -> String
+
+pub fn find_goal(ClientState, String) -> GoalEntry?
 
 pub fn find_task(ClientState, String) -> TaskEntry?
 
@@ -66,6 +70,7 @@ pub(all) struct ClientState {
   mut realtime_voice : String
   mut acp_model : String
   mut tasks : Array[TaskEntry]
+  mut goals : Array[GoalEntry]
   mut transcript : Array[TranscriptEntry]
   mut permission : PermissionState?
   mut events : Array[String]
@@ -81,6 +86,33 @@ pub(all) enum ConnectionStatus {
 }
 
 #derive(Eq, @debug.Debug)
+pub(all) struct GoalEntry {
+  goal_id : String
+  state : String
+  text : String
+  plan_version : Int32
+  steps : Array[GoalStepEntry]
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct GoalStep {
+  step_id : String
+  task_id : String
+  instruction : String
+  status : String
+  depends_on : Array[String]
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct GoalStepEntry {
+  step_id : String
+  task_id : String
+  instruction : String
+  status : String
+  depends_on : Array[String]
+}
+
+#derive(Eq, @debug.Debug)
 pub(all) struct PermissionState {
   id : String
   text : String
@@ -91,7 +123,8 @@ pub(all) struct PermissionState {
 #derive(Eq, @debug.Debug)
 pub(all) enum ServerEvent {
   Ready(session_id~ : String, capabilities~ : Array[String], backend~ : String, workspace~ : String)
-  TaskUpdated(task_id~ : String, status~ : String, step~ : String, text~ : String, goal_id~ : String, depends_on~ : Array[String], blocked_by~ : Array[String], result_ref~ : String)
+  TaskUpdated(task_id~ : String, status~ : String, step~ : String, text~ : String, goal_id~ : String, depends_on~ : Array[String], blocked_by~ : Array[String], result_ref~ : String, plan_step_id~ : String)
+  GoalUpdated(goal_id~ : String, state~ : String, text~ : String, plan_version~ : Int32, steps~ : Array[GoalStep])
   TextDelta(role~ : String, text~ : String, is_final~ : Bool)
   PermissionRequest(id~ : String, text~ : String, timeout_ms~ : Int32, options~ : Array[String])
   PermissionResolved(id~ : String, decision~ : String, source~ : String)
@@ -112,6 +145,7 @@ pub(all) struct TaskEntry {
   depends_on : Array[String]
   blocked_by : Array[String]
   result_ref : String
+  plan_step_id : String
 }
 
 #derive(Eq, @debug.Debug)

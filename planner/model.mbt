@@ -1,32 +1,10 @@
 ///|
-/// The model planner: the realtime model builds a plan through `submit_plan`,
-/// so this implementation never decomposes a goal itself. It only supplies the
-/// `replan` half of the port; `submit_plan` normalization is `normalize_plan`
-/// below, and `delegate_task` never reaches a planner at all.
-pub struct ModelPlanner {
-  marker : Unit
-}
-
-///|
-pub fn ModelPlanner::new() -> ModelPlanner {
-  { marker: (), }
-}
-
-///|
-/// Delegated work is an implicit projection of its tasks, not a one-step Plan:
-/// this implementation only normalizes and checks `submit_plan` graphs and
-/// never plans a `delegate_task`.
-pub impl @ports.PlannerPort for ModelPlanner with fn replan(
-  _self,
-  _goal,
-  _plan,
-  _statuses,
-) {
-  Ok(None)
-}
-
-///|
 /// Normalize a plan and reject an illegal graph before acceptance.
+///
+/// `submit_plan` is a library/test-only acceptance path: the shipped binary
+/// (`cmd/main`) injects `TextPlanner` and never registers a normalizer, so the
+/// gateway's `submit_plan` tool is unavailable there. This function is still
+/// the shape check that path (and `TextPlanner`) uses.
 ///
 /// The check is purely structural: step ids are trimmed, duplicate dependencies
 /// are removed, and a missing revision becomes 1. It rejects empty plans,

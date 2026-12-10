@@ -49,6 +49,36 @@ test "task progress upserts one entry per task id" {
 }
 
 ///|
+test "goal snapshots replace the whole goal and link tasks by plan step" {
+  let state = @client.initial_state()
+  feed(
+    state, "{\"type\":\"goal.updated\",\"goalId\":\"g-1\",\"state\":\"planning\",\"text\":\"改登录\",\"planVersion\":1,\"steps\":[]}",
+  )
+  let goal = @client.find_goal(state, "g-1").unwrap()
+  assert_eq(goal.state, "planning")
+  assert_eq(goal.steps.length(), 0)
+  feed(
+    state, "{\"type\":\"goal.updated\",\"goalId\":\"g-1\",\"state\":\"planned\",\"text\":\"改登录\",\"planVersion\":1,\"steps\":[{\"stepId\":\"s1\",\"taskId\":\"t-1\",\"instruction\":\"改接口\",\"status\":\"queued\",\"dependsOn\":[]},{\"stepId\":\"s2\",\"taskId\":\"t-2\",\"instruction\":\"改页面\",\"status\":\"blocked\",\"dependsOn\":[\"s1\"]}]}",
+  )
+  let goal = @client.find_goal(state, "g-1").unwrap()
+  assert_eq(goal.state, "planned")
+  assert_eq(goal.steps.length(), 2)
+  assert_eq(goal.steps[1].status, "blocked")
+  assert_eq(goal.steps[1].depends_on, ["s1"])
+  feed(
+    state, "{\"type\":\"task.updated\",\"taskId\":\"t-2\",\"status\":\"running\",\"text\":\"\",\"goalId\":\"g-1\",\"planStepId\":\"s2\"}",
+  )
+  assert_eq(@client.find_task(state, "t-2").unwrap().plan_step_id, "s2")
+  feed(
+    state, "{\"type\":\"goal.updated\",\"goalId\":\"g-1\",\"state\":\"planned\",\"text\":\"改登录\",\"planVersion\":0,\"steps\":[{\"stepId\":\"t-9\",\"taskId\":\"t-9\",\"instruction\":\"整包\",\"status\":\"queued\",\"dependsOn\":[]}]}",
+  )
+  let goal = @client.find_goal(state, "g-1").unwrap()
+  assert_eq(goal.plan_version, 0)
+  assert_eq(goal.steps.length(), 1)
+  assert_eq(goal.steps[0].step_id, "t-9")
+}
+
+///|
 test "permission request sets a pending prompt and resolve clears it" {
   let state = @client.initial_state()
   feed(

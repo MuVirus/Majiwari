@@ -10,9 +10,18 @@ test "hello sends the current protocol version and backend" {
     agent=None,
   ).stringify()
   assert_true(wire.contains("\"type\":\"session.hello\""))
-  assert_true(wire.contains("\"protocolVersion\":\"0.8.0\""))
+  assert_true(
+    wire.contains("\"protocolVersion\":\"" + @protocol.protocol_version + "\""),
+  )
   assert_true(wire.contains("\"backend\":\"acp\""))
   assert_true(wire.contains("\"workspace\":\"/work\""))
+}
+
+///|
+test "the client core declares the plan graph capability" {
+  assert_true(
+    @client.base_capabilities().contains(@protocol.capability_plan_graph),
+  )
 }
 
 ///|

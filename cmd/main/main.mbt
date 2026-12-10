@@ -123,7 +123,7 @@ async fn agent_catalog(
 }
 
 ///|
-let default_instructions : String = "You are a concise voice assistant. Answer in one short sentence. When the user asks you to actually do something, call delegate_task instead of pretending to do it; call the tool before answering. The tool result may say the work was accepted, not finished: in that case tell the user briefly that you are working on it and do not claim it is done. A later background result will arrive as a system notice; report its actual outcome. If the user asks how that work is going, call get_agent_task_status instead of guessing. If the user asks you to stop it, call cancel_agent_task."
+let default_instructions : String = "You are a concise voice assistant. Answer in one short sentence. When the user asks you to actually do something, call delegate_goal instead of pretending to do it; call the tool before answering. The tool result only means the goal was accepted: follow its wording about whether it is being planned or will run directly, and do not claim it is done. A later background result will arrive as a system notice; report its actual outcome. If the user asks how that work is going, call get_agent_task_status instead of guessing. If the user asks you to stop it, call cancel_agent_task."
 
 ///|
 /// Gateway entry point.
@@ -451,17 +451,34 @@ async fn main {
       })
     }
   }
-  // The model planner is the default. Planning is not on the acceptance path:
-  // `delegate_task` registers a task directly and `submit_plan` only normalizes
-  // its arguments, so there is no separate single-step fallback.
-  let model_planner = @planner.ModelPlanner::new()
-  let replan_goal : @gateway.ReplanFactory = async fn(goal, plan, statuses) {
-    @ports.PlannerPort::replan(model_planner, goal, plan, statuses)
+  // The text planner is the default: a goal is accepted, planned in the
+  // background by an OpenAI-compatible text model, and only then projected into
+  // tasks. When the base URL or model is missing there is no text model, so
+  // every goal degrades to one task instead of waiting for a timeout.
+  let llm_base_url = loaded.get_or("LLM_BASE_URL", "")
+  let llm_model = loaded.get_or("LLM_MODEL", "")
+  let llm_api_key = loaded.get_or("LLM_API_KEY", "")
+  let planner = if llm_base_url != "" && llm_model != "" {
+    let client = @llm.ChatClient::new(
+      base_url=llm_base_url,
+      api_key=llm_api_key,
+      model=llm_model,
+    )
+    let text_planner = @planner.TextPlanner::new(client as &@ports.LlmPort)
+    let plan_goal : @gateway.PlanFactory = async fn(goal) {
+      @ports.PlannerPort::plan(text_planner, goal)
+    }
+    let replan_goal : @gateway.ReplanFactory = async fn(goal, plan, statuses) {
+      @ports.PlannerPort::replan(text_planner, goal, plan, statuses)
+    }
+    println("[gateway] planner=text model=" + llm_model)
+    @gateway.Planner::new(replan=replan_goal, plan=plan_goal)
+  } else {
+    println(
+      "[gateway] LLM_BASE_URL and LLM_MODEL are not set; goals run as one step",
+    )
+    @gateway.Planner::single()
   }
-  let planner = @gateway.Planner::new(
-    replan=replan_goal,
-    normalize=@planner.normalize_plan,
-  )
   @gateway.run_gateway(
     bind,
     open_provider,

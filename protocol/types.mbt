@@ -4,7 +4,7 @@
 /// While 0.x: patch is an internal fix with no wire change; minor is any
 /// client-visible change, including breaking removals (migration documented in
 /// `docs/contract/`); major is reserved for a stable 1.0.
-pub let protocol_version : String = "0.8.0"
+pub let protocol_version : String = "0.9.0"
 
 ///|
 /// Capability IDs are the only stable feature check for clients.
@@ -35,6 +35,12 @@ pub let capability_task : String = "realtime.task"
 /// `task.updated` carries goal grouping, prerequisite ids, and a result
 /// reference, and may report the `blocked` pre-queue status.
 pub let capability_task_graph : String = "realtime.task-graph"
+
+///|
+/// The gateway reports the goal and its outline (`goal.updated`). The outline
+/// carries step dependencies, so a client with this capability may see the
+/// `blocked` step status without also declaring `realtime.task-graph`.
+pub let capability_plan_graph : String = "realtime.plan-graph"
 
 ///|
 /// The gateway asks the client to approve a backend action and waits for an
@@ -70,8 +76,8 @@ pub fn all_capabilities() -> Array[String] {
   [
     capability_session, capability_audio_in, capability_audio_out, capability_text_in,
     capability_interrupt, capability_playback_clear, capability_task, capability_task_graph,
-    capability_permission, capability_workspace, capability_backend, capability_agent_select,
-    capability_model_select,
+    capability_plan_graph, capability_permission, capability_workspace, capability_backend,
+    capability_agent_select, capability_model_select,
   ]
 }
 
@@ -194,6 +200,21 @@ pub extend ClientEvent with Eq::{not_equal, equal}
 pub extend ClientEvent with @moonbitlang/core/debug.Debug::{to_repr}
 
 ///|
+/// One node of a goal outline in `goal.updated`. `status` reuses the
+/// `task.updated` status tokens. Array order is the planner's order; the
+/// hierarchy is derived from `depends_on`, so no depth is sent.
+#derive(Eq, Debug)
+pub(all) struct GoalStep {
+  step_id : String
+  /// The task projected from this step, or `""` before projection.
+  task_id : String
+  /// Truncated instruction summary, for display only.
+  instruction : String
+  status : String
+  depends_on : Array[String]
+}
+
+///|
 /// An event sent by the gateway over `WS /api/realtime`.
 #derive(Eq, Debug)
 pub(all) enum ServerEvent {
@@ -231,7 +252,8 @@ pub(all) enum ServerEvent {
   /// means no dependency. `blocked_by` lists the prerequisites that have not
   /// completed yet, and is empty when the task is not blocked. `result_ref`
   /// points at a terminal result (`task:<task_id>`) and is empty until the
-  /// task completes.
+  /// task completes. `plan_step_id` links the task back to its outline node in
+  /// `goal.updated`; it is empty for a standalone task.
   TaskUpdated(
     session_id~ : String,
     task_id~ : String,
@@ -242,6 +264,23 @@ pub(all) enum ServerEvent {
     depends_on~ : Array[String],
     blocked_by~ : Array[String],
     result_ref~ : String,
+    plan_step_id~ : String,
+  )
+  /// The goal and its full outline. This is a full snapshot: a client replaces
+  /// the whole goal by `goal_id`, like `transcript.partial` replaces a line.
+  ///
+  /// `state` is one of `planning`, `planned`, `running`, `completed`, `failed`,
+  /// `cancelled`. `plan_version` is the explicit plan revision (from 1); it is
+  /// 0 for a single-step fallback or an implicit task projection. `steps` is
+  /// empty while `planning` and ordered by the plan otherwise. Step `status`
+  /// reuses the `task.updated` tokens.
+  GoalUpdated(
+    session_id~ : String,
+    goal_id~ : String,
+    state~ : String,
+    text~ : String,
+    plan_version~ : Int32,
+    steps~ : Array[GoalStep],
   )
   /// The backend needs approval before it can continue.
   ///

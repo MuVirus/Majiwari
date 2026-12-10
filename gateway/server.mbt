@@ -24,6 +24,12 @@ pub type BackendFactory = async (String, String, String, String, String) -> Resu
 ]
 
 ///|
+/// Produce the first plan of a goal in the background. `cmd/` supplies this;
+/// it may call a text model, which is why it never runs inside the provider
+/// read loop.
+pub type PlanFactory = async (@ports.Goal) -> Result[@ports.Plan, String]
+
+///|
 /// Recompute only the unfinished part of a plan after a goal stalls.
 pub type ReplanFactory = async (
   @ports.Goal,
@@ -40,33 +46,42 @@ pub type PlanNormalizer = (@ports.Plan) -> Result[@ports.Plan, String]
 ///|
 /// The planner hooks injected into one gateway. The gateway never imports a
 /// planner implementation: `cmd/` supplies these functions, exactly like the
-/// provider and backend factories. Planning is not on the `delegate_task`
-/// acceptance path, so only replan and the synchronous submit normalizer are
-/// wired; no asynchronous model call runs inside the provider read loop.
+/// provider and backend factories. `plan` runs from a background coroutine;
+/// `replan` runs after a stall; the normalizer is synchronous and only serves
+/// `submit_plan`.
 pub(all) struct Planner {
+  plan : PlanFactory?
   replan : ReplanFactory?
   normalize : PlanNormalizer?
 }
 
 ///|
-/// The degenerate planner used when a deployment supplies none: a stalled goal
-/// is never replanned and `submit_plan` is not registered.
+/// The degenerate planner used when a deployment supplies none: a goal degrades
+/// to a single task, a stalled goal is never replanned, and `submit_plan` is not
+/// registered.
 pub fn Planner::single() -> Planner {
-  { replan: None, normalize: None, }
+  { plan: None, replan: None, normalize: None, }
 }
 
 ///|
 pub fn Planner::new(
   replan~ : ReplanFactory,
   normalize? : PlanNormalizer,
+  plan? : PlanFactory,
 ) -> Planner {
-  { replan: Some(replan), normalize, }
+  { plan, replan: Some(replan), normalize, }
 }
 
 ///|
 /// How many northbound events may queue before the provider reader blocks.
 /// This is the backpressure bound from `docs/architecture.md`.
 pub let outbound_capacity : Int32 = 256
+
+///|
+/// How long one background planning call may take before the goal degrades to
+/// a single task. The planner itself also bounds its model call; this is the
+/// outer guard so a custom planner cannot hold a goal in `planning` forever.
+let default_plan_timeout_ms : Int32 = 20000
 
 ///|
 /// Start the gateway and serve until the process is stopped.
@@ -177,6 +192,7 @@ pub async fn serve(
   max_running_tasks~ : Int32 = default_max_running_tasks,
   progress_flush_ms~ : Int32 = default_progress_flush_ms,
   progress_announce_ms~ : Int32 = default_progress_announce_ms,
+  plan_timeout_ms~ : Int32 = default_plan_timeout_ms,
   auth_token~ : String = "",
   workspaces~ : Workspaces = Workspaces::disabled(),
   backends~ : BackendCatalog = BackendCatalog::disabled(),
@@ -237,6 +253,7 @@ pub async fn serve(
                 max_running_tasks,
                 progress_flush_ms,
                 progress_announce_ms,
+                plan_timeout_ms,
                 workspaces,
                 backends,
                 selections,
@@ -253,6 +270,7 @@ pub async fn serve(
                 max_running_tasks,
                 progress_flush_ms,
                 progress_announce_ms,
+                plan_timeout_ms,
                 workspaces,
                 backends,
                 selections,
@@ -538,6 +556,7 @@ async fn handle_realtime(
   max_running_tasks : Int32,
   progress_flush_ms : Int32,
   progress_announce_ms : Int32,
+  plan_timeout_ms : Int32,
   workspaces : Workspaces,
   backends : BackendCatalog,
   selections : SelectionCatalog,
@@ -739,7 +758,7 @@ async fn handle_realtime(
   )
   bridge(
     ws, provider, session_id, capabilities, max_tasks_per_session, max_running_tasks,
-    progress_flush_ms, progress_announce_ms, backend, planner,
+    progress_flush_ms, progress_announce_ms, plan_timeout_ms, backend, planner,
   )
   provider.close()
   match backend {
@@ -781,6 +800,37 @@ pub fn delegate_task_tool() -> Json {
             "items": Json::object({ "type": Json::string("string") }),
             "description": Json::string(
               "Optional task ids this task waits for, all in the same goal. Requires goal_id; a standalone task cannot declare dependencies.",
+            ),
+          }),
+        }),
+        "required": Json::array([Json::string("instruction")]),
+        "additionalProperties": Json::boolean(false),
+      }),
+    }),
+  })
+}
+
+///|
+/// Ask the coordinator to hand one goal to the background agent.
+///
+/// The model decides *what* the user wants, never *how* to split it: there is
+/// no step count, step list or dependency field. The gateway assigns the goal
+/// id and a background planner produces the graph.
+pub fn delegate_goal_tool() -> Json {
+  Json::object({
+    "type": Json::string("function"),
+    "function": Json::object({
+      "name": Json::string("delegate_goal"),
+      "description": Json::string(
+        "Hand one goal to the background agent. Use this when the user asks you to actually do something that needs tools, files, code, or current information. Pass the user's goal as one self-contained instruction; do not split it into steps or claim it has started. Do not use it for small talk or questions you can answer yourself.",
+      ),
+      "parameters": Json::object({
+        "type": Json::string("object"),
+        "properties": Json::object({
+          "instruction": Json::object({
+            "type": Json::string("string"),
+            "description": Json::string(
+              "The user's goal, in one self-contained instruction. Include all context it needs, because the agent cannot hear the conversation. Planning happens automatically after acceptance.",
             ),
           }),
         }),
@@ -928,8 +978,11 @@ pub fn submit_plan_tool() -> Json {
 ///|
 /// Every tool offered when an agent backend is configured. Order is stable so
 /// provider request snapshots are easy to compare.
+///
+/// `delegate_task` is deliberately absent: it stays an internal acceptance
+/// path for tests and the single-step fallback, never a realtime-model tool.
 pub fn task_tools() -> Array[Json] {
-  [delegate_task_tool(), get_agent_task_status_tool(), cancel_agent_task_tool()]
+  [delegate_goal_tool(), get_agent_task_status_tool(), cancel_agent_task_tool()]
 }
 
 ///|
@@ -988,11 +1041,24 @@ priv struct SessionFlow {
   /// Whether the client negotiated `realtime.task-graph`. A client without it
   /// must never see the `blocked` status or a non-empty `blockedBy`.
   task_graph : Bool
+  /// Whether the client negotiated `realtime.plan-graph`. A client without it
+  /// never receives `goal.updated`, so planning stays invisible as in 0.8.0.
+  plan_graph : Bool
   /// Injected planner pair. The gateway never imports an implementation.
   planner : Planner
+  /// Goals waiting for a background plan. Unbounded so the provider reader
+  /// never blocks on enqueueing one; `None` ends the pump at shutdown.
+  plan_jobs : @aqueue.Queue[@ports.Goal?]
   /// Last task sequence number. Shared by tool acceptance and replan
   /// acceptance so a revised plan never reuses a `task_id`.
   task_seq : Ref[Int32]
+  /// How long one background plan may run before the goal degrades.
+  plan_timeout_ms : Int32
+  /// Goal snapshots that could not enter a full outbound queue. The writer
+  /// retries them once it frees a slot, so the last snapshot of a goal is never
+  /// lost and the provider reader never blocks on one. Keyed by goal id: a
+  /// newer snapshot replaces an older one instead of queueing both.
+  pending_goals : Ref[Map[String, @protocol.ServerEvent]]
 }
 
 ///|
@@ -1013,6 +1079,7 @@ impl @livesched.EventSink for SessionFlow with fn emit(self, event) {
       goal_id~,
       depends_on~,
       result_ref~,
+      plan_step_id~,
       ..
     ) =>
       if status == "blocked" && !self.task_graph {
@@ -1026,13 +1093,66 @@ impl @livesched.EventSink for SessionFlow with fn emit(self, event) {
           depends_on~,
           blocked_by=[],
           result_ref~,
+          plan_step_id~,
         )
+      } else {
+        event
+      }
+    @protocol.ServerEvent::GoalUpdated(..) =>
+      if !self.plan_graph {
+        return
       } else {
         event
       }
     _ => event
   }
-  self.outbound.put(Some(outbound_event))
+  // Goal snapshots are replaceable state, so a full queue never blocks the
+  // realtime loop: the snapshot is parked in `pending_goals` under its goal id,
+  // replacing any older snapshot for the same goal. The writer re-sends the
+  // slot once it has consumed an item and freed room.
+  match outbound_event {
+    @protocol.ServerEvent::GoalUpdated(goal_id~, ..) => {
+      let queued = self.outbound.try_put(Some(outbound_event)) catch {
+        _ => false
+      }
+      if queued {
+        self.pending_goals.val.remove(goal_id)
+      } else {
+        self.pending_goals.val.set(goal_id, outbound_event)
+      }
+    }
+    _ => self.outbound.put(Some(outbound_event))
+  }
+}
+
+///|
+/// Retry goal snapshots that were dropped on a full outbound queue.
+///
+/// Called by the writer right after it frees a slot. Iterating a copy of the
+/// keys lets a successful enqueue remove its own entry. A snapshot that still
+/// cannot enter stays parked for the next slot.
+fn flush_pending_goals(
+  pending : Ref[Map[String, @protocol.ServerEvent]],
+  outbound : @aqueue.Queue[@protocol.ServerEvent?],
+) -> Unit {
+  if pending.val.is_empty() {
+    return
+  }
+  let goal_ids : Array[String] = []
+  for entry in pending.val {
+    goal_ids.push(entry.0)
+  }
+  for goal_id in goal_ids {
+    match pending.val.get(goal_id) {
+      Some(event) => {
+        let queued = outbound.try_put(Some(event)) catch { _ => false }
+        if queued {
+          pending.val.remove(goal_id)
+        }
+      }
+      None => ()
+    }
+  }
 }
 
 ///|
@@ -1056,6 +1176,7 @@ async fn bridge(
   max_running_tasks : Int32,
   progress_flush_ms : Int32,
   progress_announce_ms : Int32,
+  plan_timeout_ms : Int32,
   backend : &@ports.BackendPort?,
   planner : Planner,
 ) -> Unit {
@@ -1079,10 +1200,15 @@ async fn bridge(
       session_id,
       task_capacity,
       capabilities.contains(@protocol.capability_permission),
+      expose_goals=capabilities.contains(@protocol.capability_plan_graph),
     ),
     task_graph: capabilities.contains(@protocol.capability_task_graph),
+    plan_graph: capabilities.contains(@protocol.capability_plan_graph),
     planner,
+    plan_jobs: @aqueue.Queue(kind=Unbounded),
     task_seq: Ref(0),
+    plan_timeout_ms,
+    pending_goals: Ref(Map([])),
   }
   @async.with_task_group() <| group => {
     // Prepare the backend while the user is still talking, so the first
@@ -1104,6 +1230,7 @@ async fn bridge(
     }
     group.spawn_bg(no_wait=true) <| () => { flow.sched.announcer(provider) }
     group.spawn_bg(no_wait=true) <| () => { goal_stall_pump(flow) }
+    group.spawn_bg(no_wait=true) <| () => { plan_pump(flow) }
     group.spawn_bg(no_wait=true) <| () => {
       flow.sched.progress_flusher(
         flow as &@livesched.EventSink,
@@ -1133,7 +1260,7 @@ async fn bridge(
       None => ()
     }
     group.spawn_bg(no_wait=true) <| () => {
-      writer_pump(ws, outbound)
+      writer_pump(ws, outbound, flow.pending_goals)
       done.put(())
     }
     done.get()
@@ -1215,6 +1342,164 @@ async fn goal_stall_pump(flow : SessionFlow) -> Unit {
 }
 
 ///|
+/// Consume goals accepted by `delegate_goal` and ask the planner for a plan in
+/// the background.
+///
+/// One pump serves the whole session, so planning is serial: a later goal waits
+/// in `plan_jobs` and stays `planning` until the earlier one finishes or times
+/// out. v1 accepts this; a receipt never claims more than one plan started.
+///
+/// The provider read loop only enqueues, so a model call never adds latency to
+/// the conversation. A successful plan goes through the same validation and
+/// commit path as `submit_plan`; a failure, timeout, or a deployment without a
+/// planner degrades the goal to a single task. The goal state is rechecked
+/// after the planner returns, so a goal cancelled while planning never
+/// produces tasks.
+async fn plan_pump(flow : SessionFlow) -> Unit {
+  for ;; {
+    match flow.plan_jobs.get() {
+      None => return
+      Some(goal) => {
+        if flow.sched.store.goal_status(goal.goal_id) != Some("planning") {
+          continue
+        }
+        let planned = match flow.planner.plan {
+          Some(plan) => {
+            let outcome = try
+              @async.with_timeout_opt(flow.plan_timeout_ms) <| () => {
+                plan(goal)
+              }
+            catch {
+              _ => None
+            }
+            match outcome {
+              Some(Ok(plan)) => Some(plan)
+              _ => None
+            }
+          }
+          None => None
+        }
+        // A cancel may have arrived while the model was working.
+        if flow.sched.store.goal_status(goal.goal_id) != Some("planning") {
+          continue
+        }
+        match planned {
+          Some(plan) =>
+            if !commit_goal_plan(flow, goal, plan) {
+              degrade_goal(flow, goal)
+            }
+          None => degrade_goal(flow, goal)
+        }
+      }
+    }
+  }
+}
+
+///|
+/// Validate and commit a background plan. The task ids are allocated from the
+/// shared sequence only after validation, so a rejected plan never consumes an
+/// id. There is no await between the goal-state check in the pump and this
+/// call's registration, so a cancel cannot interleave with a half-accepted
+/// graph.
+async fn commit_goal_plan(
+  flow : SessionFlow,
+  goal : @ports.Goal,
+  plan : @ports.Plan,
+) -> Bool {
+  let start = flow.task_seq.val
+  let count = plan.steps.length()
+  let task_ids : Array[String] = []
+  for offset in 0..<count {
+    task_ids.push("t-" + (start + offset + 1).to_string())
+  }
+  // The accepted goal id is the gateway's, not whatever the planner echoed.
+  let accepted : @ports.Plan = {
+    goal_id: goal.goal_id,
+    revision: plan.revision,
+    steps: plan.steps,
+  }
+  match flow.sched.validate_plan(goal.goal_id, accepted, task_ids) {
+    Err(_) => false
+    Ok(projected) => {
+      flow.task_seq.val = start + count
+      match
+        flow.sched.commit_plan(
+          flow as &@livesched.EventSink,
+          goal.goal_id,
+          goal.instruction,
+          accepted,
+          projected,
+        ) {
+        Ok(_) => {
+          flow.sched.store.mark_goal_planned(goal.goal_id)
+          // A runner may already have started a root step while the commit
+          // emitted its first events; derive the goal state from the tasks.
+          flow.sched.store.refresh_goal_status(goal.goal_id)
+          if flow.plan_graph {
+            flow.sched.emit_goal_updated(
+              flow as &@livesched.EventSink,
+              goal.goal_id,
+            )
+          }
+          true
+        }
+        Err(_) => false
+      }
+    }
+  }
+}
+
+///|
+/// Register the goal as one task when planning is unavailable or failed. The
+/// task carries no explicit revision, so the goal projects a one-step outline
+/// with `planVersion` 0 and the client needs no special case.
+async fn degrade_goal(flow : SessionFlow, goal : @ports.Goal) -> Unit {
+  if flow.sched.store.goal_status(goal.goal_id) != Some("planning") {
+    return
+  }
+  let task_id = "t-" + (flow.task_seq.val + 1).to_string()
+  if flow.sched.try_submit({ task_id, instruction: goal.instruction, }) {
+    flow.task_seq.val = flow.task_seq.val + 1
+    flow.sched.store.register_task(
+      task_id,
+      goal.goal_id,
+      [],
+      "",
+      status="queued",
+      plan_step_id=task_id,
+      instruction=goal.instruction,
+    )
+    flow.sched.store.mark_goal_planned(goal.goal_id)
+    flow.sched.task_updated(
+      flow as &@livesched.EventSink,
+      task_id,
+      "queued",
+      "",
+      "",
+    )
+  } else {
+    // No admission slot: the goal cannot be executed as one step either. It is
+    // reported as failed internally instead of staying in `planning`, and the
+    // same failure announcement a failed task uses tells the user why, so the
+    // goal does not disappear silently.
+    flow.sched.store.mark_goal_failed(goal.goal_id)
+    if flow.plan_graph {
+      flow.sched.emit_goal_updated(flow as &@livesched.EventSink, goal.goal_id)
+    }
+    flow.sched.announcements.put(
+      Some({
+        kind: "result",
+        text: @livesched.background_failure_text(
+          "目标 " +
+          goal.goal_id +
+          " 无法开始执行：没有可用的执行名额。",
+        ),
+      }),
+    )
+  }
+}
+
+///|
 /// Drop queued events that belong to the response the user just cancelled.
 ///
 /// Audio and transcripts of that response are dropped, but terminal
@@ -1223,6 +1508,7 @@ async fn goal_stall_pump(flow : SessionFlow) -> Unit {
 /// still learns the session ended.
 async fn drain_outbound(
   outbound : @aqueue.Queue[@protocol.ServerEvent?],
+  pending_goals : Ref[Map[String, @protocol.ServerEvent]],
 ) -> Unit {
   let kept : Array[@protocol.ServerEvent] = []
   let mut sentinel = false
@@ -1245,6 +1531,10 @@ async fn drain_outbound(
   }
   if sentinel {
     outbound.put(None)
+  } else {
+    // The drain freed slots without the writer's help, so retry parked goal
+    // snapshots here too; otherwise a quiet session could leave one waiting.
+    flush_pending_goals(pending_goals, outbound)
   }
 }
 
@@ -1354,7 +1644,7 @@ async fn client_pump(
         // Background tasks are deliberately left alone: interrupting speech
         // is not cancelling work. Use `cancel_agent_task` for that.
         provider.interrupt()
-        drain_outbound(flow.outbound)
+        drain_outbound(flow.outbound, flow.pending_goals)
         flow.sched.clear_progress_announcements()
         flow.outbound.put(
           Some(
@@ -1412,6 +1702,55 @@ async fn provider_pump(
       }
       Some(@ports.RealtimeEvent::ToolCall(call_id~, name~, arguments~)) =>
         match name {
+          "delegate_goal" => {
+            let instruction = match tool_instruction(arguments) {
+              Some(text) => text
+              None => {
+                provider.send_tool_result(
+                  call_id,
+                  tool_error("delegate_goal requires a non-empty goal"),
+                  true,
+                )
+                continue
+              }
+            }
+            match backend {
+              None =>
+                provider.send_tool_result(
+                  call_id,
+                  tool_error(
+                    "no backend is configured, so the goal cannot be delegated",
+                  ),
+                  true,
+                )
+              Some(_) => {
+                // The goal id is server-assigned; the model only supplies the
+                // goal text. Planning runs in `plan_pump`, never here, so the
+                // receipt is immediate whether or not a text model is
+                // configured.
+                let goal_id = next_delegate_goal_id(
+                  flow.sched.store,
+                  flow.task_seq.val,
+                )
+                flow.sched.store.begin_planning(goal_id, instruction)
+                // The goal becomes visible before any planner work starts, so
+                // a declared `realtime.plan-graph` client can show "planning"
+                // immediately. No await happens before the receipt is sent.
+                if flow.plan_graph {
+                  flow.sched.emit_goal_updated(
+                    flow as &@livesched.EventSink,
+                    goal_id,
+                  )
+                }
+                flow.plan_jobs.put(Some(@ports.Goal::{ goal_id, instruction, }))
+                provider.send_tool_result(
+                  call_id,
+                  tool_goal_accepted(goal_id, flow.planner.plan is Some(_)),
+                  true,
+                )
+              }
+            }
+          }
           "delegate_task" => {
             let instruction = match tool_instruction(arguments) {
               Some(text) => text
@@ -1692,6 +2031,7 @@ async fn provider_pump(
         flow.sched.close_jobs()
         flow.sched.announcements.put(None)
         flow.sched.close_goal_stalls()
+        flow.plan_jobs.put(None)
         flow.outbound.put(None)
         return
       }
@@ -1709,6 +2049,20 @@ fn next_plan_goal_id(store : @livesched.TaskStore, start : Int32) -> String {
   while store.goal_exists(goal_id) {
     sequence = sequence + 1
     goal_id = "plan-" + sequence.to_string()
+  }
+  goal_id
+}
+
+///|
+/// Allocate the goal id for a `delegate_goal` call. It uses the `g-` space and
+/// skips any id already recorded, so it cannot merge with a goal a test or the
+/// internal `delegate_task` path chose.
+fn next_delegate_goal_id(store : @livesched.TaskStore, start : Int32) -> String {
+  let mut sequence = start + 1
+  let mut goal_id = "g-" + sequence.to_string()
+  while store.goal_exists(goal_id) {
+    sequence = sequence + 1
+    goal_id = "g-" + sequence.to_string()
   }
   goal_id
 }
@@ -1817,6 +2171,27 @@ fn tool_error(message : String) -> String {
 }
 
 ///|
+/// Acceptance receipt for `delegate_goal`.
+///
+/// Only the goal was accepted: no task exists yet. The receipt is honest about
+/// what happens next. With a planner the goal waits for a background plan,
+/// which the session's single pump runs one goal at a time; without one it is
+/// degraded to a single task as soon as the pump sees it. Neither case lets
+/// the model claim work has already started.
+fn tool_goal_accepted(goal_id : String, planning : Bool) -> String {
+  let message = if planning {
+    "目标已受理，规划将在后台进行。请用一句简短自然的口语告诉用户目标已受理、正在规划，不要声称任务已经开始，也不要为同一目标再次调用 delegate_goal。"
+  } else {
+    "目标已受理，将直接执行。请用一句简短自然的口语告诉用户目标已受理，不要声称任务已经开始，也不要为同一目标再次调用 delegate_goal。"
+  }
+  Json::object({
+    "status": Json::string("accepted"),
+    "goal_id": Json::string(goal_id),
+    "message": Json::string(message),
+  }).stringify()
+}
+
+///|
 /// Acceptance receipt for `delegate_task`.
 ///
 /// The model gets this before any backend work starts, so its next response is
@@ -1913,10 +2288,18 @@ fn tool_instruction(arguments : String) -> String? {
 async fn writer_pump(
   ws : @websocket.Conn,
   outbound : @aqueue.Queue[@protocol.ServerEvent?],
+  pending_goals : Ref[Map[String, @protocol.ServerEvent]],
 ) -> Unit {
   for ;; {
     match outbound.get() {
-      Some(event) => send_event(ws, event) catch { _ => return }
+      Some(event) => {
+        // A slot is free now, so a goal snapshot parked by a full queue can be
+        // retried before this event is written.
+        flush_pending_goals(pending_goals, outbound)
+        send_event(ws, event) catch {
+          _ => return
+        }
+      }
       None => {
         ws.send_close() catch {
           _ => ()

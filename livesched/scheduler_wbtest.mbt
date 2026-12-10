@@ -560,6 +560,7 @@ test "drain drops audio and transcripts but keeps task state" {
           depends_on=[],
           blocked_by=[],
           result_ref="",
+          plan_step_id="",
         ),
       ),
     )
@@ -577,6 +578,7 @@ test "drain drops audio and transcripts but keeps task state" {
           depends_on=[],
           blocked_by=[],
           result_ref="",
+          plan_step_id="",
         ),
       ),
     )

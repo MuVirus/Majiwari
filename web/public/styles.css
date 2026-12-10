@@ -356,6 +356,92 @@ select {
   text-align: center;
 }
 
+/* 目标大纲 */
+
+.outline {
+  flex: 0 1 auto;
+  max-height: 42%;
+  padding: 6px 0 8px;
+  overflow-y: auto;
+  border-bottom: 1px solid var(--line);
+}
+
+.goal {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel);
+}
+
+.goal + .goal {
+  margin-top: 6px;
+}
+
+.goal-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.goal-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+}
+
+.goal-state {
+  flex: 0 0 auto;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.goal-id {
+  flex: 0 0 auto;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.goal-empty {
+  padding-left: 14px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.goal-step {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  font-size: 12px;
+}
+
+.goal-step-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.goal-step-state {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 4px;
+  color: var(--muted);
+}
+
+.goal-step-deps {
+  flex: 0 0 auto;
+  color: var(--muted);
+  font-size: 11px;
+}
+
 /* 对话 */
 
 .chat-scroll {

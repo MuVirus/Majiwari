@@ -23,6 +23,8 @@ pub let capability_model_select : String
 
 pub let capability_permission : String
 
+pub let capability_plan_graph : String
+
 pub let capability_playback_clear : String
 
 pub let capability_session : String
@@ -100,13 +102,23 @@ pub fn ErrorCode::to_code(Self) -> String
 pub fn ErrorCode::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
+pub(all) struct GoalStep {
+  step_id : String
+  task_id : String
+  instruction : String
+  status : String
+  depends_on : Array[String]
+}
+
+#derive(Eq, @debug.Debug)
 pub(all) enum ServerEvent {
   Ready(request_id~ : String, session_id~ : String, protocol_version~ : String, capabilities~ : Array[String], backend~ : String, workspace~ : String)
   TranscriptPartial(session_id~ : String, role~ : String, text~ : String)
   TranscriptFinal(session_id~ : String, role~ : String, text~ : String)
   AudioDelta(session_id~ : String, data~ : String, format~ : String, sample_rate~ : Int32, channels~ : Int32)
   PlaybackClear(session_id~ : String, reason~ : String)
-  TaskUpdated(session_id~ : String, task_id~ : String, status~ : String, text~ : String, step~ : String, goal_id~ : String, depends_on~ : Array[String], blocked_by~ : Array[String], result_ref~ : String)
+  TaskUpdated(session_id~ : String, task_id~ : String, status~ : String, text~ : String, step~ : String, goal_id~ : String, depends_on~ : Array[String], blocked_by~ : Array[String], result_ref~ : String, plan_step_id~ : String)
+  GoalUpdated(session_id~ : String, goal_id~ : String, state~ : String, text~ : String, plan_version~ : Int32, steps~ : Array[GoalStep])
   PermissionRequest(session_id~ : String, request_id~ : String, task_id~ : String, operation~ : String, description~ : String, timeout_ms~ : Int32)
   PermissionResolved(session_id~ : String, request_id~ : String, decision~ : String, source~ : String)
   Error(code~ : ErrorCode, message~ : String, retryable~ : Bool)

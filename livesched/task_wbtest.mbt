@@ -40,6 +40,45 @@ test "status_json keeps the tool result shape" {
 }
 
 ///|
+test "status_json reports a planning goal and picks the addressed goal" {
+  let store = TaskStore::new()
+  store.begin_planning("g-1", "先改接口")
+  store.begin_planning("g-2", "再改页面")
+  // No task exists yet, so the latest goal answers a no-argument query.
+  match @json.parse(store.status_json("{}")) {
+    Json::Object(map) => {
+      assert_eq(map.get("status"), Some(Json::string("ok")))
+      match map.get("goal") {
+        Some(Json::Object(goal)) => {
+          assert_eq(goal.get("goalId"), Some(Json::string("g-2")))
+          assert_eq(goal.get("status"), Some(Json::string("planning")))
+          assert_eq(goal.get("steps"), Some(Json::array([])))
+        }
+        _ => fail("goal should be an object")
+      }
+      match map.get("message") {
+        Some(Json::String(message)) =>
+          assert_true(message.contains("正在规划"))
+        _ => fail("message should be a string")
+      }
+    }
+    _ => fail("status_json must return an object")
+  }
+  // A goal id selects that goal among several, even while planning.
+  match @json.parse(store.status_json("{\"task_id\":\"g-1\"}")) {
+    Json::Object(map) =>
+      match map.get("goal") {
+        Some(Json::Object(goal)) => {
+          assert_eq(goal.get("goalId"), Some(Json::string("g-1")))
+          assert_eq(goal.get("text"), Some(Json::string("先改接口")))
+        }
+        _ => fail("goal should be an object")
+      }
+    _ => fail("status_json must return an object")
+  }
+}
+
+///|
 test "blockedBy is empty unless the task is blocked" {
   let store = TaskStore::new()
   store.register_task("t-1", "g-1", [], "")
