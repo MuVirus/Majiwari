@@ -342,11 +342,22 @@ select {
   background: currentColor;
 }
 
+.chat-layout {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
 .page {
   display: flex;
   flex: 1;
   flex-direction: column;
   min-height: 0;
+}
+
+.page.chat {
+  flex: 1;
+  min-width: 0;
 }
 
 .empty {
@@ -359,11 +370,14 @@ select {
 /* 目标大纲 */
 
 .outline {
-  flex: 0 1 auto;
-  max-height: 42%;
-  padding: 6px 0 8px;
+  flex: 0 0 260px;
+  width: 260px;
+  height: 100%;
+  max-height: none;
+  margin-right: 12px;
+  padding: 6px 12px 8px 0;
   overflow-y: auto;
-  border-bottom: 1px solid var(--line);
+  border-right: 1px solid var(--line);
 }
 
 .goal {
@@ -938,6 +952,21 @@ dialog::backdrop {
 
   .chat-input {
     font-size: 16px;
+  }
+
+  .chat-layout {
+    flex-direction: column;
+  }
+
+  .outline {
+    flex: 0 1 auto;
+    width: auto;
+    height: auto;
+    max-height: 42%;
+    margin-right: 0;
+    padding: 6px 0 8px;
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
   }
 
   .value {

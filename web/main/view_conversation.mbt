@@ -173,39 +173,45 @@ fn conversation_view(model : Model, emit : Emit[Msg]) -> Html {
   } else {
     @html.span(class="hint", [text("未连接")])
   }
-  @html.div(class="page chat", [
+  @html.div(class="chat-layout", [
     outline_view(model),
-    @html.div(
-      id="chat-scroll",
-      class="chat-scroll",
-      on_scroll=fn(_scroll : @common.Scroll) { emit(Msg::ChatScrolled) },
-      body,
-    ),
-    @html.div(class="chat-divider", [@html.nothing]),
-    @html.form(class="composer", on_submit=emit(Msg::ChatSend), [
-      @html.input(
-        class="chat-input",
-        value=model.input_text,
-        on_input=fn(value) { emit(Msg::ChatInput(value)) },
-        placeholder="说点什么",
-        auto_complete="off",
+    @html.div(class="page chat", [
+      @html.div(
+        id="chat-scroll",
+        class="chat-scroll",
+        on_scroll=fn(_scroll : @common.Scroll) { emit(Msg::ChatScrolled) },
+        body,
       ),
-      hint,
-      @html.button(
-        class=if model.worklet_ready { "btn mic on" } else { "btn mic" },
-        type_="button",
-        on_click=if model.running { emit(Msg::Stop) } else { emit(Msg::Start) },
-        [text(if model.running { "关麦" } else { "开麦" })],
-      ),
-      @html.button(
-        class="btn",
-        type_="button",
-        disabled=!model.running,
-        on_click=emit(Msg::Interrupt),
-        [text("打断")],
-      ),
-      @html.button(class="btn send", type_="submit", disabled=!can_send, [
-        text("发送"),
+      @html.div(class="chat-divider", [@html.nothing]),
+      @html.form(class="composer", on_submit=emit(Msg::ChatSend), [
+        @html.input(
+          class="chat-input",
+          value=model.input_text,
+          on_input=fn(value) { emit(Msg::ChatInput(value)) },
+          placeholder="说点什么",
+          auto_complete="off",
+        ),
+        hint,
+        @html.button(
+          class=if model.worklet_ready { "btn mic on" } else { "btn mic" },
+          type_="button",
+          on_click=if model.running {
+            emit(Msg::Stop)
+          } else {
+            emit(Msg::Start)
+          },
+          [text(if model.running { "关麦" } else { "开麦" })],
+        ),
+        @html.button(
+          class="btn",
+          type_="button",
+          disabled=!model.running,
+          on_click=emit(Msg::Interrupt),
+          [text("打断")],
+        ),
+        @html.button(class="btn send", type_="submit", disabled=!can_send, [
+          text("发送"),
+        ]),
       ]),
     ]),
   ])
