@@ -499,23 +499,58 @@ pub async fn Scheduler::cancel_json(
 ///|
 /// Ask the model to narrate a completed background result.
 fn background_result_text(text : String) -> String {
-  "任务已完成。\n\n结果：\n" + text
+  "任务已完成，这是最终结果。\n\n结果：\n" + text
+}
+
+///|
+/// The plan step behind a task, formatted for a progress note.
+///
+/// A progress note must not present an ACP tool title as if it were a plan
+/// step, so the text comes from the goal's plan. A standalone task has no plan
+/// step and yields "".
+fn plan_step_progress(store : TaskStore, record : TaskRecord) -> String {
+  if record.goal_id == "" || record.plan_step_id == "" {
+    return ""
+  }
+  match store.current_plan(record.goal_id) {
+    Some(plan) => {
+      let mut index = 0
+      for step in plan.steps {
+        index = index + 1
+        if step.step_id == record.plan_step_id {
+          let status = store.plan_step_status(record.goal_id, step.step_id)
+          return "第 " +
+            index.to_string() +
+            " 步 [" +
+            step.step_id +
+            "] " +
+            truncate_text(step.instruction, 80) +
+            "（" +
+            step_status_label(status) +
+            "）"
+        }
+      }
+      ""
+    }
+    None => ""
+  }
 }
 
 ///|
 /// A periodic progress note. The realtime model should pass it on in one
 /// short spoken sentence and keep waiting for the final result.
-fn background_progress_text(record : TaskRecord) -> String {
-  let progress = if record.step != "" {
-    record.step
+fn background_progress_text(store : TaskStore, record : TaskRecord) -> String {
+  let place = plan_step_progress(store, record)
+  let progress = if place != "" {
+    place
   } else {
-    truncate_text(record.text, 200)
+    "任务仍在后台执行，尚未返回结果"
   }
   "任务 " +
   record.task_id +
   " 仍在后台执行。当前进展：" +
   progress +
-  "\n\n请用一句简短自然的口语告诉用户当前进展；不要调用工具，不要声称任务已经完成。"
+  "\n\n这是进展，不是完成，不得声称任务已完成。请用一句简短自然的口语告诉用户当前进展；不要调用工具，不要复述计划之外的细节。"
 }
 
 ///|
@@ -729,8 +764,88 @@ pub async fn Scheduler::progress_ticker(
       }
       record.announced = current
       self.announcements.put(
-        Some({ kind: "progress", text: background_progress_text(record), }),
+        Some({
+          kind: "progress",
+          text: background_progress_text(self.store, record),
+        }),
       )
+    }
+  }
+}
+
+///|
+/// Take the next announcement, merging only texts of the same kind. A plan
+/// note is context, not speech, so it must never be folded into a progress or
+/// result turn.
+///
+/// A plan may be queued behind a result that arrived earlier. Draining what is
+/// already queued lets the plan jump ahead of that result while preserving the
+/// order of everything else; the model must see the plan before it narrates
+/// the outcome. The queue is unbounded, so the reordering put never blocks.
+async fn Scheduler::take_announcement(self : Scheduler) -> Announcement? {
+  match self.announcements.get() {
+    None => None
+    Some(first) => {
+      let buffered : Array[Announcement] = []
+      let mut sentinel = false
+      for ;; {
+        let next = self.announcements.try_get() catch { _ => break }
+        match next {
+          Some(Some(announcement)) => buffered.push(announcement)
+          Some(None) => {
+            sentinel = true
+            break
+          }
+          None => break
+        }
+      }
+      let mut plan_at = -1
+      let mut index = 0
+      for announcement in buffered {
+        if plan_at < 0 && announcement.kind == "plan" {
+          plan_at = index
+        }
+        index = index + 1
+      }
+      if first.kind != "plan" && plan_at >= 0 {
+        let plan = buffered[plan_at]
+        let kept : Array[Announcement] = []
+        let mut position = 0
+        for announcement in buffered {
+          if position != plan_at {
+            kept.push(announcement)
+          }
+          position = position + 1
+        }
+        // `first` was already popped; put it back ahead of the rest so the
+        // plan jumps it without losing it.
+        self.announcements.put(Some(first))
+        for announcement in kept {
+          self.announcements.put(Some(announcement))
+        }
+        if sentinel {
+          self.announcements.put(None)
+        }
+        return Some({ kind: "plan", text: plan.text, })
+      }
+      let mut merged = first.text
+      let kept : Array[Announcement] = []
+      let mut merging = true
+      for announcement in buffered {
+        if merging && announcement.kind == first.kind {
+          merged = merged + "\n\n" + announcement.text
+        } else {
+          merging = false
+          kept.push(announcement)
+        }
+      }
+      for announcement in kept {
+        self.announcements.put(Some(announcement))
+      }
+      if sentinel {
+        self.announcements.put(None)
+      }
+      Some({ kind: first.kind, text: merged, })
     }
   }
 }
@@ -740,20 +855,9 @@ pub async fn Scheduler::progress_ticker(
 /// while an injection runs are merged into this one instead of becoming
 /// separate spoken turns, and a shutdown sentinel ends the loop.
 pub async fn Scheduler::next_announcement(self : Scheduler) -> String? {
-  match self.announcements.get() {
+  match self.take_announcement() {
+    Some(announcement) => Some(announcement.text)
     None => None
-    Some(first) => {
-      let mut merged = first.text
-      for ;; {
-        let next = self.announcements.try_get() catch { _ => break }
-        match next {
-          Some(Some(announcement)) =>
-            merged = merged + "\n\n" + announcement.text
-          _ => break
-        }
-      }
-      Some(merged)
-    }
   }
 }
 
@@ -788,16 +892,22 @@ pub async fn Scheduler::clear_progress_announcements(self : Scheduler) -> Unit {
 
 ///|
 /// Inject background texts into the voice conversation one at a time.
-/// Task results and periodic progress notes share the queue so
-/// `send_background_result` is never called concurrently.
+/// Results and periodic progress notes share the queue so
+/// `send_background_result` is never called concurrently; a plan note goes
+/// through `inject_context`, which does not start a spoken response.
 pub async fn Scheduler::announcer(
   self : Scheduler,
   provider : &@ports.RealtimeProvider,
 ) -> Unit {
   for ;; {
-    match self.next_announcement() {
+    match self.take_announcement() {
       None => return
-      Some(merged) => provider.send_background_result(merged)
+      Some(announcement) =>
+        if announcement.kind == "plan" {
+          provider.inject_context(announcement.text)
+        } else {
+          provider.send_background_result(announcement.text)
+        }
     }
   }
 }

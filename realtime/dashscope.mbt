@@ -470,13 +470,22 @@ fn normalize_object(
       Some(TranscriptPartial(role="assistant", text=string_field(map, "delta")))
     "response.audio_transcript.done"
     | "response.output_audio_transcript.done"
-    | "response.text.done" =>
+    | "response.text.done" => {
+      // `transcript` and `text` are alternate spellings of the same final
+      // segment, not two halves; concatenating them would double a single
+      // channel. Take whichever one carries the value.
+      let transcript = optional_string(map, "transcript")
       Some(
         TranscriptFinal(
           role="assistant",
-          text=optional_string(map, "transcript") + optional_string(map, "text"),
+          text=if transcript != "" {
+            transcript
+          } else {
+            optional_string(map, "text")
+          },
         ),
       )
+    }
     "conversation.item.input_audio_transcription.delta"
     | "conversation.item.input_audio_transcription.text" => {
       // DashScope streams the *current* item transcript in `text` plus a
@@ -524,4 +533,36 @@ pub fn normalize_incoming(input : String) -> ProviderEvent? raise ProviderError 
     error => raise InvalidFrame(error.to_string())
   }
   normalize_event(json)
+}
+
+///|
+/// Normalize one frame together with the identity needed to deduplicate the
+/// assistant transcript.
+///
+/// DashScope can report the same answer on both `response.audio_transcript.*`
+/// and `response.text.*`. The event itself carries no response id, so the
+/// adapter returns it alongside the frame's `response_id` and which channel
+/// produced it; the session keeps one final per response and one partial
+/// channel. `channel` is `audio`, `text`, or `""` for every other frame.
+fn normalize_incoming_meta(
+  input : String,
+) -> (ProviderEvent?, String, String) raise ProviderError {
+  let json = @json.parse(input) catch {
+    error => raise InvalidFrame(error.to_string())
+  }
+  match json {
+    Json::Object(map) => {
+      let kind = optional_string(map, "type")
+      let channel = match kind {
+        "response.audio_transcript.delta"
+        | "response.output_audio_transcript.delta"
+        | "response.audio_transcript.done"
+        | "response.output_audio_transcript.done" => "audio"
+        "response.text.delta" | "response.text.done" => "text"
+        _ => ""
+      }
+      (normalize_object(map), optional_string(map, "response_id"), channel)
+    }
+    _ => raise InvalidFrame("expected a JSON object")
+  }
 }

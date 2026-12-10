@@ -18,9 +18,158 @@ pub struct DashScopeSession {
   mut user_partial : String
   /// Cumulative assistant transcript for the current response.
   mut assistant_partial : String
+  /// Keeps the assistant transcript to one channel per response and one final
+  /// per response id. The upstream can send the same answer as both
+  /// `response.audio_transcript.*` and `response.text.*`.
+  priv transcript_guard : AssistantTranscriptGuard
   /// Serializes frame writes. Client audio, tool receipts, and background
   /// results are sent from different tasks of one session.
   send_lock : @async.Mutex
+}
+
+///|
+/// Deduplicates the assistant transcript across the two upstream channels.
+///
+/// The first channel that streams non-empty partials owns the response; the
+/// other channel's partials are ignored. A final is emitted at most once per
+/// `response_id`. When the provider omits `response_id`, a second identical
+/// final in the same response generation is treated as a duplicate; generation
+/// 0 (no `response.created` ever seen) falls back to a short time window. A
+/// final that arrives after `PlaybackClear` is dropped until the next response
+/// starts.
+///
+/// A channel lock is not exclusive for finals: an empty audio final (or no
+/// audio final at all) must not swallow the only answer the text channel
+/// supplies.
+priv struct AssistantTranscriptGuard {
+  mut channel : String
+  mut final_response : String
+  mut interrupted : Bool
+  /// Monotonic response generation, bumped by `on_response_started`.
+  ///
+  /// Id-less deduplication is scoped to one generation: two independent
+  /// responses may legitimately say the same short answer ("好的"), and only a
+  /// double `done` inside one response is a duplicate. Generation 0 means the
+  /// provider never announced a response, so the time window is the only
+  /// available boundary.
+  mut generation : Int32
+  /// Generation of the last emitted final.
+  mut last_final_generation : Int32
+  /// Text of the last emitted final, for deduplication when no response id is
+  /// available.
+  mut last_final_text : String
+  mut last_final_at : Int64
+}
+
+///|
+/// How close two id-less finals must be to count as the same answer.
+let transcript_dedupe_window_ms : Int64 = 1500
+
+///|
+fn AssistantTranscriptGuard::new() -> AssistantTranscriptGuard {
+  {
+    channel: "",
+    final_response: "",
+    interrupted: false,
+    generation: 0,
+    last_final_generation: 0,
+    last_final_text: "",
+    last_final_at: 0L,
+  }
+}
+
+///|
+fn AssistantTranscriptGuard::on_response_started(
+  self : AssistantTranscriptGuard,
+) -> Unit {
+  self.generation = self.generation + 1
+  self.channel = ""
+  self.interrupted = false
+}
+
+///|
+fn AssistantTranscriptGuard::on_interrupt(
+  self : AssistantTranscriptGuard,
+) -> Unit {
+  self.interrupted = true
+  self.channel = ""
+}
+
+///|
+/// Whether a partial from `channel` belongs to the response already streaming.
+///
+/// An empty fragment never establishes ownership: the upstream can send an
+/// empty `response.audio_transcript.delta` before the text channel produces
+/// the actual answer, and locking on that frame would drop the only final.
+fn AssistantTranscriptGuard::accept_partial(
+  self : AssistantTranscriptGuard,
+  channel : String,
+  text : String,
+) -> Bool {
+  if self.interrupted {
+    return false
+  }
+  if channel == "" || text == "" {
+    return true
+  }
+  if self.channel == "" {
+    self.channel = channel
+    return true
+  }
+  self.channel == channel
+}
+
+///|
+/// Whether this final is the one to emit. Empty text never counts, so an empty
+/// audio transcript leaves room for the text channel to supply the answer.
+///
+/// The channel lock only suppresses duplicate partials. It does not suppress a
+/// final: when the owning channel never delivers a (non-empty) final, the other
+/// channel must be able to supply the one answer the client will ever get.
+fn AssistantTranscriptGuard::accept_final(
+  self : AssistantTranscriptGuard,
+  response_id : String,
+  channel : String,
+  text : String,
+) -> Bool {
+  if self.interrupted {
+    return false
+  }
+  if text == "" {
+    // An empty transcript is not the answer; release the channel so the other
+    // one can supply it.
+    if channel == self.channel {
+      self.channel = ""
+    }
+    return false
+  }
+  if response_id != "" && response_id == self.final_response {
+    return false
+  }
+  let now = @async.now()
+  if response_id == "" {
+    if self.generation > 0 {
+      // Same generation and same text: the provider sent two `done` frames
+      // for one response. A new response bumps the generation, so an identical
+      // answer from an independent turn is kept.
+      if self.generation == self.last_final_generation &&
+        text == self.last_final_text {
+        return false
+      }
+    } else if text == self.last_final_text &&
+      now - self.last_final_at <= transcript_dedupe_window_ms {
+      // No response boundary was ever announced, so fall back to the window.
+      return false
+    }
+  }
+  if response_id != "" {
+    self.final_response = response_id
+  }
+  self.last_final_generation = self.generation
+  self.last_final_text = text
+  self.last_final_at = now
+  self.channel = ""
+  true
 }
 
 ///|
@@ -137,45 +286,50 @@ async fn DashScopeSession::recv_event(
   match raw {
     None => None
     Some(text) => {
-      let event = normalize_incoming(text)
+      let (event, response_id, channel) = normalize_incoming_meta(text)
       match event {
         Some(provider_event) =>
           match provider_event {
             ResponseStarted => {
               self.response_active = true
               self.assistant_partial = ""
+              self.transcript_guard.on_response_started()
               None
             }
             TurnComplete => {
               self.response_active = false
               None
             }
-            TranscriptPartial(role~, text~) => {
-              let current = if role == "user" {
-                self.user_partial
-              } else {
-                self.assistant_partial
-              }
-              let merged = merge_partial(role, current, text)
-              if role == "user" {
-                self.user_partial = merged
-              } else {
-                self.assistant_partial = merged
-              }
-              if merged == "" {
+            TranscriptPartial(role~, text~) =>
+              if role == "assistant" &&
+                !self.transcript_guard.accept_partial(channel, text) {
                 None
               } else {
-                Some(
-                  @ports.RealtimeEvent::Forward(
-                    event=@protocol.ServerEvent::TranscriptPartial(
-                      session_id=self.session_id,
-                      role~,
-                      text=merged,
+                let current = if role == "user" {
+                  self.user_partial
+                } else {
+                  self.assistant_partial
+                }
+                let merged = merge_partial(role, current, text)
+                if role == "user" {
+                  self.user_partial = merged
+                } else {
+                  self.assistant_partial = merged
+                }
+                if merged == "" {
+                  None
+                } else {
+                  Some(
+                    @ports.RealtimeEvent::Forward(
+                      event=@protocol.ServerEvent::TranscriptPartial(
+                        session_id=self.session_id,
+                        role~,
+                        text=merged,
+                      ),
                     ),
-                  ),
-                )
+                  )
+                }
               }
-            }
             TranscriptFinal(role~, text~) => {
               // The done frame normally repeats the whole segment; fall back to
               // what was streamed when it does not.
@@ -186,23 +340,32 @@ async fn DashScopeSession::recv_event(
               } else {
                 self.assistant_partial
               }
-              if role == "user" {
-                self.user_partial = ""
+              if role == "assistant" &&
+                !self.transcript_guard.accept_final(
+                  response_id, channel, merged,
+                ) {
+                None
               } else {
-                self.assistant_partial = ""
-              }
-              Some(
-                @ports.RealtimeEvent::Forward(
-                  event=@protocol.ServerEvent::TranscriptFinal(
-                    session_id=self.session_id,
-                    role~,
-                    text=merged,
+                if role == "user" {
+                  self.user_partial = ""
+                } else {
+                  self.assistant_partial = ""
+                }
+                Some(
+                  @ports.RealtimeEvent::Forward(
+                    event=@protocol.ServerEvent::TranscriptFinal(
+                      session_id=self.session_id,
+                      role~,
+                      text=merged,
+                    ),
                   ),
-                ),
-              )
+                )
+              }
             }
             Interrupted => {
               self.user_partial = ""
+              self.assistant_partial = ""
+              self.transcript_guard.on_interrupt()
               Some(
                 @ports.RealtimeEvent::Forward(
                   event=@protocol.ServerEvent::PlaybackClear(
@@ -263,6 +426,7 @@ pub async fn DashScopeSession::open(
     response_active: false,
     user_partial: "",
     assistant_partial: "",
+    transcript_guard: AssistantTranscriptGuard::new(),
     send_lock: @async.Mutex(),
   }
   // The provider sends `session.created` before it accepts any command.
@@ -328,6 +492,43 @@ pub async fn DashScopeSession::send_background_result(
 }
 
 ///|
+/// How long a context injection waits for the current response to finish before
+/// sending anyway. The acceptance receipt is often still streaming when a plan
+/// becomes ready; creating an item during an active response is rejected by the
+/// provider.
+let context_inject_wait_ms : Int32 = 20000
+
+///|
+/// Append an internal note without starting a response.
+///
+/// `conversation.item.create` only adds the item to the conversation; omitting
+/// `response.create` is what keeps the model from speaking it now. The note is
+/// available on the next turn, which is exactly what a plan outline needs.
+///
+/// The note waits for the active response to finish, like
+/// `send_background_result`, because the provider rejects new items while a
+/// response is streaming. The wait happens in the announcer task, never in the
+/// read loop.
+pub async fn DashScopeSession::inject_context(
+  self : DashScopeSession,
+  text : String,
+) -> Unit raise ProviderError {
+  let mut waited : Int32 = 0
+  while self.response_active && waited < context_inject_wait_ms {
+    @async.sleep(100)
+    waited = waited + 100
+  }
+  if self.response_active {
+    println(
+      "[realtime] inject_context: response still active after " +
+      context_inject_wait_ms.to_string() +
+      "ms; injecting anyway, the provider may reject it",
+    )
+  }
+  self.write(encode_text_message("[内部提示]\n" + text).stringify())
+}
+
+///|
 /// Cancel the in-flight response, if there is one.
 ///
 /// Sending `response.cancel` while idle makes DashScope answer with
@@ -338,6 +539,12 @@ pub async fn DashScopeSession::send_background_result(
 pub async fn DashScopeSession::interrupt(
   self : DashScopeSession,
 ) -> Unit raise ProviderError {
+  // A client interrupt cancels the response being spoken exactly like an
+  // upstream VAD interruption: mark the guard so a late final from that
+  // response is dropped, and clear the partial it would otherwise fall back to.
+  // The next `response.created` resets the guard.
+  self.transcript_guard.on_interrupt()
+  self.assistant_partial = ""
   if self.response_active {
     self.response_active = false
     self.write(encode_response_cancel().stringify())
@@ -460,6 +667,16 @@ pub impl @ports.RealtimeProvider for DashScopeSession with fn send_background_re
 ) {
   self.send_background_result(text) catch {
     _ => ()
+  }
+}
+
+///|
+pub impl @ports.RealtimeProvider for DashScopeSession with fn inject_context(
+  self,
+  text,
+) {
+  self.inject_context(text) catch {
+    error => println("[realtime] inject_context failed: " + error.to_string())
   }
 }
 

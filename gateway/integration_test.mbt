@@ -8,6 +8,8 @@ struct FakeProvider {
   sent_audio : Array[String]
   sent_text : Array[String]
   background_results : Array[String]
+  /// Context notes injected without starting a response, e.g. plan readiness.
+  injected_context : Array[String]
   mut interrupted : Bool
   tool_results : Array[(String, String, Bool)]
   mut tools : Json?
@@ -23,6 +25,7 @@ fn FakeProvider::new() -> FakeProvider {
     sent_audio: [],
     sent_text: [],
     background_results: [],
+    injected_context: [],
     interrupted: false,
     tool_results: [],
     tools: None,
@@ -98,6 +101,14 @@ pub impl @ports.RealtimeProvider for FakeProvider with fn send_background_result
   text,
 ) {
   self.background_results.push(text)
+}
+
+///|
+pub impl @ports.RealtimeProvider for FakeProvider with fn inject_context(
+  self,
+  text,
+) {
+  self.injected_context.push(text)
 }
 
 ///|
@@ -1053,6 +1064,58 @@ async test "submit_plan accepts two branches and a join atomically" {
     assert_true(joined.contains("改页面"))
     assert_true(joined.contains("task:t-1"))
     assert_true(joined.contains("task:t-2"))
+  })
+}
+
+///|
+/// A plan accepted through `submit_plan` gets the same `plan` note as a
+/// background plan, without starting a spoken response, and the note's numbered
+/// steps are readable back through `get_agent_task_status`.
+async test "a submitted plan is injected once and readable through status" {
+  let provider = FakeProvider::new()
+  let backend = FakeBackend::new()
+  backend.hold = true
+  let planner = test_planner(TestPlanner::new())
+  with_gateway_backend(provider, Some(backend), planner~, async fn(ws) {
+    hello_with_task_graph(ws)
+    let _ = read_event(ws)
+    provider.push_tool_call(
+      "plan-1", "submit_plan", "{\"instruction\":\"改登录\",\"steps\":[{\"step_id\":\"s1\",\"instruction\":\"改接口\"},{\"step_id\":\"s2\",\"instruction\":\"改页面\",\"depends_on\":[\"s1\"]}]}",
+    )
+    for _ in 0..<60 {
+      if provider.tool_results.length() >= 1 {
+        break
+      }
+      @async.sleep(20)
+    }
+    assert_eq(provider.tool_results.length(), 1)
+    for _ in 0..<60 {
+      if provider.injected_context.length() >= 1 {
+        break
+      }
+      @async.sleep(20)
+    }
+    assert_eq(provider.injected_context.length(), 1)
+    let note = provider.injected_context[0]
+    assert_true(note.contains("第 1 步"))
+    assert_true(note.contains("[s1]"))
+    assert_true(note.contains("改接口"))
+    // The plan path only creates a conversation item; it never asks for a
+    // spoken response.
+    assert_eq(provider.background_results.length(), 0)
+    provider.push_tool_call(
+      "status-1", "get_agent_task_status", "{\"goal_id\":\"plan-1\"}",
+    )
+    for _ in 0..<60 {
+      if provider.tool_results.length() >= 2 {
+        break
+      }
+      @async.sleep(20)
+    }
+    assert_eq(provider.tool_results.length(), 2)
+    let status = provider.tool_results[1].1
+    assert_true(status.contains("\"stepId\":\"s1\""))
+    assert_true(status.contains("第 1 步"))
   })
 }
 
@@ -2357,7 +2420,7 @@ async test "task tools are registered when a backend exists" {
       Some(Json::Array(items)) => {
         assert_eq(items.length(), 3)
         let text = Json::array(items).stringify()
-        assert_true(text.contains("delegate_task"))
+        assert_true(text.contains("delegate_goal"))
         assert_true(text.contains("get_agent_task_status"))
         assert_true(text.contains("cancel_agent_task"))
       }
@@ -3720,6 +3783,82 @@ async test "delegate_goal accepts and plans in the background" {
     assert_true(backend.submitted[1].contains("改页面"))
     assert_eq(recorder.plans.length(), 1)
     assert_eq(recorder.plans[0].goal_id, goal_id)
+  })
+}
+
+///|
+/// When a plan is committed, the model receives one internal note with the
+/// numbered steps. It must go through context injection, not a spoken result,
+/// and it must not claim the work is done.
+async test "plan readiness is injected as context without speaking" {
+  let provider = FakeProvider::new()
+  let backend = FakeBackend::new()
+  backend.hold = true
+  let recorder = TestPlanner::new()
+  recorder.plan_replies.push(
+    Ok(@ports.Plan::{
+      goal_id: "ignored",
+      revision: 1,
+      steps: [
+        { step_id: "s1", instruction: "改接口", depends_on: [], },
+        { step_id: "s2", instruction: "改页面", depends_on: ["s1"], },
+      ],
+    }),
+  )
+  let planner = test_planner_with_plan(recorder)
+  with_gateway_backend(provider, Some(backend), planner~, async fn(ws) {
+    hello_with_task_graph(ws)
+    let _ = read_event(ws)
+    provider.push_tool_call(
+      "call-1", "delegate_goal", "{\"instruction\":\"改登录\"}",
+    )
+    for _ in 0..<80 {
+      if provider.injected_context.length() >= 1 {
+        break
+      }
+      @async.sleep(10)
+    }
+    assert_eq(provider.injected_context.length(), 1)
+    let notice = provider.injected_context[0]
+    assert_true(notice.contains("计划已就绪"))
+    assert_true(notice.contains("共 2 步"))
+    assert_true(notice.contains("第 1 步 [s1]"))
+    assert_true(notice.contains("第 2 步 [s2]"))
+    assert_true(notice.contains("依赖 s1"))
+    assert_true(notice.contains("这是计划，不是完成"))
+    assert_true(notice.contains("当前可执行"))
+    // A context injection must not start a spoken turn.
+    assert_eq(provider.background_results.length(), 0)
+    backend.gate("t-1").put(())
+    backend.gate("t-2").put(())
+  })
+}
+
+///|
+/// A goal that could not be planned still injects a one-step outline, so the
+/// model can answer "how many steps" instead of repeating "still planning".
+async test "a degraded goal injects a one-step plan" {
+  let provider = FakeProvider::new()
+  let backend = FakeBackend::new()
+  backend.hold = true
+  with_gateway_backend(provider, Some(backend), async fn(ws) {
+    hello_with_task_graph(ws)
+    let _ = read_event(ws)
+    provider.push_tool_call(
+      "call-1", "delegate_goal", "{\"instruction\":\"查天气\"}",
+    )
+    for _ in 0..<80 {
+      if provider.injected_context.length() >= 1 {
+        break
+      }
+      @async.sleep(10)
+    }
+    assert_eq(provider.injected_context.length(), 1)
+    let notice = provider.injected_context[0]
+    assert_true(notice.contains("共 1 步"))
+    assert_true(notice.contains("planVersion 0"))
+    assert_true(notice.contains("这是计划，不是完成"))
+    backend.gate("t-1").put(())
   })
 }
 

@@ -79,6 +79,14 @@ pub(open) trait RealtimeProvider {
   /// later, after the model has already confirmed that work started.
   async fn send_background_result(Self, text : String) -> Unit
 
+  /// Append an internal note to the conversation without starting a response.
+  ///
+  /// The model sees the note on its next turn, but nothing is spoken now. Plan
+  /// readiness uses this so the user does not hear "the plan is ready" unless
+  /// they ask; progress and results still go through
+  /// `send_background_result`.
+  async fn inject_context(Self, text : String) -> Unit
+
   /// Sample rate the upstream expects for client audio.
   fn input_sample_rate(Self) -> Int32
 

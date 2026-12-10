@@ -12,10 +12,17 @@ import {
   "moonbitlang/core/json",
 } for "test"
 
+import {
+  "moonbitlang/core/async/aqueue",
+  "moonbitlang/core/async/socket",
+} for "wbtest"
+
 options(
   "allow-experimental-packages": [
     "moonbitlang/core/async",
+    "moonbitlang/core/async/aqueue",
     "moonbitlang/core/async/http",
+    "moonbitlang/core/async/socket",
     "moonbitlang/core/async/websocket",
   ],
 )

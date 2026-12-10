@@ -477,13 +477,25 @@ async test "concurrent permission requests show one dialog at a time" {
         timeout_ms=2000,
       )
     })
-    @async.sleep(30)
+    // The prompts are raised from other tasks; poll rather than assume a fixed
+    // delay, which is unreliable when the whole suite runs in parallel.
+    for _ in 0..<200 {
+      if sched.pending_permission_id() == "p-1" {
+        break
+      }
+      @async.sleep(5)
+    }
     assert_eq(sched.pending_permission_id(), "p-1")
     assert_eq(sink.events.val.length(), 1)
     assert_true(
       sched.answer("p-1", @ports.PermissionDecision::AllowOnce, "client"),
     )
-    @async.sleep(30)
+    for _ in 0..<200 {
+      if sched.pending_permission_id() == "p-2" {
+        break
+      }
+      @async.sleep(5)
+    }
     assert_eq(sched.pending_permission_id(), "p-2")
     assert_eq(sink.events.val.length(), 3)
     assert_true(sched.answer("p-2", @ports.PermissionDecision::Deny, "client"))
@@ -651,6 +663,17 @@ async test "an interrupt clears progress announcements but keeps results" {
   sched.announcements.put(None)
   sched.clear_progress_announcements()
   assert_eq(sched.next_announcement(), None)
+}
+
+///|
+/// A plan note queued after a result still dequeues first: the model must see
+/// the plan before it narrates the outcome.
+async test "a plan note is taken before a queued result" {
+  let sched = Scheduler::new("s-1", 4, true)
+  sched.announcements.put(Some({ kind: "result", text: "done", }))
+  sched.announce_plan("plan text")
+  assert_eq(sched.next_announcement(), Some("plan text"))
+  assert_eq(sched.next_announcement(), Some("done"))
 }
 
 ///|

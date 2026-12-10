@@ -354,6 +354,32 @@ pub fn TaskStore::latest_planning_goal(self : TaskStore) -> String? {
 }
 
 ///|
+/// The most recent goal that is active: planning, planned, or running.
+///
+/// A status query with no id uses this so a newer goal is never hidden behind
+/// an older goal's finished task.
+pub fn TaskStore::latest_active_goal_id(self : TaskStore) -> String? {
+  let order = self.goal_order.val
+  let mut index = order.length() - 1
+  while index >= 0 {
+    match self.goals.val.get(order[index]) {
+      Some(record) =>
+        if record.goal_id != "" &&
+          (
+            record.status == "planning" ||
+            record.status == "planned" ||
+            record.status == "running"
+          ) {
+          return Some(record.goal_id)
+        }
+      None => ()
+    }
+    index = index - 1
+  }
+  None
+}
+
+///|
 /// Recompute a goal's state from its tasks after a lifecycle transition.
 ///
 /// `planning` and a user-requested `cancelled` are terminal for this function:

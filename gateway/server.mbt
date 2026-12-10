@@ -849,15 +849,21 @@ pub fn get_agent_task_status_tool() -> Json {
     "function": Json::object({
       "name": Json::string("get_agent_task_status"),
       "description": Json::string(
-        "Look up the latest state of work previously accepted by delegate_task. Use this when the user asks how it is going or what the result was. Do not guess a task id; omit it to read the most recent task.",
+        "Look up the latest state of work previously accepted by delegate_goal. Use this when the user asks how it is going, how many steps it has, or what the result was. Omit both ids to read the most recent active goal, so a newer goal is not hidden behind an older task.",
       ),
       "parameters": Json::object({
         "type": Json::string("object"),
         "properties": Json::object({
+          "goal_id": Json::object({
+            "type": Json::string("string"),
+            "description": Json::string(
+              "A goal id returned by delegate_goal or an earlier status result. Reads the goal, its plan version, and its steps.",
+            ),
+          }),
           "task_id": Json::object({
             "type": Json::string("string"),
             "description": Json::string(
-              "A task id returned by delegate_task or an earlier status result. Omit to use the most recent task.",
+              "A task id returned by delegate_goal or an earlier status result. Omit to read the most recent active goal or task.",
             ),
           }),
           "list_all": Json::object({
@@ -882,7 +888,7 @@ pub fn cancel_agent_task_tool() -> Json {
     "function": Json::object({
       "name": Json::string("cancel_agent_task"),
       "description": Json::string(
-        "Cancel work previously accepted by delegate_task. Use this when the user explicitly asks to stop or abandon it. Omit task_id to cancel the most recent unfinished task; set all=true to cancel every queued and running task in this session.",
+        "Cancel work previously accepted by delegate_goal. Use this when the user explicitly asks to stop or abandon it. Omit task_id to cancel the most recent unfinished task; set all=true to cancel every queued and running task in this session.",
       ),
       "parameters": Json::object({
         "type": Json::string("object"),
@@ -1329,7 +1335,15 @@ async fn goal_stall_pump(flow : SessionFlow) -> Unit {
                 revised,
                 projected,
               ) {
-              Ok(_) => ()
+              Ok(_) => {
+                // A revised plan is a new outline; inject it like a first
+                // commit. The v1 `model` planner always returns `None`, so this
+                // path is not reached in the current deployment.
+                let notice = flow.sched.store.plan_ready_text(goal_id)
+                if notice != "" {
+                  flow.sched.announce_plan(notice)
+                }
+              }
               // The revision guard ran in `validate_plan`; a rejection here
               // would mean the store changed in between, which cannot happen.
               Err(_) => ()
@@ -1441,6 +1455,13 @@ async fn commit_goal_plan(
               goal.goal_id,
             )
           }
+          // Tell the realtime model the outline is ready. This goes through a
+          // `plan` announcement, which `announcer` injects as context without
+          // starting a spoken response.
+          let notice = flow.sched.store.plan_ready_text(goal.goal_id)
+          if notice != "" {
+            flow.sched.announce_plan(notice)
+          }
           true
         }
         Err(_) => false
@@ -1477,6 +1498,12 @@ async fn degrade_goal(flow : SessionFlow, goal : @ports.Goal) -> Unit {
       "",
       "",
     )
+    // A degraded goal is a one-step plan too, with `planVersion` 0; inject the
+    // same plan-ready context so the model can answer "how many steps".
+    let notice = flow.sched.store.plan_ready_text(goal.goal_id)
+    if notice != "" {
+      flow.sched.announce_plan(notice)
+    }
   } else {
     // No admission slot: the goal cannot be executed as one step either. It is
     // reported as failed internally instead of staying in `planning`, and the
@@ -1970,12 +1997,25 @@ async fn provider_pump(
                                     plan,
                                     projected,
                                   ) {
-                                  Ok(_) =>
+                                  Ok(_) => {
                                     provider.send_tool_result(
                                       call_id,
                                       tool_plan_accepted(goal_id, projected),
                                       true,
                                     )
+                                    // Same plan-ready note the background
+                                    // planner and degrade path emit, so a
+                                    // model-submitted plan is also visible to
+                                    // the next turn. The receipt response is
+                                    // already active; `inject_context` waits
+                                    // for it to end.
+                                    let notice = flow.sched.store.plan_ready_text(
+                                      goal_id,
+                                    )
+                                    if notice != "" {
+                                      flow.sched.announce_plan(notice)
+                                    }
+                                  }
                                   Err(message) =>
                                     provider.send_tool_result(
                                       call_id,

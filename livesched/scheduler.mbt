@@ -71,8 +71,10 @@ pub(all) struct Scheduler {
   can_ask : Bool
   /// Running tasks whose `text` or `step` changed since the last flush.
   dirty : Ref[Map[String, Bool]]
-  /// Texts waiting to be injected into the voice conversation: task results
-  /// and periodic progress notes, serialized and merged by the announcer.
+  /// Texts waiting to be injected into the voice conversation: task results,
+  /// periodic progress notes, and plan notes, serialized and merged by the
+  /// announcer. Unbounded so reordering a plan ahead of a queued result can
+  /// never block the announcer on a full queue.
   announcements : @aqueue.Queue[Announcement?]
   /// Goals that stopped because at least one task failed or was cancelled and
   /// every task reached a terminal state. The gateway consumes these and asks
@@ -110,7 +112,7 @@ pub fn Scheduler::new(
     session_allow: Ref(false),
     can_ask,
     dirty: Ref(Map([])),
-    announcements: @aqueue.Queue(kind=Blocking(64)),
+    announcements: @aqueue.Queue(kind=Unbounded),
     goal_stalls: @aqueue.Queue(kind=Unbounded),
     goal_snapshots: Ref(Map([])),
     expose_goals,
@@ -156,6 +158,14 @@ fn Scheduler::drop_blocked(self : Scheduler, task_id : String) -> Unit {
 /// Wake every waiting runner at session shutdown.
 pub async fn Scheduler::close_jobs(self : Scheduler) -> Unit {
   self.jobs.put(None)
+}
+
+///|
+/// Queue a plan-ready note. The announcer reorders it ahead of any result or
+/// progress queued earlier, so the model sees the plan before it narrates an
+/// outcome.
+pub async fn Scheduler::announce_plan(self : Scheduler, text : String) -> Unit {
+  self.announcements.put(Some({ kind: "plan", text, }))
 }
 
 ///|

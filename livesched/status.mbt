@@ -38,6 +38,43 @@ fn truncate_text(text : String, limit : Int32) -> String {
 }
 
 ///|
+/// A spoken status word for one plan step.
+fn step_status_label(status : String) -> String {
+  match status {
+    "queued" => "排队中"
+    "blocked" => "等待前置"
+    "running" => "执行中"
+    "completed" => "已完成"
+    "failed" => "失败"
+    "cancelled" => "已取消"
+    _ => status
+  }
+}
+
+///|
+/// Whether a step still has work to do.
+fn step_is_open(status : String) -> Bool {
+  status != "completed" && status != "failed" && status != "cancelled"
+}
+
+///|
+/// The task status behind one plan step, or `queued` before it was projected.
+fn TaskStore::plan_step_status(
+  self : TaskStore,
+  goal_id : String,
+  step_id : String,
+) -> String {
+  match self.plan_step_task(goal_id, step_id) {
+    Some(task_id) =>
+      match self.task_status(task_id) {
+        Some(status) => status
+        None => "queued"
+      }
+    None => "queued"
+  }
+}
+
+///|
 /// One task as the status tool reports it. Besides the lifecycle fields it
 /// carries goal grouping, prerequisites, whether each prerequisite is
 /// satisfied, the prerequisites still blocking it, and its result reference.
@@ -79,7 +116,39 @@ pub fn task_record_json(store : TaskStore, record : TaskRecord) -> Json {
 }
 
 ///|
-pub fn task_spoken_message(record : TaskRecord) -> String {
+/// The plan step behind a running task, or `None` when the task has no plan
+/// step. `TaskRecord.step` is an ACP tool title, never a plan step.
+fn TaskStore::task_plan_step(self : TaskStore, record : TaskRecord) -> String? {
+  if record.goal_id == "" || record.plan_step_id == "" {
+    return None
+  }
+  match self.current_plan(record.goal_id) {
+    Some(plan) => {
+      let mut index = 0
+      for step in plan.steps {
+        index = index + 1
+        if step.step_id == record.plan_step_id {
+          return Some(
+            "第 " +
+            index.to_string() +
+            " 步 [" +
+            step.step_id +
+            "] " +
+            truncate_text(step.instruction, 80),
+          )
+        }
+      }
+      None
+    }
+    None => None
+  }
+}
+
+///|
+pub fn TaskStore::task_spoken_message(
+  self : TaskStore,
+  record : TaskRecord,
+) -> String {
   match record.status {
     "blocked" =>
       "任务 " +
@@ -93,10 +162,16 @@ pub fn task_spoken_message(record : TaskRecord) -> String {
       "任务 " +
       record.task_id +
       " 正在执行" +
-      (if record.step == "" {
-        "。"
-      } else {
-        "，当前步骤：" + record.step + "。"
+      (match self.task_plan_step(record) {
+        Some(step) => "，当前步骤：" + step + "。"
+        // No plan step: the ACP tool title is the current tool/action, so say
+        // that instead of presenting it as a planned step.
+        None =>
+          if record.step == "" {
+            "。"
+          } else {
+            "，当前工具/动作：" + record.step + "。"
+          }
       })
     "completed" =>
       "任务 " +
@@ -135,22 +210,36 @@ pub fn TaskStore::goal_json(self : TaskStore, goal_id : String) -> Json? {
   }
   let version = self.explicit_revision(goal_id)
   let steps : Array[Json] = []
+  let mut current_step = ""
+  let mut remaining = 0
+  let mut step_count = 0
   match self.current_plan(goal_id) {
     Some(plan) =>
       for step in plan.steps {
+        step_count = step_count + 1
+        let status = self.plan_step_status(goal_id, step.step_id)
+        if step_is_open(status) {
+          remaining = remaining + 1
+        }
+        // A running step is the current one; before any task runs, the first
+        // queued or blocked step is the next one the user can expect.
+        if status == "running" {
+          current_step = "第 " +
+            step_count.to_string() +
+            " 步 [" +
+            step.step_id +
+            "]"
+        } else if current_step == "" &&
+          (status == "queued" || status == "blocked") {
+          current_step = "第 " +
+            step_count.to_string() +
+            " 步 [" +
+            step.step_id +
+            "]"
+        }
         let task_id = match self.plan_step_task(goal_id, step.step_id) {
           Some(task_id) => task_id
           None => ""
-        }
-        // A step without a projected task has not started; `queued` is the
-        // contract's pre-start task token, so no `pending` value is invented.
-        let status = if task_id == "" {
-          "queued"
-        } else {
-          match self.task_status(task_id) {
-            Some(status) => status
-            None => "queued"
-          }
         }
         let depends_on : Array[Json] = []
         for dep in step.depends_on {
@@ -160,7 +249,7 @@ pub fn TaskStore::goal_json(self : TaskStore, goal_id : String) -> Json? {
           Json::object({
             "stepId": Json::string(step.step_id),
             "taskId": Json::string(task_id),
-            "instruction": Json::string(truncate_text(step.instruction, 200)),
+            "instruction": Json::string(truncate_text(step.instruction, 120)),
             "status": Json::string(status),
             "dependsOn": Json::array(depends_on),
           }),
@@ -176,6 +265,15 @@ pub fn TaskStore::goal_json(self : TaskStore, goal_id : String) -> Json? {
       "status": Json::string(record.status),
       "text": Json::string(truncate_text(record.instruction, 200)),
       "planVersion": Json::number(version.to_double(), repr=version.to_string()),
+      "stepCount": Json::number(
+        step_count.to_double(),
+        repr=step_count.to_string(),
+      ),
+      "currentStep": Json::string(current_step),
+      "remaining": Json::number(
+        remaining.to_double(),
+        repr=remaining.to_string(),
+      ),
       "steps": Json::array(steps),
     }),
   )
@@ -183,29 +281,163 @@ pub fn TaskStore::goal_json(self : TaskStore, goal_id : String) -> Json? {
 
 ///|
 fn TaskStore::goal_spoken_message(self : TaskStore, goal_id : String) -> String {
-  match self.goal_status(goal_id) {
-    Some("planning") =>
-      "目标 " + goal_id + " 正在规划，尚未创建任务。"
-    Some("planned") => {
-      let mut count = 0
-      for task_id in self.task_order.val {
-        match self.tasks.val.get(task_id) {
-          Some(record) => if record.goal_id == goal_id { count = count + 1 }
-          None => ()
-        }
-      }
-      "目标 " +
-      goal_id +
-      " 已规划，共 " +
-      count.to_string() +
-      " 个任务。"
-    }
-    Some("running") => "目标 " + goal_id + " 正在执行。"
-    Some("completed") => "目标 " + goal_id + " 已完成。"
-    Some("failed") => "目标 " + goal_id + " 失败。"
-    Some("cancelled") => "目标 " + goal_id + " 已取消。"
-    _ => "目标 " + goal_id + " 的状态未知。"
+  let state = match self.goal_status(goal_id) {
+    Some(state) => state
+    None => return "目标 " + goal_id + " 的状态未知。"
   }
+  if state == "planning" {
+    return "目标 " + goal_id + " 正在规划，尚未拆步。"
+  }
+  let plan = match self.current_plan(goal_id) {
+    Some(plan) => plan
+    None =>
+      return "目标 " +
+        goal_id +
+        " " +
+        state_label(state) +
+        "，没有可读的步骤。"
+  }
+  let parts : Array[String] = []
+  let mut current = ""
+  let mut remaining = 0
+  let mut count = 0
+  for step in plan.steps {
+    count = count + 1
+    let status = self.plan_step_status(goal_id, step.step_id)
+    if step_is_open(status) {
+      remaining = remaining + 1
+    }
+    let marker = if status == "running" {
+      current = "第 " + count.to_string() + " 步 [" + step.step_id + "]"
+      "（当前步）"
+    } else {
+      ""
+    }
+    parts.push(
+      "第 " +
+      count.to_string() +
+      " 步 " +
+      truncate_text(step.instruction, 40) +
+      " " +
+      step_status_label(status) +
+      marker,
+    )
+  }
+  if count == 0 {
+    return "目标 " +
+      goal_id +
+      " " +
+      state_label(state) +
+      "，没有可读的步骤。"
+  }
+  let head = "目标 " +
+    goal_id +
+    " " +
+    state_label(state) +
+    "（planVersion " +
+    self.explicit_revision(goal_id).to_string() +
+    "），共 " +
+    count.to_string() +
+    " 步："
+  let body = head + parts.join("；") + "。"
+  let current_note = if current != "" {
+    "当前步：" + current + "。"
+  } else if remaining > 0 {
+    "当前没有正在执行的步骤。"
+  } else {
+    ""
+  }
+  let tail = if remaining > 0 {
+    "还剩 " + remaining.to_string() + " 步。"
+  } else {
+    "所有步骤都已结束。"
+  }
+  body + current_note + tail
+}
+
+///|
+fn state_label(state : String) -> String {
+  match state {
+    "planning" => "正在规划"
+    "planned" => "已规划"
+    "running" => "正在执行"
+    "completed" => "已完成"
+    "failed" => "失败"
+    "cancelled" => "已取消"
+    _ => "状态是 " + state
+  }
+}
+
+///|
+/// The internal note injected when a plan becomes ready, before the model
+/// speaks again.
+///
+/// This is a plan, never a completion: it lists the numbered steps with their
+/// ids, instruction summaries and dependencies, plus the steps that can run
+/// now. It is injected once per plan commit, not on every step change.
+pub fn TaskStore::plan_ready_text(self : TaskStore, goal_id : String) -> String {
+  if goal_id == "" {
+    return ""
+  }
+  let plan = match self.current_plan(goal_id) {
+    Some(plan) => plan
+    None => return ""
+  }
+  if plan.steps.is_empty() {
+    return ""
+  }
+  let version = self.explicit_revision(goal_id)
+  let lines : Array[String] = []
+  lines.push(
+    "目标 " +
+    goal_id +
+    " 的计划已就绪，共 " +
+    plan.steps.length().to_string() +
+    " 步（planVersion " +
+    version.to_string() +
+    "）。这是计划，不是完成，不要声称任务已完成。",
+  )
+  let executable : Array[String] = []
+  let mut index = 0
+  for step in plan.steps {
+    index = index + 1
+    let status = self.plan_step_status(goal_id, step.step_id)
+    let dependency = if step.depends_on.is_empty() {
+      ""
+    } else {
+      "，依赖 " + step.depends_on.join("、")
+    }
+    lines.push(
+      "第 " +
+      index.to_string() +
+      " 步 [" +
+      step.step_id +
+      "] " +
+      truncate_text(step.instruction, 80) +
+      "（" +
+      step_status_label(status) +
+      dependency +
+      "）",
+    )
+    if status == "queued" || status == "running" {
+      executable.push(
+        "第 " +
+        index.to_string() +
+        " 步 " +
+        truncate_text(step.instruction, 40),
+      )
+    }
+  }
+  let current = if executable.is_empty() {
+    "当前没有可立即执行的步骤。"
+  } else {
+    "当前可执行：" + executable.join("；") + "。"
+  }
+  lines.push(
+    current +
+    "用户问起进度时按以上步骤回答；不要重复朗读整份计划。",
+  )
+  lines.join("\n")
 }
 
 ///|
@@ -219,7 +451,7 @@ fn TaskStore::task_status_json(self : TaskStore, task_id : String) -> String {
         Some(goal) => result.set("goal", goal)
         None => ()
       }
-      result.set("message", Json::string(task_spoken_message(record)))
+      result.set("message", Json::string(self.task_spoken_message(record)))
       Json::object(result).stringify()
     }
     None => {
@@ -279,31 +511,49 @@ pub fn TaskStore::status_json(self : TaskStore, arguments : String) -> String {
       ),
     }).stringify()
   }
-  // A task id wins; a goal id is accepted while the goal has no task yet. With
-  // no id, the latest task is read first, then the latest goal, so a planning
-  // goal is reachable before any task exists.
-  match tool_string_arg(args, "task_id") {
-    Some(target) =>
-      if self.tasks.val.contains(target) {
-        self.task_status_json(target)
-      } else if self.goal_status(target) is Some(_) {
-        self.goal_status_json(target)
+  // An explicit goal id wins; a task id is accepted while it names a task. With
+  // no id, an active goal (planning/planned/running) wins over the latest task,
+  // so a newer goal is never hidden behind an older goal's finished task.
+  match tool_string_arg(args, "goal_id") {
+    Some(goal_id) =>
+      if self.goal_status(goal_id) is Some(_) {
+        self.goal_status_json(goal_id)
       } else {
-        self.task_status_json(target)
+        Json::object({
+          "status": Json::string("not_found"),
+          "message": Json::string(
+            "没有找到目标 " + goal_id + "，不要猜测目标状态。",
+          ),
+        }).stringify()
       }
     None =>
-      match self.latest_task_id() {
-        Some(task_id) => self.task_status_json(task_id)
+      match tool_string_arg(args, "task_id") {
+        Some(target) =>
+          if self.tasks.val.contains(target) {
+            self.task_status_json(target)
+          } else if self.goal_status(target) is Some(_) {
+            self.goal_status_json(target)
+          } else {
+            self.task_status_json(target)
+          }
         None =>
-          match self.latest_goal_id() {
+          match self.latest_active_goal_id() {
             Some(goal_id) => self.goal_status_json(goal_id)
             None =>
-              Json::object({
-                "status": Json::string("none"),
-                "message": Json::string(
-                  "当前会话还没有创建过任务。",
-                ),
-              }).stringify()
+              match self.latest_task_id() {
+                Some(task_id) => self.task_status_json(task_id)
+                None =>
+                  match self.latest_goal_id() {
+                    Some(goal_id) => self.goal_status_json(goal_id)
+                    None =>
+                      Json::object({
+                        "status": Json::string("none"),
+                        "message": Json::string(
+                          "当前会话还没有创建过任务。",
+                        ),
+                      }).stringify()
+                  }
+              }
           }
       }
   }

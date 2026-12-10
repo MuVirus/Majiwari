@@ -93,8 +93,10 @@ pub struct DashScopeSession {
   mut user_partial : String
   mut assistant_partial : String
   send_lock : @async.Mutex
+  // private fields
 }
 pub async fn DashScopeSession::close(Self) -> Unit
+pub async fn DashScopeSession::inject_context(Self, String) -> Unit raise ProviderError
 pub fn DashScopeSession::input_sample_rate(Self) -> Int32
 pub async fn DashScopeSession::interrupt(Self) -> Unit raise ProviderError
 pub async fn DashScopeSession::next_event(Self) -> @ports.RealtimeEvent?

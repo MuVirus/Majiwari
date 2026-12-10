@@ -19,8 +19,6 @@ pub let permission_timeout_ms : Int32
 
 pub fn task_record_json(TaskStore, TaskRecord) -> @json.Json
 
-pub fn task_spoken_message(TaskRecord) -> String
-
 // Errors
 
 // Types and methods
@@ -74,6 +72,7 @@ pub(all) struct Scheduler {
   expose_goals : Bool
 }
 pub async fn Scheduler::accept_plan(Self, &EventSink, String, String, @ports.Plan, Array[String]) -> Result[Array[String], String]
+pub async fn Scheduler::announce_plan(Self, String) -> Unit
 pub async fn Scheduler::announcer(Self, &@ports.RealtimeProvider) -> Unit
 pub async fn Scheduler::answer(Self, String, @ports.PermissionDecision, String) -> Bool
 pub async fn Scheduler::ask_permission(Self, &EventSink, String, String, String, String, timeout_ms? : Int32) -> @ports.PermissionDecision
@@ -135,6 +134,7 @@ pub fn TaskStore::goal_json(Self, String) -> @json.Json?
 pub fn TaskStore::goal_status(Self, String) -> String?
 pub fn TaskStore::goal_step_statuses(Self, String) -> Array[@ports.StepStatus]
 pub fn TaskStore::is_cancelled(Self, String) -> Bool
+pub fn TaskStore::latest_active_goal_id(Self) -> String?
 pub fn TaskStore::latest_goal_id(Self) -> String?
 pub fn TaskStore::latest_planning_goal(Self) -> String?
 pub fn TaskStore::latest_task_id(Self) -> String?
@@ -143,12 +143,14 @@ pub fn TaskStore::mark_goal_planned(Self, String) -> Unit
 pub fn TaskStore::mark_goal_user_stopped(Self, String) -> Unit
 pub fn TaskStore::mark_user_cancelled(Self, String) -> Unit
 pub fn TaskStore::new() -> Self
+pub fn TaskStore::plan_ready_text(Self, String) -> String
 pub fn TaskStore::plan_revision_count(Self, String) -> Int32
 pub fn TaskStore::plan_step_task(Self, String, String) -> String?
 pub fn TaskStore::record_plan(Self, String, String, @ports.Plan, Array[String]) -> Result[Unit, String]
 pub fn TaskStore::refresh_goal_status(Self, String) -> Unit
 pub fn TaskStore::register_task(Self, String, String, Array[String], String, status? : String, plan_step_id? : String, instruction? : String) -> Unit
 pub fn TaskStore::status_json(Self, String) -> String
+pub fn TaskStore::task_spoken_message(Self, TaskRecord) -> String
 pub fn TaskStore::task_status(Self, String) -> String?
 pub fn TaskStore::task_store(Self, String, String, String, String) -> TaskRecord?
 pub fn TaskStore::validate_dependency(Self, String, String, Array[String]) -> Result[Unit, String]
