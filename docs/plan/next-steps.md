@@ -4,16 +4,25 @@
 
 ## 最优先
 
-这里只有一项，也是唯一写明会阻塞其他事的任务；拆完它，后面才不用继续加深耦合。
+真实语音已经能交办和播报，但模型读不到 outline、分不清进展与结果；先闭环这一项，后面关于播报成本与上下文的优化才有可验证的入口。
 
-- [x] *拆分 livesched 独立模块*: 把任务生命周期、权限仲裁、播报调度从传输壳里拆出来，做成只依赖 `protocol/` 与 `ports/` 的独立单元，模块名 livesched（`MuVirus/livesched`），设计见 [../design/livesched.md](../design/livesched.md)。
-  - 为什么：多任务依赖、多子 agent 路由、视频和多客户端形态都建在它上面，越晚拆耦合越深；拆分前任务生命周期、权限仲裁、播报泵挤在 `gateway/server.mbt` 共用的 `SessionFlow` 里，见 [../design/workflows.md](../design/workflows.md) 的「会话内的协程」。
-  - 判据：任务与权限行为测试不经过真 socket 就能跑。
-  - 对应 [roadmap.md「livesched 会话调度内核 / 编排器演进」](roadmap.md#编排器演进)。
+- [ ] *语音侧规划闭环*: 计划就绪后模型收到通知，追问步骤能读出 1/2/3，状态查询给出当前步与剩余步，进展播报不冒充结果。
+  - 为什么：真实语音验证里追问步骤答不出、状态只答「执行中」、模型把工具标题当事实，还解释「约 60 秒播报」；根因是 `goal.updated` 不进模型上下文、查询选错目标、progress 与 result 共用一条注入通道，见 [orchestrator.md](orchestrator.md#语音侧闭环缺口)。
+  - 判据：追问步骤能读出 1/2/3；状态查询给当前步与剩余步；progress 不冒充结果；计划就绪后模型被通知；不向用户解释 60 秒内部机制。
+  - 对应 [roadmap.md「交互形态 / 语音」](roadmap.md#语音)。
+
+- [ ] *客户端构建与状态清理*: 重新构建 `web/dist` 并让新会话清空 `goals`，否则 outline 既看不到也会跨会话残留。
+  - 为什么：`web/dist` 还是旧构建，未声明 `realtime.plan-graph`，客户端收不到 `goal.updated`；新会话没有清空 `goals`，旧大纲会留在界面上。这是观察语音闭环的前提。
+  - 判据：新构建声明 `realtime.plan-graph` 并能渲染 outline；新建会话后 outline 为空。
 
 ## 其次
 
 按依赖顺序往下做，前一条没完成前不启动后一条。
+
+- [ ] *播报成本与上下文治理*: 计划只注入一次、步骤变化发增量，progress 节流合并，progress 与 result 分 kind，状态查询返回紧凑摘要，并记录 usage/token。
+  - 为什么：历史全部留在 provider 服务端，无上限、无裁剪、无摘要，每次播报新建一轮，工具输出常驻，成本随播报与工具调用线性增长。
+  - 判据：历史不随每次播报与工具输出线性增长；计划就绪不重复注入；能读到 token 用量。
+  - 对应 [roadmap.md「交互形态 / 语音」](roadmap.md#语音)。
 
 - [ ] *主编排 agent*: 一个目标拆成有依赖的多个任务，按依赖门控并向下游注入上游结果；剩余只有按需路由到多个 ACP 子 agent。
   - 为什么：依赖图、门控、注入、状态查询、默认文本模型规划与目标大纲可见都已完成；剩余缺口是按任务路由，一会话一个子进程的约束未放开。
@@ -40,6 +49,15 @@
   - 为什么：ACP fork 刚对齐官方规范，profile 机制现成，现在补最便宜；见 [../design/acp.md](../design/acp.md) 与 [0007](../decisions/0007-acp-client-fork.md)。
   - 判据：新增 agent 只加一份 profile 即可接入，`backend/` 与 `cmd/` 通用逻辑不改。
   - 对应 [roadmap.md「基建 / 执行侧 / 多 agent 适配」](roadmap.md#多-agent-适配)。
+
+## 已完成
+
+这一节只保留下一步文档需要的完成记录，详细理由与判据见 roadmap。
+
+- [x] *拆分 livesched 独立模块*: 把任务生命周期、权限仲裁、播报调度从传输壳里拆出来，做成只依赖 `protocol/` 与 `ports/` 的独立单元，模块名 livesched（`MuVirus/livesched`），设计见 [../design/livesched.md](../design/livesched.md)。
+  - 为什么：多任务依赖、多子 agent 路由、视频和多客户端形态都建在它上面，越晚拆耦合越深；拆分前任务生命周期、权限仲裁、播报泵挤在 `gateway/server.mbt` 共用的 `SessionFlow` 里，见 [../design/workflows.md](../design/workflows.md) 的「会话内的协程」。
+  - 判据：任务与权限行为测试不经过真 socket 就能跑。
+  - 对应 [roadmap.md「livesched 会话调度内核 / 编排器演进」](roadmap.md#编排器演进)。
 
 ## 暂不做
 
