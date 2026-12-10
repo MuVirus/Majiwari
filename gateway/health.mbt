@@ -25,6 +25,46 @@ pub let default_progress_flush_ms : Int32 = 1000
 pub let default_progress_announce_ms : Int32 = 60000
 
 ///|
+/// Session-level proxy counters for how much text the gateway pushes at the
+/// realtime model.
+///
+/// The normalized upstream event stream carries no token usage (DashScope's
+/// `response.done` is read only as a turn boundary), so none of these fields
+/// is a token count. They count our own writes and their text size, never
+/// user input, API keys, audio, or the injected text itself.
+pub(all) struct SessionMetrics {
+  /// Context-only notes injected without starting a response (plan notes).
+  mut context_injections : Int32
+  /// Spoken turns after progress coalescing (results and merged progress).
+  mut spoken_announcements : Int32
+  /// Tool outputs sent back to the provider.
+  mut tool_outputs : Int32
+  /// Characters of injected text — a size proxy, not tokens.
+  mut injected_chars : Int32
+}
+
+///|
+pub fn SessionMetrics::new() -> SessionMetrics {
+  {
+    context_injections: 0,
+    spoken_announcements: 0,
+    tool_outputs: 0,
+    injected_chars: 0,
+  }
+}
+
+///|
+/// JSON form for logs and diagnostics. Keys say `chars`, never `tokens`.
+pub fn SessionMetrics::to_json(self : SessionMetrics) -> Json {
+  Json::object({
+    "contextInjections": Json::number(self.context_injections.to_double()),
+    "spokenAnnouncements": Json::number(self.spoken_announcements.to_double()),
+    "toolOutputs": Json::number(self.tool_outputs.to_double()),
+    "injectedChars": Json::number(self.injected_chars.to_double()),
+  })
+}
+
+///|
 /// Process-wide admission control for client sessions.
 ///
 /// A session holds one slot from a successful `session.hello` until the socket
@@ -70,9 +110,14 @@ pub fn SessionLimiter::release(self : SessionLimiter) -> Unit {
 
 ///|
 /// One selectable realtime model and the voices verified for it.
+///
+/// The DashScope catalogue fills `supports_tools` from the model profile:
+/// tool-less models stay out of the advertised list. Custom catalogues that
+/// predate this field set it to `true` explicitly.
 pub(all) struct RealtimeModelEntry {
   id : String
   voices : Array[String]
+  supports_tools : Bool
 }
 
 ///|
@@ -84,6 +129,10 @@ pub(all) struct SelectionCatalog {
   acp_models : Array[String]
   default_realtime_model : String
   default_realtime_voice : String
+  /// Tool support of the process-default model. A tool-less default is not in
+  /// `realtime_models` (the advertised list only carries tool-capable models),
+  /// so the flag lives here and is published on `realtimeDefault`.
+  default_realtime_supports_tools : Bool
 }
 
 ///|
@@ -95,6 +144,7 @@ pub fn SelectionCatalog::disabled() -> SelectionCatalog {
     acp_models: [],
     default_realtime_model: "",
     default_realtime_voice: "",
+    default_realtime_supports_tools: true,
   }
 }
 
@@ -108,13 +158,48 @@ pub fn SelectionCatalog::new(
   acp_models~ : Array[String],
   default_model~ : String = "",
   default_voice~ : String = "",
+  default_supports_tools~ : Bool = true,
 ) -> SelectionCatalog {
   {
     realtime_models,
     acp_models,
     default_realtime_model: default_model,
     default_realtime_voice: default_voice,
+    default_realtime_supports_tools: default_supports_tools,
   }
+}
+
+///|
+/// Whether the model a session will actually use supports tools.
+///
+/// An empty model id means the process default, whose flag is kept separately
+/// because tool-less models are not advertised in the catalogue. A model that
+/// is not in a non-empty catalogue is treated as tool-less: the gateway cannot
+/// safely offer a tool the deployment has not declared. An empty catalogue
+/// keeps the legacy behavior (custom provider, no gating).
+pub fn SelectionCatalog::supports_tools(
+  self : SelectionCatalog,
+  model : String,
+) -> Bool {
+  if self.realtime_models.is_empty() {
+    return true
+  }
+  let id = if model == "" { self.default_realtime_model } else { model }
+  if id == "" {
+    // No default model id: the session still runs the process default, whose
+    // tool flag is kept separately. Returning `true` here would swallow an
+    // explicit tool-less default and treat it as tool-capable.
+    return self.default_realtime_supports_tools
+  }
+  for entry in self.realtime_models {
+    if entry.id == id {
+      return entry.supports_tools
+    }
+  }
+  if model == "" {
+    return self.default_realtime_supports_tools
+  }
+  false
 }
 
 ///|
@@ -131,6 +216,7 @@ pub fn SelectionCatalog::payload(self : SelectionCatalog) -> Json {
       Json::object({
         "id": Json::string(entry.id),
         "voices": Json::array(voices),
+        "supportsTools": Json::boolean(entry.supports_tools),
       }),
     )
   }
@@ -143,6 +229,7 @@ pub fn SelectionCatalog::payload(self : SelectionCatalog) -> Json {
     "realtimeDefault": Json::object({
       "model": Json::string(self.default_realtime_model),
       "voice": Json::string(self.default_realtime_voice),
+      "supportsTools": Json::boolean(self.default_realtime_supports_tools),
     }),
     "acpModels": Json::array(acp),
   })

@@ -51,17 +51,19 @@
 
 ### 只靠单测或代码
 
-- profile 的 voice、turn detection、tools 取值，以及 tool-less 模型丢弃 `tools`，由 `realtime/dashscope_test.mbt` 锁定。
+- profile 的 voice、turn detection、tools 取值，以及 tool-less 模型丢弃 `tools`，由 `realtime/dashscope_test.mbt` 锁定；网关不注册工具、纯语音提示词、握手能力过滤与健康 `supportsTools` 由 `gateway/integration_test.mbt`、`gateway/gateway_test.mbt`、`cmd/main/main_wbtest.mbt` 锁定。
 - `qwen3.5-omni-plus-realtime`、`qwen3.8-omni-flash-realtime` 的完整语音链路没有逐个实跑。
 - 除默认模型外，其他模型的计划、任务与权限闭环都没有端到端实跑；它们的「可用」来自代码路径与 tools 支持，不是实跑结论。
 
-## 风险：默认选中 tool-less 模型
+## tool-less 模型的行为：纯语音模式
 
-只要 `MAJIWARI_REALTIME_MODEL` 或 `session.hello.realtimeModel` 选中 3.1 flash 一类 tool-less 模型，网关不会报错，但行为会静默退化。
+`MAJIWARI_REALTIME_MODEL` 选中 3.1 flash 一类 tool-less 模型时，网关不再静默退化，而是进入纯语音模式：
 
-- 网关仍按 backend 注册 `delegate_goal`、`get_agent_task_status`、`cancel_agent_task` 等工具，默认提示词仍要求模型交办；provider 在 `session.update` 里丢掉 `tools` 后，模型可能把 `<tool_call>` 当普通文本念出来，或谎称已经受理。
-- 客户端仍能协商 `realtime.plan-graph`，但模型永远不产生 goal，`goal.updated` 不会到达，大纲区域保持为空，能力被广告却无法兑现。
-- `GET /api/health` 仍会列出该模型及其 voice，因为目录来自 `dashscope_model_profiles()`；当前响应没有 `supportsTools` 字段，客户端无法据它隐藏不可用能力。
+- **网关装配层就不注册工具**：不向 provider 传 `delegate_goal`、`get_agent_task_status`、`cancel_agent_task`、`submit_plan` 等工具，提示词换成不交办、不提工具的纯语音版本。backend 是否配置不影响这一步：即使 `backend=acp`，会话也只有语音对话。provider 的 `session.update` 丢弃 `tools` 仍是最后一道防线，不是门控的唯一实现。
+- **握手能力按会话实际模型过滤**：tool-less 会话不协商 `realtime.task`、`realtime.task-graph`、`realtime.plan-graph`、`realtime.permission`，因此收不到任务、目标与权限事件，UI 不会出现空转的计划与任务区。支持工具的模型可由 `session.hello.realtimeModel` 选中；tool-less 模型只能作为进程默认进入纯语音模式，不出现在可选目录，也无从经 hello 选中。
+- **健康接口可判断**：`GET /api/health` 的 `realtimeModels[]` 每项带 `supportsTools`，默认目录只收录支持工具的模型；显式配置的 tool-less 默认模型不在可选列表里，只在 `realtimeDefault.supportsTools = false` 标明，启动时日志也会打印纯语音模式。
+
+这不改变模型本身的限制：3.1 flash 仍没有工具，计划、任务、播报与权限整条链在该模型上不可达。锁定测试见 `gateway/integration_test.mbt`、`gateway/gateway_test.mbt`、`cmd/main/main_wbtest.mbt`，wire 承诺见 [../contract/README.md](../contract/README.md)。
 
 ## 排查
 
@@ -70,8 +72,8 @@
 - 看 `session.update` 是否丢 tools：provider 在丢弃时打印 `[realtime] model ... does not support tools; dropping the tool list`；probe 的 `tools=on` 只表示请求里带了工具，最终证据是这条警告与没有 `response.function_call_arguments.done`。
 - 密钥与端点只从进程环境或配置读取，不写进命令输出；键的含义见 [configuration.md](configuration.md)。
 
-## 判定位置与未来工作
+## 判定位置
 
-`realtime/dashscope.mbt` 的 `resolve_model_profile` 是唯一判定处，`session_update` 只按 profile 决定是否附带 `tools`。
+`realtime/dashscope.mbt` 的 `resolve_model_profile` 是模型能力的唯一判定处，`session_update` 只按 profile 决定是否附带 `tools`。`cmd/` 用同一份 profile 构建健康目录、选择提示词并标注默认模型的 `supportsTools`；`gateway/` 从该目录按会话模型决定工具注册与握手能力。三条路径共用同一 profile，不会出现「provider 丢弃了工具但网关还在广告能力」的漂移。
 
-tool-less 模型应退化为纯语音模式，而不是继续广告计划与任务能力；该工作见 [../plan/roadmap.md](../plan/roadmap.md#语音) 的「实时模型能力门控」。
+tool-less 模型退化为纯语音模式已落地，见 [../plan/roadmap.md](../plan/roadmap.md#语音) 的「实时模型能力门控」。

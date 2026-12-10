@@ -25,3 +25,15 @@ provider 之间差的不只是 URL 和鉴权：事件模型、音频格式、打
 ## 打断要看适配器自己的状态
 
 空闲时发 `response.cancel`，服务端报错并被误映射成 `provider_unavailable`，让客户端误以为要重连。所以只在 `response.created` 到 `response.done` 之间才取消。
+
+## 按模型能力门控工具与提示词
+
+provider 丢弃 `tools` 只能让上游收不到工具，不能让网关停止广告能力：提示词仍要求交办时，模型会把 `<tool_call>` 念出来或谎称受理，客户端也还会协商 `realtime.plan-graph`，大纲区域永远空着。所以门控发生在网关装配层，不依赖 provider 的丢弃行为。
+
+判定链只有一条：`resolve_model_profile` 给出 `supports_tools`；`cmd/` 用它构建健康目录（可选目录只收录支持工具的模型，这些模型可由 `session.hello.realtimeModel` 选中；显式配置的 tool-less 默认不出现在可选目录，只在 `realtimeDefault.supportsTools = false` 标注并打印纯语音日志）、选择提示词、把目录交给网关；`gateway/` 从目录按**本次会话解析出的模型**决定三件事：
+
+1. 不支持工具时不向 provider 传任何任务工具，后端是 `acp` 也一样；
+2. 用纯语音提示词（不交办、不提工具），支持工具时提示词完全不变；
+3. 握手能力去掉 `realtime.task`、`realtime.task-graph`、`realtime.plan-graph`、`realtime.permission`，客户端因此不会打开空转的计划与任务界面。
+
+支持工具的模型行为不变；未知能力仍降级不崩。wire 承诺与迁移见 [../contract/README.md](../contract/README.md)，模型矩阵见 [../reference/realtime-models.md](../reference/realtime-models.md)。由 `gateway/integration_test.mbt`、`gateway/gateway_test.mbt`、`cmd/main/main_wbtest.mbt` 锁定。

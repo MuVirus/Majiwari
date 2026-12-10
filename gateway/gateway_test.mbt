@@ -46,8 +46,16 @@ test "health payload reports session usage" {
 test "health payload advertises model selections without config" {
   let catalog = @gateway.SelectionCatalog::new(
     realtime_models=[
-      { id: "qwen-audio-3.1-realtime-plus", voices: ["longanqian_v3.1"], },
-      { id: "qwen3.5-omni-flash-realtime", voices: ["Ethan"], },
+      {
+        id: "qwen-audio-3.1-realtime-plus",
+        voices: ["longanqian_v3.1"],
+        supports_tools: true,
+      },
+      {
+        id: "qwen3.5-omni-flash-realtime",
+        voices: ["Ethan"],
+        supports_tools: true,
+      },
     ],
     acp_models=["opencode/deepseek-v4.1-flash-free"],
   )
@@ -60,7 +68,7 @@ test "health payload advertises model selections without config" {
     map.get("realtimeModels"),
     Some(
       @json.parse(
-        "[{\"id\":\"qwen-audio-3.1-realtime-plus\",\"voices\":[\"longanqian_v3.1\"]},{\"id\":\"qwen3.5-omni-flash-realtime\",\"voices\":[\"Ethan\"]}]",
+        "[{\"id\":\"qwen-audio-3.1-realtime-plus\",\"voices\":[\"longanqian_v3.1\"],\"supportsTools\":true},{\"id\":\"qwen3.5-omni-flash-realtime\",\"voices\":[\"Ethan\"],\"supportsTools\":true}]",
       ),
     ),
   )
@@ -74,7 +82,13 @@ test "health payload advertises model selections without config" {
 ///|
 test "health payload publishes the configured default model and voice" {
   let catalog = @gateway.SelectionCatalog::new(
-    realtime_models=[{ id: "qwen3.5-omni-flash-realtime", voices: ["Ethan"], }],
+    realtime_models=[
+      {
+        id: "qwen3.5-omni-flash-realtime",
+        voices: ["Ethan"],
+        supports_tools: true,
+      },
+    ],
     acp_models=[],
     default_model="qwen-audio-3.1-realtime-plus",
     default_voice="longanqian_v3.1",
@@ -88,7 +102,7 @@ test "health payload publishes the configured default model and voice" {
     map.get("realtimeDefault"),
     Some(
       @json.parse(
-        "{\"model\":\"qwen-audio-3.1-realtime-plus\",\"voice\":\"longanqian_v3.1\"}",
+        "{\"model\":\"qwen-audio-3.1-realtime-plus\",\"voice\":\"longanqian_v3.1\",\"supportsTools\":true}",
       ),
     ),
   )
@@ -97,7 +111,7 @@ test "health payload publishes the configured default model and voice" {
     map.get("realtimeModels"),
     Some(
       @json.parse(
-        "[{\"id\":\"qwen3.5-omni-flash-realtime\",\"voices\":[\"Ethan\"]}]",
+        "[{\"id\":\"qwen3.5-omni-flash-realtime\",\"voices\":[\"Ethan\"],\"supportsTools\":true}]",
       ),
     ),
   )
@@ -106,7 +120,13 @@ test "health payload publishes the configured default model and voice" {
 ///|
 test "selection catalog validates model and voice" {
   let catalog = @gateway.SelectionCatalog::new(
-    realtime_models=[{ id: "qwen3.5-omni-flash-realtime", voices: ["Ethan"], }],
+    realtime_models=[
+      {
+        id: "qwen3.5-omni-flash-realtime",
+        voices: ["Ethan"],
+        supports_tools: true,
+      },
+    ],
     acp_models=[],
   )
   assert_eq(catalog.resolve("", ""), Ok(("", "")))
@@ -136,6 +156,112 @@ test "capability negotiation keeps only the intersection" {
     @protocol.capability_audio_in, "future.capability",
   ])
   assert_eq(negotiated, [@protocol.capability_audio_in])
+}
+
+///|
+test "capability negotiation drops task capabilities for tool-less models" {
+  let client = [
+    @protocol.capability_audio_in, @protocol.capability_task, @protocol.capability_task_graph,
+    @protocol.capability_plan_graph, @protocol.capability_permission, @protocol.capability_model_select,
+    "future.capability",
+  ]
+  assert_eq(@gateway.negotiate_capabilities(client, tools=false), [
+    @protocol.capability_audio_in, @protocol.capability_model_select,
+  ])
+  // Tool-capable sessions keep the old behavior exactly.
+  assert_eq(@gateway.negotiate_capabilities(client, tools=true), [
+    @protocol.capability_audio_in, @protocol.capability_task, @protocol.capability_task_graph,
+    @protocol.capability_plan_graph, @protocol.capability_permission, @protocol.capability_model_select,
+  ])
+}
+
+///|
+test "health marks a tool-less process default explicitly" {
+  let catalog = @gateway.SelectionCatalog::new(
+    realtime_models=[
+      {
+        id: "qwen-audio-3.1-realtime-plus",
+        voices: ["longanqian_v3.1"],
+        supports_tools: true,
+      },
+    ],
+    acp_models=[],
+    default_model="qwen-audio-3.1-realtime-flash",
+    default_voice="longanqian_v3.1",
+    default_supports_tools=false,
+  )
+  assert_false(catalog.supports_tools(""))
+  assert_true(catalog.supports_tools("qwen-audio-3.1-realtime-plus"))
+  match @json.parse(@gateway.health_json(selections=catalog)) {
+    Json::Object(fields) =>
+      match fields.get("realtimeDefault") {
+        Some(Json::Object(defaults)) => {
+          assert_eq(
+            defaults.get("model"),
+            Some(Json::string("qwen-audio-3.1-realtime-flash")),
+          )
+          assert_eq(defaults.get("supportsTools"), Some(Json::boolean(false)))
+        }
+        _ => panic()
+      }
+    _ => panic()
+  }
+}
+
+///|
+test "an empty model id follows the process default tool flag" {
+  let tool_less = @gateway.SelectionCatalog::new(
+    realtime_models=[
+      {
+        id: "qwen-audio-3.1-realtime-plus",
+        voices: ["longanqian_v3.1"],
+        supports_tools: true,
+      },
+    ],
+    acp_models=[],
+    default_supports_tools=false,
+  )
+  // No default model id plus an explicit tool-less flag: the empty id must
+  // stay gated, matching resolve_model_profile("").
+  assert_false(tool_less.supports_tools(""))
+  // A tool-capable process default keeps the legacy behavior.
+  let with_tools = @gateway.SelectionCatalog::new(
+    realtime_models=[
+      {
+        id: "qwen-audio-3.1-realtime-plus",
+        voices: ["longanqian_v3.1"],
+        supports_tools: true,
+      },
+    ],
+    acp_models=[],
+  )
+  assert_true(with_tools.supports_tools(""))
+  // Omitting the flag keeps the old default, and unknown models stay gated.
+  assert_true(with_tools.supports_tools("qwen-audio-3.1-realtime-plus"))
+  assert_false(with_tools.supports_tools("unknown-model"))
+}
+
+///|
+test "health payload defaults realtimeDefault.supportsTools to true" {
+  let catalog = @gateway.SelectionCatalog::new(
+    realtime_models=[
+      {
+        id: "qwen-audio-3.1-realtime-plus",
+        voices: ["longanqian_v3.1"],
+        supports_tools: true,
+      },
+    ],
+    acp_models=[],
+  )
+  match @json.parse(@gateway.health_json(selections=catalog)) {
+    Json::Object(fields) =>
+      match fields.get("realtimeDefault") {
+        Some(Json::Object(defaults)) =>
+          assert_eq(defaults.get("supportsTools"), Some(Json::boolean(true)))
+        _ => panic()
+      }
+    _ => panic()
+  }
 }
 
 ///|

@@ -21,7 +21,7 @@ DashScope Realtime 的 wire 行为已实测固定，`realtime/` 只把它的事�
 1. **`qwen-audio-3.1-realtime-flash` 带 `tools` 会静默失败。** `session.update` 返回 `session.updated`，看起来接受了，但之后每次生成都以 `response.done.status = "failed"` 结束，`reason` 是 `An internal error occurred while generating the response.`，音频和转写都是空的。连"你好"这种不会触发工具的问题也一样，连续三次稳定复现。同系列的 `3.1-plus`、`3.0-plus`、`3.0-flash` 都正常，所以这是**单个模型**的问题，不是系列限制。选型时避开它即可。
 2. **omni 模型用 `smart_turn_v2` 时音频轮次不会提交。** 用户转写 delta 会到，但没有 `speech_stopped` / `committed`，也就没有回复。换成 `semantic_vad` 后完整轮次正常。
 
-诊断技巧：如果 `instructions` 里要求调用某个工具，但 `session.update` 没带 `tools`，模型会把 `<tool_call>` 当普通文本念出来。看到这个字符串就说明工具没注册成功。
+诊断技巧：如果 `instructions` 里要求调用某个工具，但 `session.update` 没带 `tools`，模型会把 `<tool_call>` 当普通文本念出来。看到这个字符串就说明工具没注册成功。网关现在在装配层就按 profile 门控：tool-less 模型既不注册工具，也不使用交办式提示词，握手里不再广告计划与任务能力；provider 丢弃 `tools` 只是最后一道防线。门控落地见 [realtime.md](realtime.md) 的「按模型能力门控工具与提示词」。
 
 ## 连接
 
@@ -55,7 +55,7 @@ Authorization: Bearer <DASHSCOPE_API_KEY>
 - 成功返回 `session.updated`；字段不合法返回 `error`，`code = "invalid_value"`。
 - `voice` 必须在该模型支持的列表内。`qwen-audio-3.1-realtime-plus` 不接受 `Cherry`，默认用 `longanqian_v3.1`。错误信息会列出全部合法值，这是排查 voice 问题的最快路径。
 - `turn_detection` 由模型族决定：Audio 3.1 用 `smart_turn_v2`，Audio 3.0 用 `smart_turn`，omni 用 `semantic_vad`。服务端判定轮次，客户端不需要发 `input_audio_buffer.commit`。
-- `tools` 只在模型支持时发送。`realtime/` 的 `ModelProfile` 负责这个判断，未知模型默认不发。
+- `tools` 只在模型支持时发送。`realtime/` 的 `ModelProfile` 负责这个判断，未知模型默认不发；网关侧的门控见 [realtime.md](realtime.md) 的「按模型能力门控工具与提示词」。
 
 ## 音频格式
 

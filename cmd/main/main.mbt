@@ -126,6 +126,53 @@ async fn agent_catalog(
 let default_instructions : String = "You are a concise voice assistant. Answer in one short sentence. When the user asks you to actually do something, call delegate_goal instead of pretending to do it; call the tool before answering. The tool result only means the goal was accepted: follow its wording about whether it is being planned or will run directly, and do not claim it is done. A later background result will arrive as a system notice; report its actual outcome. If the user asks how that work is going, call get_agent_task_status instead of guessing. If the user asks you to stop it, call cancel_agent_task."
 
 ///|
+/// Prompt for a model without tool support. It never mentions a tool or a
+/// delegation: those words alone make a tool-less model read `<tool_call>`
+/// aloud or claim it accepted work it cannot start.
+let voice_only_instructions : String = "You are a concise voice assistant. Answer in one short, polite sentence. Be direct and honest: if you cannot do something, say so plainly instead of claiming it was started or completed."
+
+///|
+/// Pick the session instructions from the gateway's model gating decision.
+/// Backend selection never changes this: a tool-less model is a voice-only
+/// session even when an agent backend is configured.
+fn select_instructions(configured : String, supports_tools : Bool) -> String {
+  if supports_tools {
+    configured
+  } else {
+    voice_only_instructions
+  }
+}
+
+///|
+/// Client-facing model catalogue. Only tool-capable profiles are advertised;
+/// the process default is published separately with its `supportsTools` flag
+/// so an explicitly configured tool-less model stays usable in pure voice mode.
+fn selection_catalog(
+  model : String,
+  voice : String,
+) -> @gateway.SelectionCatalog {
+  let realtime_models : Array[@gateway.RealtimeModelEntry] = []
+  for profile in @realtime.dashscope_model_profiles() {
+    if profile.supports_tools {
+      realtime_models.push({
+        id: profile.model,
+        voices: profile.voices,
+        supports_tools: true,
+      })
+    }
+  }
+  let profile = @realtime.resolve_model_profile(model)
+  @gateway.SelectionCatalog::new(
+    realtime_models~,
+    // Verified in docs/decisions/0007-acp-client-fork.md; a suggestion only.
+    acp_models=["opencode/deepseek-v4.1-flash-free"],
+    default_model=model,
+    default_voice=voice,
+    default_supports_tools=profile.supports_tools,
+  )
+}
+
+///|
 /// Gateway entry point.
 ///
 /// Configuration is read from `.majiwari/config.env` in the working
@@ -244,6 +291,22 @@ async fn main {
       }
     None => @gateway.default_progress_announce_ms
   }
+  // One agent process per session by default; routed tasks may lazily add
+  // profile-specific backends up to this cap. Invalid values refuse startup.
+  let max_backends = match loaded.get("MAJIWARI_MAX_BACKENDS") {
+    Some(text) =>
+      match @config.parse_positive_int(text) {
+        Some(value) => value
+        None => {
+          println(
+            "[gateway] MAJIWARI_MAX_BACKENDS must be a positive integer, got " +
+            text,
+          )
+          return
+        }
+      }
+    None => @gateway.default_max_backends
+  }
   let auth_token = loaded.get_or("MAJIWARI_AUTH_TOKEN", "")
   let instructions = loaded.get_or(
     "MAJIWARI_INSTRUCTIONS", default_instructions,
@@ -327,20 +390,17 @@ async fn main {
     backend_entries,
     agents~,
   )
-  let realtime_models : Array[@gateway.RealtimeModelEntry] = []
-  for profile in @realtime.dashscope_model_profiles() {
-    realtime_models.push({ id: profile.model, voices: profile.voices, })
-  }
-  let selections = @gateway.SelectionCatalog::new(
-    realtime_models~,
-    // Verified in docs/decisions/0007-acp-client-fork.md; a suggestion only.
-    acp_models=["opencode/deepseek-v4.1-flash-free"],
-    // The same values the session uses when the client sends no override.
-    default_model=config.model,
-    default_voice=config.voice,
-  )
+  // The same values the session uses when the client sends no override.
+  let selections = selection_catalog(config.model, config.voice)
   println("[gateway] model=" + config.model)
   println("[gateway] voice=" + config.voice)
+  if !@realtime.resolve_model_profile(config.model).supports_tools {
+    println(
+      "[gateway] model " +
+      config.model +
+      " does not support tools; pure voice mode (no task tools, no plan/task/permission capabilities)",
+    )
+  }
   let mut available_ids = ""
   for entry in backends.entries() {
     if available_ids != "" {
@@ -376,9 +436,12 @@ async fn main {
     tools,
     model,
     voice,
+    supports_tools,
   ) {
-    // Only model and voice are per-session: key, endpoint, and instructions
-    // stay process-wide. Empty overrides keep the process defaults.
+    // Only model and voice are per-session: key and endpoint stay
+    // process-wide. Instructions follow the gateway's tool-support decision
+    // for this session, not the backend. Empty overrides keep process defaults.
+    let session_instructions = select_instructions(instructions, supports_tools)
     let session_config = @realtime.ProviderConfig::{
       api_key: config.api_key,
       model: if model != "" {
@@ -398,7 +461,7 @@ async fn main {
         @realtime.DashScopeSession::open(
           session_config,
           session_id,
-          instructions,
+          session_instructions,
           tools=tool_list,
         ) catch {
           error =>
@@ -410,7 +473,7 @@ async fn main {
         }
       None =>
         @realtime.DashScopeSession::open(
-          session_config, session_id, instructions,
+          session_config, session_id, session_instructions,
         ) catch {
           error =>
             return Err(@ports.ProviderFailure::{
@@ -492,6 +555,7 @@ async fn main {
     workspaces~,
     backends~,
     selections~,
+    max_backends~,
     planner~,
   )
 }

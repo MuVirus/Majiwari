@@ -3,9 +3,17 @@
 ///
 /// It answers three questions that decide the P2 topology:
 ///
-/// 1. Does `session.update` accept a `tools` array?
+/// 1. Does the server acknowledge a `session.update` carrying tools?
 /// 2. Does the model emit `response.function_call_arguments.done`?
 /// 3. Does injecting `function_call_output` resume the turn and produce speech?
+///
+/// `tools=on` only describes the request we sent. `session.updated` only means
+/// the frame was acknowledged: it does NOT mean the model accepted or executed
+/// the tools. For a model whose profile has `supports_tools = false`, the
+/// adapter drops the tool list and prints
+/// `does not support tools; dropping the tool list`. The decisive evidence is
+/// that warning plus the absence of `response.function_call_arguments.done`,
+/// and that generations end with `status = "failed"`.
 ///
 /// The probe prints event types and tool arguments only. It never prints the
 /// API key or audio payloads.
@@ -275,12 +283,21 @@ async fn main {
     }
   }
   if !accepted {
-    println("[probe] RESULT: session.update with tools was rejected")
+    println(
+      "[probe] RESULT: session.update was not acknowledged (no session.updated)",
+    )
     ws.send_close()
     ws.close()
     return
   }
-  println("[probe] RESULT: session.update with tools accepted")
+  // `accepted` only means the server acknowledged the frame. It is not proof
+  // that tools were kept or that the model can call them.
+  println(
+    "[probe] session.update acknowledged; this is NOT proof of tool support",
+  )
+  println(
+    "[probe] tools=on only describes the request; check for the adapter's 'dropping the tool list' warning and for response.function_call_arguments.done below",
+  )
 
   let question = env_or("MAJIWARI_PROBE_QUESTION", "现在几点了？")
   match @env.get_env_var("MAJIWARI_PROBE_PCM") {
@@ -319,7 +336,10 @@ async fn main {
     }
   }
   match collect_turn(ws, "turn1") {
-    None => println("[probe] RESULT: no function call was emitted")
+    None =>
+      println(
+        "[probe] RESULT: no response.function_call_arguments.done; if the adapter logged 'dropping the tool list', the model never received the tools",
+      )
     Some((call_id, name, arguments)) => {
       println("[probe] RESULT: function call emitted for " + name)
       let output = "{\"status\":\"ok\",\"local_time\":\"2026-11-05T13:30:00+08:00\",\"weekday\":\"Thursday\"}"

@@ -4,7 +4,7 @@
 /// While 0.x: patch is an internal fix with no wire change; minor is any
 /// client-visible change, including breaking removals (migration documented in
 /// `docs/contract/`); major is reserved for a stable 1.0.
-pub let protocol_version : String = "0.9.0"
+pub let protocol_version : String = "0.10.0"
 
 ///|
 /// Capability IDs are the only stable feature check for clients.
