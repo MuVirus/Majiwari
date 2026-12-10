@@ -90,6 +90,9 @@
   - 为什么：今天历史全部留在 provider 服务端，无上限、无裁剪、无摘要，每次播报新建一轮，工具输出常驻，成本随播报与工具调用线性增长。
 - [ ] *原生音频前处理（AEC/NS/AGC）*: 浏览器侧已有基础处理，出现原生客户端回声问题时才做。
   - 判据：外放场景下打断可靠。
+- [ ] *实时模型能力门控*: 按模型 profile 决定注册哪些工具与提示词，tool-less 模型只暴露纯语音，健康接口标注 `supportsTools`，目录排除或显式标记为纯语音模式。
+  - 判据：3.1 flash 下不再出现 `<tool_call>` 或谎称交办；UI 不展示不可用的计划与任务能力；`GET /api/health` 能让客户端判断模型是否支持工具。
+  - 为什么：网关按 backend 注册工具，provider 再静默丢弃 `tools`，提示词仍要求交办，客户端却继续协商 `realtime.plan-graph`；能力矩阵见 [../reference/realtime-models.md](../reference/realtime-models.md)。
 
 ### 文本
 

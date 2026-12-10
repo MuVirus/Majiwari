@@ -5,6 +5,7 @@
 延伸阅读：
 
 - wire 事实（模型能力、事件顺序、音频格式）：[dashscope.md](dashscope.md)
+- 模型能力矩阵（voice / turn detection / tools / 验证状态）：[../reference/realtime-models.md](../reference/realtime-models.md)
 - 系统总览：[README.md](README.md)
 
 ## 为什么 provider 和 gateway 要分开

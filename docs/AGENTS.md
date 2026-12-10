@@ -14,7 +14,7 @@
 | `contract/` | 客户端可依赖的承诺 | 唯一权威；每条承诺有 `Locked by` 测试 |
 | `design/` | 已建成、已验证的行为与为什么这样建 | README 总览 + architecture + workflows + realtime + backend + dashscope / acp |
 | `guides/` | 完成某个任务的步骤 | 不复制契约表，链接过去 |
-| `reference/` | 查阅表：`configuration.md`（配置键）、`glossary.md`（术语）、`sources.md`（设计来源） | 术语只在这里定义 |
+| `reference/` | 查阅表：`configuration.md`（配置键）、`glossary.md`（术语）、`realtime-models.md`（实时模型能力矩阵）、`sources.md`（设计来源） | 术语只在这里定义 |
 | `decisions/` | 当时为什么这么定 | 状态行 `状态：…｜影响：…` 由检查脚本校验 |
 | `plan/` | 要建成什么：目标设计、缺口与步骤 | 不用现在时写当前行为；结构约定见 [plan/AGENTS.md](plan/AGENTS.md) |
 

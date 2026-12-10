@@ -6,6 +6,7 @@
 
 - 权威父规则：[../AGENTS.md](../AGENTS.md)
 - 配置键：[configuration.md](configuration.md)
+- 实时模型能力：[realtime-models.md](realtime-models.md)
 - 术语表：[glossary.md](glossary.md)
 
 ## 目录用途
