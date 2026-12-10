@@ -271,6 +271,7 @@ async test "static path with multiple separators" {
     _tools,
     _model,
     _voice,
+    _supports_tools,
   ) {
     Err({
       code: @protocol.ErrorCode::ProviderUnavailable,
@@ -314,6 +315,7 @@ test "submit_plan receipt distinguishes blocked steps" {
     step_id: "a",
     instruction: "A",
     depends_on: [],
+    target: "",
     skip: false,
   }
   let join : @livesched.ProjectedTask = {
@@ -321,6 +323,7 @@ test "submit_plan receipt distinguishes blocked steps" {
     step_id: "b",
     instruction: "B",
     depends_on: ["t-1"],
+    target: "",
     skip: false,
   }
   let immediate = tool_plan_accepted("g-1", [root])
@@ -414,6 +417,7 @@ async test "a terminal goal snapshot survives a full outbound queue" {
     task_graph: true,
     plan_graph: true,
     planner: Planner::single(),
+    router: None,
     plan_jobs: @aqueue.Queue(kind=Unbounded),
     task_seq: Ref(0),
     plan_timeout_ms: 1000,
@@ -461,6 +465,7 @@ async test "a repeated full-queue goal snapshot replaces the parked one" {
     task_graph: true,
     plan_graph: true,
     planner: Planner::single(),
+    router: None,
     plan_jobs: @aqueue.Queue(kind=Unbounded),
     task_seq: Ref(0),
     plan_timeout_ms: 1000,
@@ -532,4 +537,193 @@ async test "drain_outbound flushes parked goal snapshots into freed slots" {
   assert_true(pending_goals.val.is_empty())
   let flushed = outbound.try_get() catch { _ => None }
   assert_eq(flushed, Some(Some(snapshot)))
+}
+
+///|
+/// A provider double that records only the count of writes, never their
+/// payload. Used to verify the session proxy counters at the wrapper boundary.
+struct MetricProbe {
+  background_results : Ref[Array[String]]
+  context_notes : Ref[Array[String]]
+  tool_outputs : Ref[Array[String]]
+}
+
+///|
+fn MetricProbe::new() -> MetricProbe {
+  {
+    background_results: Ref([]),
+    context_notes: Ref([]),
+    tool_outputs: Ref([]),
+  }
+}
+
+///|
+pub impl @ports.RealtimeProvider for MetricProbe with fn send_audio(
+  _self,
+  _data,
+) {
+
+}
+
+///|
+pub impl @ports.RealtimeProvider for MetricProbe with fn send_text(_self, _text) {
+
+}
+
+///|
+pub impl @ports.RealtimeProvider for MetricProbe with fn interrupt(_self) {
+
+}
+
+///|
+pub impl @ports.RealtimeProvider for MetricProbe with fn close(_self) {
+
+}
+
+///|
+pub impl @ports.RealtimeProvider for MetricProbe with fn next_event(_self) {
+  None
+}
+
+///|
+pub impl @ports.RealtimeProvider for MetricProbe with fn send_tool_result(
+  self,
+  _call_id,
+  output,
+  _continue_turn,
+) {
+  self.tool_outputs.val.push(output)
+}
+
+///|
+pub impl @ports.RealtimeProvider for MetricProbe with fn send_background_result(
+  self,
+  text,
+) {
+  self.background_results.val.push(text)
+}
+
+///|
+pub impl @ports.RealtimeProvider for MetricProbe with fn inject_context(
+  self,
+  text,
+) {
+  self.context_notes.val.push(text)
+}
+
+///|
+pub impl @ports.RealtimeProvider for MetricProbe with fn input_sample_rate(
+  _self,
+) {
+  16000
+}
+
+///|
+pub impl @ports.RealtimeProvider for MetricProbe with fn output_sample_rate(
+  _self,
+) {
+  24000
+}
+
+///|
+/// Every write to the model is counted exactly once, and the character count
+/// is a size proxy explicitly not named tokens.
+async test "session metrics count context, speech and tool outputs" {
+  let probe = MetricProbe::new()
+  let metrics = Ref(SessionMetrics::new())
+  let counted = CountingProvider::{
+    inner: probe as &@ports.RealtimeProvider,
+    metrics,
+  }
+  let provider = counted as &@ports.RealtimeProvider
+  provider.inject_context("plan note")
+  provider.send_background_result("result")
+  provider.send_tool_result("call-1", "ok", true)
+  // Audio is media and user text is not a gateway injection: neither counted.
+  provider.send_audio("ZGF0YQ==")
+  provider.send_text("user question")
+  assert_eq(metrics.val.context_injections, 1)
+  assert_eq(metrics.val.spoken_announcements, 1)
+  assert_eq(metrics.val.tool_outputs, 1)
+  assert_eq(
+    metrics.val.injected_chars,
+    "plan note".length() + "result".length() + "ok".length(),
+  )
+  let json = metrics.val.to_json().stringify()
+  assert_false(json.to_lower().contains("token"))
+  assert_true(json.contains("injectedChars"))
+}
+
+///|
+/// The announcer merges same-kind notes before writing to the model, so a
+/// burst of progress costs one counted announcement, not one per note.
+async test "merged progress counts as one spoken announcement" {
+  let probe = MetricProbe::new()
+  let metrics = Ref(SessionMetrics::new())
+  let counted = CountingProvider::{
+    inner: probe as &@ports.RealtimeProvider,
+    metrics,
+  }
+  let sched = @livesched.Scheduler::new("s-1", 4, true)
+  for text in ["p-1", "p-2", "p-3"] {
+    sched.announcements.put(Some({ kind: "progress", text, }))
+  }
+  sched.announcements.put(Some({ kind: "result", text: "done", }))
+  sched.announcements.put(None)
+  sched.announcer(counted as &@ports.RealtimeProvider)
+  assert_eq(probe.background_results.val.length(), 2)
+  assert_eq(metrics.val.spoken_announcements, 2)
+  assert_eq(metrics.val.context_injections, 0)
+}
+
+///|
+/// `target` is a model-tool parameter, not a northbound capability: it is
+/// optional in the schema and the tool reader keeps it for the gateway to
+/// validate against the agent catalog.
+test "submit_plan tool exposes an optional target and parses it" {
+  let tool = submit_plan_tool()
+  let parsed = @json.parse(tool.stringify()) catch { _ => panic() }
+  let function = match parsed {
+    Json::Object(root) =>
+      match root.get("function") {
+        Some(Json::Object(f)) => f
+        _ => panic()
+      }
+    _ => panic()
+  }
+  let parameters = match function.get("parameters") {
+    Some(Json::Object(p)) => p
+    _ => panic()
+  }
+  let required = match parameters.get("required") {
+    Some(Json::Array(items)) => items
+    _ => panic()
+  }
+  assert_false(required.contains(Json::string("target")))
+  let steps = match parameters.get("properties") {
+    Some(Json::Object(props)) =>
+      match props.get("steps") {
+        Some(Json::Object(s)) => s
+        _ => panic()
+      }
+    _ => panic()
+  }
+  let item = match steps.get("items") {
+    Some(Json::Object(i)) => i
+    _ => panic()
+  }
+  let item_props = match item.get("properties") {
+    Some(Json::Object(p)) => p
+    _ => panic()
+  }
+  assert_true(item_props.contains("target"))
+  let arguments = "{\"instruction\":\"goal\",\"steps\":[{\"step_id\":\"s1\",\"instruction\":\"A\",\"depends_on\":[],\"target\":\"opencode\"},{\"step_id\":\"s2\",\"instruction\":\"B\",\"depends_on\":[\"s1\"]}]}"
+  match tool_submit_plan(arguments, "g-1") {
+    Err(message) => fail("a targeted plan must parse: " + message)
+    Ok((instruction, plan)) => {
+      assert_eq(instruction, "goal")
+      assert_eq(plan.steps[0].target, "opencode")
+      assert_eq(plan.steps[1].target, "")
+    }
+  }
 }

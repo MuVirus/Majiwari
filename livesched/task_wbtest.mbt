@@ -303,8 +303,13 @@ test "status reads numbered steps, current step, and remaining steps" {
     goal_id: "g-1",
     revision: 1,
     steps: [
-      { step_id: "s1", instruction: "改接口", depends_on: [], },
-      { step_id: "s2", instruction: "改页面", depends_on: ["s1"], },
+      { step_id: "s1", instruction: "改接口", depends_on: [], target: "", },
+      {
+        step_id: "s2",
+        instruction: "改页面",
+        depends_on: ["s1"],
+        target: "",
+      },
     ],
   }
   match
@@ -378,7 +383,9 @@ test "a running task speaks its plan step instead of the tool title" {
   let plan : @ports.Plan = {
     goal_id: "g-1",
     revision: 1,
-    steps: [{ step_id: "s1", instruction: "改接口", depends_on: [], }],
+    steps: [
+      { step_id: "s1", instruction: "改接口", depends_on: [], target: "", },
+    ],
   }
   match store.record_plan("g-1", "改接口", plan, ["t-1"]) {
     Ok(_) => ()
@@ -436,8 +443,13 @@ fn seed_two_step_goal(
     goal_id,
     revision: 1,
     steps: [
-      { step_id: "s1", instruction: "第一步", depends_on: [], },
-      { step_id: "s2", instruction: "第二步", depends_on: ["s1"], },
+      { step_id: "s1", instruction: "第一步", depends_on: [], target: "", },
+      {
+        step_id: "s2",
+        instruction: "第二步",
+        depends_on: ["s1"],
+        target: "",
+      },
     ],
   }
   match store.record_plan(goal_id, "目标", plan, ["t-1", "t-2"]) {
@@ -503,7 +515,9 @@ test "a cancelled goal has no current step and no remaining work" {
   }
   let spoken = store.goal_spoken_message("g-1")
   assert_true(spoken.contains("已取消"))
-  assert_true(spoken.contains("所有步骤都已结束"))
+  // A cancelled goal must never sound like a completed one.
+  assert_true(spoken.contains("不是完成"))
+  assert_true(spoken.contains("未完成的步骤不再执行"))
   assert_false(spoken.contains("还剩"))
 }
 
@@ -535,5 +549,239 @@ test "a blocked goal counts the waiting step as remaining and names it" {
   }
   let spoken = store.goal_spoken_message("g-1")
   assert_true(spoken.contains("等待前置"))
+  assert_true(spoken.contains("当前步：第 2 步 [s2]"))
   assert_true(spoken.contains("还剩 1 步"))
+}
+
+///|
+/// A queued goal names the same current step in speech as the machine field,
+/// without claiming a step is running when none is.
+test "a queued goal names the same current step in both views" {
+  let store = TaskStore::new()
+  seed_two_step_goal(store, "g-2", "completed", "queued")
+  match store.goal_json("g-2") {
+    Some(goal) => assert_goal_progress(goal, 2.0, "第 2 步 [s2]", 1.0)
+    None => fail("goal should exist")
+  }
+  let spoken = store.goal_spoken_message("g-2")
+  assert_true(spoken.contains("当前步：第 2 步 [s2]"))
+  assert_true(spoken.contains("排队中"))
+  assert_true(spoken.contains("还剩 1 步"))
+}
+
+///|
+/// A long plan is not read aloud in full. The spoken answer carries state,
+/// the current step, the remaining count and at most three short titles;
+/// machine queries still carry every step.
+test "long plans get a compact spoken summary" {
+  let store = TaskStore::new()
+  store.begin_planning("g-long", "长计划")
+  let steps : Array[@ports.PlanStep] = []
+  let task_ids : Array[String] = []
+  for index in 1..<9 {
+    steps.push({
+      step_id: "s" + index.to_string(),
+      instruction: "很长的步骤描述占位符第" +
+      index.to_string() +
+      "步",
+      depends_on: [],
+      target: "",
+    })
+    task_ids.push("t-" + index.to_string())
+  }
+  let plan : @ports.Plan = { goal_id: "g-long", revision: 1, steps, }
+  match store.record_plan("g-long", "长计划", plan, task_ids) {
+    Ok(_) => ()
+    Err(message) => fail("plan should be recorded: " + message)
+  }
+  // Only the first task runs; the other seven stay queued.
+  store.register_task(
+    "t-1",
+    "g-long",
+    [],
+    "",
+    status="running",
+    plan_step_id="s1",
+    instruction="很长的步骤描述占位符第1步",
+  )
+  store.refresh_goal_status("g-long")
+  let spoken = store.goal_spoken_message("g-long")
+  assert_true(spoken.contains("共 8 步"))
+  assert_true(spoken.contains("当前步"))
+  assert_true(spoken.contains("还剩 8 步"))
+  assert_true(spoken.contains("第 3 步"))
+  assert_false(spoken.contains("第 4 步"))
+  assert_true(spoken.length() < 260)
+  // The machine view keeps the complete outline.
+  match store.goal_json("g-long") {
+    Some(Json::Object(goal)) =>
+      match goal.get("steps") {
+        Some(Json::Array(items)) => assert_eq(items.length(), 8)
+        _ => fail("machine query must keep every step")
+      }
+    _ => fail("goal should exist")
+  }
+}
+
+///|
+test "graceful cancel seals a snapshot at the cancel instant" {
+  let store = TaskStore::new()
+  seed_two_step_goal(store, "g-1", "running", "queued")
+  let _ = store.task_store(
+    "t-1", "running", "partial answer", "正在读文件",
+  )
+  match store.cancel_task("t-1", "graceful", "user") {
+    Some(record) => {
+      assert_eq(record.status, "cancelled")
+      assert_eq(record.scene_text, "partial answer")
+      assert_eq(record.step, "正在读文件")
+      assert_eq(record.cancel_mode, "graceful")
+      assert_true(record.cancelled_at > 0L)
+      assert_true(record.text.contains("已取消"))
+      assert_true(record.text.contains("不是完成"))
+      assert_true(record.text.contains("已完成"))
+      assert_true(record.text.contains("剩余"))
+      // The step that was running is interrupted, not left as remaining.
+      assert_true(record.text.contains("已中断"))
+      assert_true(record.text.contains("partial answer"))
+      assert_eq(record.completed_steps, 0)
+      assert_eq(record.remaining_steps, 1)
+      assert_true(record.scene_sealed)
+    }
+    None => fail("graceful cancel should succeed")
+  }
+  // A late text event reaches the record through `task_store` (as
+  // `task_progress` does). A cancelled record rejects it, so no later
+  // artifact can rewrite the sealed scene.
+  match store.task_store("t-1", "running", "late partial", "补写动作") {
+    Some(_) => fail("a cancelled record must reject late writes")
+    None => ()
+  }
+  match store.tasks.val.get("t-1") {
+    Some(record) => {
+      assert_eq(record.scene_text, "partial answer")
+      assert_false(record.text.contains("late partial"))
+      assert_eq(record.remaining_steps, 1)
+    }
+    None => fail("the cancelled record must remain")
+  }
+}
+
+///|
+test "forced cancel seals the scene at once and reports unknown residue" {
+  let store = TaskStore::new()
+  let _ = store.task_store("t-1", "running", "partial", "动作")
+  match store.cancel_task("t-1", "forced", "forced: immediate seal") {
+    Some(record) => {
+      assert_eq(record.cancel_mode, "forced")
+      assert_true(record.scene_sealed)
+      assert_eq(record.scene_text, "partial")
+      assert_true(record.text.contains("强制取消"))
+      assert_false(record.text.contains("销毁"))
+      assert_true(record.text.contains("残留未知"))
+      assert_true(record.text.contains("不是完成"))
+    }
+    None => fail("forced cancel should succeed")
+  }
+  match store.task_store("t-1", "running", "later", "晚到") {
+    Some(_) => fail("a forced cancel must not accept late writes")
+    None => ()
+  }
+}
+
+///|
+test "cancelled records are capped and unreferenced archives are pruned" {
+  let store = TaskStore::new()
+  for i in 0..<6 {
+    let id = "t-" + i.to_string()
+    let _ = store.task_store(id, "running", "", "")
+    ignore(store.cancel_task(id, "graceful", "user"))
+  }
+  // A live task still waiting on t-5 keeps that archive alive.
+  store.register_task("live", "g-1", ["t-5"], "", status="running")
+  assert_eq(store.prune_cancelled(2), 4)
+  assert_eq(store.task_status("t-0"), None)
+  assert_eq(store.task_status("t-4"), Some("cancelled"))
+  assert_eq(store.task_status("t-5"), Some("cancelled"))
+  assert_eq(store.task_status("live"), Some("running"))
+}
+
+///|
+test "status_json reads a cancelled task summary and the goal archive" {
+  let store = TaskStore::new()
+  seed_two_step_goal(store, "g-1", "running", "queued")
+  let _ = store.task_store("t-1", "running", "partial", "动作")
+  ignore(store.cancel_task("t-1", "forced", "forced: immediate seal"))
+  ignore(store.cancel_task("t-2", "graceful", "cascade"))
+  store.refresh_goal_status("g-1")
+  let status_text = store.status_json("{\"task_id\":\"t-1\"}")
+  match @json.parse(status_text) {
+    Json::Object(map) => {
+      assert_eq(map.get("status"), Some(Json::string("ok")))
+      match map.get("task") {
+        Some(Json::Object(task)) => {
+          assert_eq(task.get("state"), Some(Json::string("cancelled")))
+          assert_eq(task.get("cancelMode"), Some(Json::string("forced")))
+          // Snapshot at t-1's cancel instant: s1 was interrupted, s2 was
+          // still queued and counted as remaining. Later cascades do not
+          // rewrite the archived counts.
+          assert_true(status_text.contains("\"completedSteps\":0"))
+          assert_true(status_text.contains("\"remainingSteps\":1"))
+          match task.get("text") {
+            Some(Json::String(text)) => {
+              assert_true(text.contains("强制取消"))
+              assert_true(text.contains("剩余"))
+              assert_true(text.contains("已中断"))
+              assert_true(text.contains("partial"))
+            }
+            _ => fail("summary must be a string")
+          }
+        }
+        _ => fail("task must be an object")
+      }
+      match map.get("goal") {
+        Some(Json::Object(goal)) => {
+          assert_eq(goal.get("status"), Some(Json::string("cancelled")))
+          assert_eq(goal.get("cancelMode"), Some(Json::string("forced")))
+          match goal.get("cancelSummary") {
+            Some(Json::String(text)) =>
+              assert_true(text.contains("不是完成"))
+            _ => fail("goal summary must be a string")
+          }
+        }
+        _ => fail("goal must be an object")
+      }
+      match map.get("message") {
+        Some(Json::String(text)) => assert_true(text.contains("强制取消"))
+        _ => fail("message must be a string")
+      }
+    }
+    _ => fail("status_json must return an object")
+  }
+}
+
+///|
+test "a planning goal cancel is honest about having no steps" {
+  let store = TaskStore::new()
+  store.begin_planning("g-1", "先改接口")
+  assert_true(store.cancel_planning_goal("g-1"))
+  match store.goal_json("g-1") {
+    Some(Json::Object(goal)) => {
+      assert_eq(goal.get("status"), Some(Json::string("cancelled")))
+      assert_eq(goal.get("cancelMode"), Some(Json::string("graceful")))
+      match goal.get("cancelSummary") {
+        Some(Json::String(text)) => {
+          assert_true(text.contains("尚未拆步"))
+          assert_true(text.contains("不是完成"))
+        }
+        _ => fail("goal summary must be a string")
+      }
+    }
+    Some(_) => fail("goal_json must return an object")
+    None => fail("the planning goal must remain queryable")
+  }
+  let spoken = store.goal_spoken_message("g-1")
+  assert_true(spoken.contains("已取消"))
+  assert_true(spoken.contains("尚未拆步"))
+  assert_false(spoken.contains("所有步骤都已结束"))
 }

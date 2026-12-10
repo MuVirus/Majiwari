@@ -169,7 +169,13 @@ fn parse_plan(
       Some(_) =>
         return Err("planner step " + step_id + " has a malformed depends_on")
     }
-    steps.push(@ports.PlanStep::{ step_id, instruction, depends_on, })
+    let target = match fields.get("target") {
+      Some(Json::String(value)) => value
+      None => ""
+      Some(_) =>
+        return Err("planner step " + step_id + " has a non-string target")
+    }
+    steps.push(@ports.PlanStep::{ step_id, instruction, depends_on, target, })
   }
   let plan : @ports.Plan = { goal_id: goal.goal_id, revision: 1, steps, }
   normalize_plan(plan)

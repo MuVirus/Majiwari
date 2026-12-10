@@ -14,7 +14,7 @@
 
 ACP 客户端是工作区内的 fork `MuVirus/acp`，代码在 `acp/`；上游版本与逐条本地改动见 [`acp/PATCHES.md`](../../acp/PATCHES.md)。`backend/acp.mbt` 只把连接事件和权限请求映射成 `BackendEvent`，不再自己处理 JSON-RPC 帧、进程启动或命令解析。
 
-agent profile（`MuVirus/acp/profiles`）以数据提供 command、args、默认 model 与 `session_info_update._meta` 进度键；[配置](../reference/configuration.md)里的 `MAJIWARI_ACP_AGENT` 选择默认 profile，`MAJIWARI_ACP_COMMAND` / `MAJIWARI_ACP_MODE` / `MAJIWARI_ACP_MODEL` 覆盖对应默认值。网关从 profile 注册表生成 `GET /api/backends` 的 agent 列表，客户端在握手时通过 `session.hello.agent` 为单个会话选择 profile；`cmd/main` 按选中的 profile 重建 `AcpConfig`。一个会话一个 agent 进程，变量覆盖始终优先于 profile 默认值。选择规则与未知 id 的错误路径见[契约](../contract/)的 `realtime.agent-select`。
+agent profile（`MuVirus/acp/profiles`）以数据提供 command、args、默认 model 与 `session_info_update._meta` 进度键；[配置](../reference/configuration.md)里的 `MAJIWARI_ACP_AGENT` 选择默认 profile，`MAJIWARI_ACP_COMMAND` / `MAJIWARI_ACP_MODE` / `MAJIWARI_ACP_MODEL` 覆盖对应默认值。网关从 profile 注册表生成 `GET /api/backends` 的 agent 列表，客户端在握手时通过 `session.hello.agent` 为单个会话选择 profile；`cmd/main` 按选中的 profile 重建 `AcpConfig`。默认一个会话一个 agent 进程；按任务路由时，同一会话可为不同 `target` 各建一个进程（见 [backend.md](backend.md) 的路由门面），每个进程仍由同一套 profile 规则装配。变量覆盖始终优先于 profile 默认值。选择规则与未知 id 的错误路径见[契约](../contract/)的 `realtime.agent-select`。
 
 ## 启动与会话
 
@@ -26,7 +26,7 @@ session/prompt    { sessionId, prompt: [{ type: "text", text: instruction }] }
 session/cancel    { sessionId }                     // 通知，取消该任务的 turn
 ```
 
-- `cwd` 来自本会话握手时选定的工作目录；子进程的启动目录与 `session/new` 的 `cwd` 始终是同一个值。
+- `cwd` 来自本会话握手时选定的工作目录；子进程的启动目录与 `session/new` 的 `cwd` 始终是同一个值。路由到其它 `target` 时，`BackendFactory` 以目标 agent id 重新解析 profile 与目录，因此不同目标可落在不同 cwd/model，但单个进程内两者始终一致。
 - `initialize` 超时 20 秒，`session/new` 超时 30 秒，`session/set_config_option` 超时 15 秒，`session/prompt` 不设超时：长任务可以跑几分钟，由用户显式取消（`cancel_agent_task`）结束。
 - 模型由 `MAJIWARI_ACP_MODEL` 经 `session/set_config_option` 选择（为什么建议显式设置见 [../reference/configuration.md](../reference/configuration.md)）；未设置时跳过这一步，使用 agent 自身的默认模型。
 
@@ -65,10 +65,13 @@ toolCall.title -> description    (只展示，不参与判断)
 
 agent 没有提供匹配项时回 `{"outcome":{"outcome":"cancelled"}}`，绝不回「批准」。取消一个任务时，该任务 session 里未回答的权限请求都回 `cancelled`，这是 ACP 的要求；其他任务的提示不受影响。
 
+ACP 的 `requestId` 由运行时流水号生成，每个子进程都会从 `"p-1"` 开始，所以多目标路由时同一个 id 会在不同进程重复。门面按 **(task id, request id)** 记录答复去向：`next_event` 收到权限请求时记住产出它的后端，`handle_tool_call` 用 `respond_permission_for(task_id, request_id, decision)` 回写并删路由项。北向 `permission.respond` 仍只有 request id，不改 wire；task id 取 livesched 已有的任务上下文。两个目标同时发 `"p-1"` 时分别投到各自进程，不互相覆盖。
+
 ## 取消与关闭
 
-- `cancel_agent_task` → 网关调用 `BackendPort::cancel(task_id)` → 对该任务的 session 发 `session/cancel`，并把该 session 的待批权限回答为 `cancelled`。agent 用 `stopReason = "cancelled"` 结束 prompt。同一子进程里的其他任务不受影响。
-- 被取消的 turn 仍然发出 `TextDone` + `Completed`，否则网关的消费循环会永远等待。取消的任务不产生结果播报。
+- `cancel_agent_task` 的两种模式都只调 `BackendPort::cancel(task_id)` → 对该任务的 session 发 `session/cancel`，并把该 session 的待批权限回答为 `cancelled`。agent 用 `stopReason = "cancelled"` 结束 prompt；网关在取消瞬间封存现场，不等待收尾窗口，实时泵不被阻塞。同一子进程里的其他任务不受影响，`force = true` 也不关闭会话后端。
+- 被取消的 turn 仍然发出 `TextDone` + `Completed`，否则网关的消费循环会永远等待。这段收尾里带出的文本一律不写进取消记录：现场是取消瞬间的快照，封存后任何迟到事件都被拒绝。取消不产生播报；摘要与模式只通过 `get_agent_task_status` 等状态查询读出。
+- 显式 `force = true` 只表示「立即封存、不等收尾」，仍走同一个 `session/cancel`：会话后端与任务队列保持可用，同一会话后续任务照常提交执行，摘要标注残留未知。ACP 没有杀单个 task 的通知，真正按需杀进程/单任务强杀不在本次实现内，见 [../plan/roadmap.md](../plan/roadmap.md)。
 - `session.interrupt`（用户插话）**不会**取消任务：它只打断语音回复并清空播放。要停任务必须显式说「把任务取消了」。
 - 子进程退出时，所有在途请求都以错误结束，网关不会挂死；下一次任务重新拉起子进程。
 
@@ -84,7 +87,7 @@ agent 没有提供匹配项时回 `{"outcome":{"outcome":"cancelled"}}`，绝不
 - 经 `cmd /c` 启动 `.cmd`/`.bat` 垫片时，参数会经过 cmd 的二次解析；`MAJIWARI_ACP_MODE` 的值含空格或引号时不可靠。默认值 `acp` 不受影响。
 - agent 的 JSON-RPC 错误文本不再透出，任务失败只带类型化类别；子进程写过 stderr 时附上它捕获到的末尾内容。
 - `initialize` 校验 agent 的协议版本必须为 `1`，不匹配立即失败，不再接受其他版本继续跑。
-- 关闭时只关子进程的 stdin，等 agent 读到 EOF 自行退出，不再有超时后强杀的兜底；忽略 EOF 的 agent 会一直留到 task group 被取消。
+- 关闭时只关子进程的 stdin，等 agent 读到 EOF 自行退出，不再有超时后强杀的兜底；忽略 EOF 的 agent 会一直留到 task group 被取消。取消（含 `force = true`）不调用 `close()`，因此不关 stdin、不结束任务队列；真正按需 kill 子进程尚未实现，见 [../plan/roadmap.md](../plan/roadmap.md)。
 - 不支持 `session/load`、`session/resume`、客户端自带 MCP server、终端能力、文件系统能力。agent 自己配置的 MCP server 不受限制，立场见 [backend.md](backend.md) 的「MCP 立场」。
 - 只通过 `session/set_config_option` 设置模型；模式（mode）等其他配置选项不解析，使用 agent 自身的默认值。
 - 文本按 ACP 的 chunk 转发，可能一块包含多句，也可能一句分多块；客户端不能假设边界。

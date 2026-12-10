@@ -16,12 +16,13 @@ async test "a plan with two roots and a join is accepted atomically" {
     goal_id: "g-1",
     revision: 1,
     steps: [
-      { step_id: "api", instruction: "改接口", depends_on: [], },
-      { step_id: "page", instruction: "改页面", depends_on: [], },
+      { step_id: "api", instruction: "改接口", depends_on: [], target: "", },
+      { step_id: "page", instruction: "改页面", depends_on: [], target: "", },
       {
         step_id: "test",
         instruction: "跑回归",
         depends_on: ["api", "page"],
+        target: "",
       },
     ],
   }
@@ -83,26 +84,28 @@ async test "an illegal plan is rejected without residue" {
       goal_id: "g-1",
       revision: 1,
       steps: [
-        { step_id: "a", instruction: "A", depends_on: [], },
-        { step_id: "a", instruction: "B", depends_on: [], },
+        { step_id: "a", instruction: "A", depends_on: [], target: "", },
+        { step_id: "a", instruction: "B", depends_on: [], target: "", },
       ],
     },
     {
       goal_id: "g-1",
       revision: 1,
-      steps: [{ step_id: "a", instruction: "  ", depends_on: [], }],
-    },
-    {
-      goal_id: "g-1",
-      revision: 1,
-      steps: [{ step_id: "a", instruction: "A", depends_on: ["missing"], }],
+      steps: [{ step_id: "a", instruction: "  ", depends_on: [], target: "", }],
     },
     {
       goal_id: "g-1",
       revision: 1,
       steps: [
-        { step_id: "a", instruction: "A", depends_on: ["b"], },
-        { step_id: "b", instruction: "B", depends_on: ["a"], },
+        { step_id: "a", instruction: "A", depends_on: ["missing"], target: "", },
+      ],
+    },
+    {
+      goal_id: "g-1",
+      revision: 1,
+      steps: [
+        { step_id: "a", instruction: "A", depends_on: ["b"], target: "", },
+        { step_id: "b", instruction: "B", depends_on: ["a"], target: "", },
       ],
     },
   ]
@@ -130,9 +133,9 @@ async test "a failed goal is reported as stalled once" {
     goal_id: "g-1",
     revision: 1,
     steps: [
-      { step_id: "c", instruction: "C", depends_on: [], },
-      { step_id: "a", instruction: "A", depends_on: [], },
-      { step_id: "b", instruction: "B", depends_on: ["a"], },
+      { step_id: "c", instruction: "C", depends_on: [], target: "", },
+      { step_id: "a", instruction: "A", depends_on: [], target: "", },
+      { step_id: "b", instruction: "B", depends_on: ["a"], target: "", },
     ],
   }
   match
@@ -198,8 +201,8 @@ async test "a plan with duplicate task ids is rejected without residue" {
     goal_id: "g-1",
     revision: 1,
     steps: [
-      { step_id: "a", instruction: "A", depends_on: [], },
-      { step_id: "b", instruction: "B", depends_on: [], },
+      { step_id: "a", instruction: "A", depends_on: [], target: "", },
+      { step_id: "b", instruction: "B", depends_on: [], target: "", },
     ],
   }
   match
@@ -221,7 +224,7 @@ async test "a task id that already exists is rejected without residue" {
   let plan : @ports.Plan = {
     goal_id: "g-2",
     revision: 1,
-    steps: [{ step_id: "b", instruction: "B", depends_on: [], }],
+    steps: [{ step_id: "b", instruction: "B", depends_on: [], target: "", }],
   }
   match sched.accept_plan(sink as &EventSink, "g-2", "目标", plan, ["t-1"]) {
     Err(message) => assert_true(message.contains("already exists"))
@@ -240,9 +243,9 @@ async test "roots over the admission quota reject the whole plan" {
     goal_id: "g-1",
     revision: 1,
     steps: [
-      { step_id: "a", instruction: "A", depends_on: [], },
-      { step_id: "b", instruction: "B", depends_on: [], },
-      { step_id: "c", instruction: "C", depends_on: [], },
+      { step_id: "a", instruction: "A", depends_on: [], target: "", },
+      { step_id: "b", instruction: "B", depends_on: [], target: "", },
+      { step_id: "c", instruction: "C", depends_on: [], target: "", },
     ],
   }
   match
@@ -265,7 +268,7 @@ async test "a dependency on another goal is rejected" {
   let first : @ports.Plan = {
     goal_id: "g-1",
     revision: 1,
-    steps: [{ step_id: "a", instruction: "A", depends_on: [], }],
+    steps: [{ step_id: "a", instruction: "A", depends_on: [], target: "", }],
   }
   match
     sched.accept_plan(sink as &EventSink, "g-1", "目标一", first, ["t-1"]) {
@@ -275,7 +278,7 @@ async test "a dependency on another goal is rejected" {
   let second : @ports.Plan = {
     goal_id: "g-2",
     revision: 1,
-    steps: [{ step_id: "b", instruction: "B", depends_on: ["a"], }],
+    steps: [{ step_id: "b", instruction: "B", depends_on: ["a"], target: "", }],
   }
   match
     sched.accept_plan(sink as &EventSink, "g-2", "目标二", second, ["t-2"]) {
@@ -293,8 +296,8 @@ async test "a revision cannot reuse or depend on a failed step" {
     goal_id: "g-1",
     revision: 1,
     steps: [
-      { step_id: "c", instruction: "C", depends_on: [], },
-      { step_id: "a", instruction: "A", depends_on: [], },
+      { step_id: "c", instruction: "C", depends_on: [], target: "", },
+      { step_id: "a", instruction: "A", depends_on: [], target: "", },
     ],
   }
   match
@@ -309,9 +312,9 @@ async test "a revision cannot reuse or depend on a failed step" {
     goal_id: "g-1",
     revision: 2,
     steps: [
-      { step_id: "c", instruction: "C", depends_on: [], },
-      { step_id: "a", instruction: "A", depends_on: [], },
-      { step_id: "d", instruction: "D", depends_on: ["a"], },
+      { step_id: "c", instruction: "C", depends_on: [], target: "", },
+      { step_id: "a", instruction: "A", depends_on: [], target: "", },
+      { step_id: "d", instruction: "D", depends_on: ["a"], target: "", },
     ],
   }
   match
@@ -326,8 +329,8 @@ async test "a revision cannot reuse or depend on a failed step" {
     goal_id: "g-1",
     revision: 2,
     steps: [
-      { step_id: "c", instruction: "C", depends_on: [], },
-      { step_id: "d", instruction: "D", depends_on: ["a"], },
+      { step_id: "c", instruction: "C", depends_on: [], target: "", },
+      { step_id: "d", instruction: "D", depends_on: ["a"], target: "", },
     ],
   }
   match
@@ -346,7 +349,7 @@ async test "a purely completed goal is not reported as stalled" {
   let plan : @ports.Plan = {
     goal_id: "g-1",
     revision: 1,
-    steps: [{ step_id: "a", instruction: "A", depends_on: [], }],
+    steps: [{ step_id: "a", instruction: "A", depends_on: [], target: "", }],
   }
   match sched.accept_plan(sink as &EventSink, "g-1", "目标", plan, ["t-1"]) {
     Ok(_) => ()
@@ -367,8 +370,8 @@ async test "a user cancel does not stall the goal" {
     goal_id: "g-1",
     revision: 1,
     steps: [
-      { step_id: "a", instruction: "A", depends_on: [], },
-      { step_id: "b", instruction: "B", depends_on: ["a"], },
+      { step_id: "a", instruction: "A", depends_on: [], target: "", },
+      { step_id: "b", instruction: "B", depends_on: ["a"], target: "", },
     ],
   }
   match
@@ -397,8 +400,8 @@ async test "cancel all does not replan a goal that also has a failed task" {
     goal_id: "g-1",
     revision: 1,
     steps: [
-      { step_id: "a", instruction: "A", depends_on: [], },
-      { step_id: "b", instruction: "B", depends_on: [], },
+      { step_id: "a", instruction: "A", depends_on: [], target: "", },
+      { step_id: "b", instruction: "B", depends_on: [], target: "", },
     ],
   }
   match
@@ -426,8 +429,8 @@ async test "cancel all on running tasks does not stall the goal" {
     goal_id: "g-1",
     revision: 1,
     steps: [
-      { step_id: "a", instruction: "A", depends_on: [], },
-      { step_id: "b", instruction: "B", depends_on: [], },
+      { step_id: "a", instruction: "A", depends_on: [], target: "", },
+      { step_id: "b", instruction: "B", depends_on: [], target: "", },
     ],
   }
   match
@@ -456,8 +459,8 @@ async test "a user-stopped goal stays out of replan after another failure" {
     goal_id: "g-1",
     revision: 1,
     steps: [
-      { step_id: "a", instruction: "A", depends_on: [], },
-      { step_id: "b", instruction: "B", depends_on: [], },
+      { step_id: "a", instruction: "A", depends_on: [], target: "", },
+      { step_id: "b", instruction: "B", depends_on: [], target: "", },
     ],
   }
   match
@@ -485,9 +488,9 @@ async test "a cascade cancel after a sibling failure does not replan the goal" {
     goal_id: "g-1",
     revision: 1,
     steps: [
-      { step_id: "a", instruction: "A", depends_on: [], },
-      { step_id: "b", instruction: "B", depends_on: [], },
-      { step_id: "c", instruction: "C", depends_on: ["b"], },
+      { step_id: "a", instruction: "A", depends_on: [], target: "", },
+      { step_id: "b", instruction: "B", depends_on: [], target: "", },
+      { step_id: "c", instruction: "C", depends_on: ["b"], target: "", },
     ],
   }
   match
@@ -518,7 +521,7 @@ async test "a stalled goal is queued behind a backlog exactly once" {
   let plan : @ports.Plan = {
     goal_id: "g-1",
     revision: 1,
-    steps: [{ step_id: "a", instruction: "A", depends_on: [], }],
+    steps: [{ step_id: "a", instruction: "A", depends_on: [], target: "", }],
   }
   match sched.accept_plan(sink as &EventSink, "g-1", "目标", plan, ["t-1"]) {
     Ok(_) => ()
@@ -554,7 +557,7 @@ async test "a zero revision is rejected without residue" {
   let plan : @ports.Plan = {
     goal_id: "g-1",
     revision: 0,
-    steps: [{ step_id: "a", instruction: "A", depends_on: [], }],
+    steps: [{ step_id: "a", instruction: "A", depends_on: [], target: "", }],
   }
   match sched.accept_plan(sink as &EventSink, "g-1", "目标", plan, ["t-1"]) {
     Err(message) => assert_true(message.contains("positive"))
@@ -575,8 +578,8 @@ async test "a duplicate or regressing revision is rejected" {
     goal_id: "g-1",
     revision: 1,
     steps: [
-      { step_id: "a", instruction: "A", depends_on: [], },
-      { step_id: "b", instruction: "B", depends_on: [], },
+      { step_id: "a", instruction: "A", depends_on: [], target: "", },
+      { step_id: "b", instruction: "B", depends_on: [], target: "", },
     ],
   }
   match
@@ -588,7 +591,7 @@ async test "a duplicate or regressing revision is rejected" {
   let duplicate : @ports.Plan = {
     goal_id: "g-1",
     revision: 1,
-    steps: [{ step_id: "c", instruction: "C", depends_on: [], }],
+    steps: [{ step_id: "c", instruction: "C", depends_on: [], target: "", }],
   }
   match
     sched.accept_plan(sink as &EventSink, "g-1", "目标", duplicate, ["t-3"]) {
@@ -599,7 +602,7 @@ async test "a duplicate or regressing revision is rejected" {
   let regressing : @ports.Plan = {
     goal_id: "g-1",
     revision: 0,
-    steps: [{ step_id: "d", instruction: "D", depends_on: [], }],
+    steps: [{ step_id: "d", instruction: "D", depends_on: [], target: "", }],
   }
   match
     sched.accept_plan(sink as &EventSink, "g-1", "目标", regressing, ["t-4"]) {
@@ -627,8 +630,8 @@ async test "replan input matches current_plan on an explicit revision" {
     goal_id: "g-1",
     revision: 1,
     steps: [
-      { step_id: "a", instruction: "A", depends_on: [], },
-      { step_id: "b", instruction: "B", depends_on: ["a"], },
+      { step_id: "a", instruction: "A", depends_on: [], target: "", },
+      { step_id: "b", instruction: "B", depends_on: ["a"], target: "", },
     ],
   }
   match
@@ -663,6 +666,7 @@ async test "a revision past the per-goal cap is rejected without residue" {
           step_id: "s" + revision.to_string(),
           instruction: "R",
           depends_on: [],
+          target: "",
         },
       ],
     }
@@ -678,7 +682,7 @@ async test "a revision past the per-goal cap is rejected without residue" {
   let over : @ports.Plan = {
     goal_id: "g-1",
     revision: max_plan_revisions + 1,
-    steps: [{ step_id: "over", instruction: "O", depends_on: [], }],
+    steps: [{ step_id: "over", instruction: "O", depends_on: [], target: "", }],
   }
   match
     sched.accept_plan(sink as &EventSink, "g-1", "目标", over, ["t-over"]) {
@@ -704,7 +708,7 @@ async test "a stalled goal is reported only once" {
   let plan : @ports.Plan = {
     goal_id: "g-1",
     revision: 1,
-    steps: [{ step_id: "a", instruction: "A", depends_on: [], }],
+    steps: [{ step_id: "a", instruction: "A", depends_on: [], target: "", }],
   }
   match sched.accept_plan(sink as &EventSink, "g-1", "目标", plan, ["t-1"]) {
     Ok(_) => ()
@@ -730,9 +734,9 @@ async test "a replan revision skips terminal steps and keeps the rest" {
     goal_id: "g-1",
     revision: 1,
     steps: [
-      { step_id: "c", instruction: "C", depends_on: [], },
-      { step_id: "a", instruction: "A", depends_on: [], },
-      { step_id: "b", instruction: "B", depends_on: ["a"], },
+      { step_id: "c", instruction: "C", depends_on: [], target: "", },
+      { step_id: "a", instruction: "A", depends_on: [], target: "", },
+      { step_id: "b", instruction: "B", depends_on: ["a"], target: "", },
     ],
   }
   match
@@ -749,8 +753,8 @@ async test "a replan revision skips terminal steps and keeps the rest" {
     goal_id: "g-1",
     revision: 2,
     steps: [
-      { step_id: "c", instruction: "C", depends_on: [], },
-      { step_id: "d", instruction: "D", depends_on: ["c"], },
+      { step_id: "c", instruction: "C", depends_on: [], target: "", },
+      { step_id: "d", instruction: "D", depends_on: ["c"], target: "", },
     ],
   }
   match
@@ -804,8 +808,8 @@ async test "goal.updated covers planning, outline, and failed aggregation" {
     goal_id: "g-1",
     revision: 1,
     steps: [
-      { step_id: "s1", instruction: "改接口", depends_on: [], },
-      { step_id: "s2", instruction: "改页面", depends_on: [], },
+      { step_id: "s1", instruction: "改接口", depends_on: [], target: "", },
+      { step_id: "s2", instruction: "改页面", depends_on: [], target: "", },
     ],
   }
   match
@@ -870,8 +874,8 @@ async test "goal.updated aggregates cancelled over failed" {
     goal_id: "g-1",
     revision: 1,
     steps: [
-      { step_id: "s1", instruction: "改接口", depends_on: [], },
-      { step_id: "s2", instruction: "改页面", depends_on: [], },
+      { step_id: "s1", instruction: "改接口", depends_on: [], target: "", },
+      { step_id: "s2", instruction: "改页面", depends_on: [], target: "", },
     ],
   }
   match
@@ -894,4 +898,57 @@ async test "goal.updated aggregates cancelled over failed" {
     }
   }
   assert_true(aggregated)
+}
+
+///|
+/// A routed plan keeps each step's target through projection, gating and
+/// result injection. Livesched only carries the value; the gateway registers
+/// the task/target pair on its routing facade.
+async test "routed steps keep their targets while gating and injection still work" {
+  let sink = RecordingSink::new()
+  let sched = Scheduler::new("s-1", 4, true)
+  let plan : @ports.Plan = {
+    goal_id: "g-1",
+    revision: 1,
+    steps: [
+      {
+        step_id: "api",
+        instruction: "改接口",
+        depends_on: [],
+        target: "opencode",
+      },
+      {
+        step_id: "page",
+        instruction: "改页面",
+        depends_on: ["api"],
+        target: "codebuddy",
+      },
+    ],
+  }
+  match
+    sched.accept_plan(sink as &EventSink, "g-1", "目标", plan, ["t-1", "t-2"]) {
+    Err(message) => fail("a routed plan must be accepted: " + message)
+    Ok(_) => ()
+  }
+  assert_eq(sched.store.task_target("t-1"), "opencode")
+  assert_eq(sched.store.task_target("t-2"), "codebuddy")
+  assert_eq(sched.store.task_status("t-1"), Some("queued"))
+  assert_eq(sched.store.task_status("t-2"), Some("blocked"))
+  match sched.next_job() {
+    Some(job) => {
+      assert_eq(job.task_id, "t-1")
+      assert_eq(job.target, "opencode")
+    }
+    None => fail("the root step must be queued")
+  }
+  sched.task_updated(sink as &EventSink, "t-1", "completed", "接口结论", "")
+  match sched.next_job() {
+    Some(job) => {
+      assert_eq(job.task_id, "t-2")
+      assert_eq(job.target, "codebuddy")
+      assert_true(job.instruction.contains("接口结论"))
+      assert_true(job.instruction.contains("task:t-1"))
+    }
+    None => fail("the dependent step must be promoted")
+  }
 }

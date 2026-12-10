@@ -146,10 +146,45 @@ pub(open) trait BackendPort {
     decision : PermissionDecision,
   ) -> Unit
 
+  /// Answer a `PermissionRequest` belonging to a specific task.
+  ///
+  /// A single-backend implementation forwards to `respond_permission`. A
+  /// facade that multiplexes several backend processes overrides this so a
+  /// request id that collides across processes (ACP ids are per process) can
+  /// be routed back to the one that produced it.
+  async fn respond_permission_for(
+    Self,
+    task_id : String,
+    request_id : String,
+    decision : PermissionDecision,
+  ) -> Unit = _
+
   /// Block until the next event of `task_id`. `None` means the backend is
   /// closed.
   async fn next_event(Self, task_id : String) -> BackendEvent?
 
+  /// Release per-task state once the task reaches a terminal state. The
+  /// default is a no-op for backends without routing tables.
+  fn finish_task(Self, task_id : String) -> Unit = _
+
   /// Release resources. Idempotent.
   async fn close(Self) -> Unit
+}
+
+///|
+/// Default: a single backend needs no task id to find its own request.
+impl BackendPort with fn respond_permission_for(
+  self,
+  task_id,
+  request_id,
+  decision,
+) {
+  self.respond_permission(request_id, decision)
+  let _ = task_id
+}
+
+///|
+/// Default: nothing to release on a single backend.
+impl BackendPort with fn finish_task(self, task_id) {
+  let _ = (self, task_id)
 }

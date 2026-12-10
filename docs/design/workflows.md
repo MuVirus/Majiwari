@@ -11,9 +11,9 @@ client_pump       读客户端事件：音频直通 provider；interrupt 取消�
 provider_pump     读上游事件：归一化事件进出站队列；受理 delegate_task 等工具调用
 writer_pump       把出站队列发给客户端；队列有界 256 条，慢客户端反压 provider 读取
 tool_runner ×N    从任务队列取任务，驱动 backend.submit 直到终态（默认 N=2）
-announcer         把任务结果与周期进展逐条注入语音对话
+announcer         逐轮注入语音对话：结果各一轮，同一窗口的进展合成一轮
 progress_flusher  每 1 秒把运行中任务的脏进度合并成至多一条 task.updated
-progress_ticker   每 60 秒把有变化的运行中任务进展放进播报队列
+progress_ticker   每 60 秒把进度窗口合成一条进展播报放进队列
 goal_stall_pump   目标停住后取内部 GoalStalled 信号，调用 planner.replan；第一版返回 None
 backend.warmup/run  会话建立即预热 backend；run 托管 backend 内部循环直到会话结束
 ```
@@ -90,14 +90,15 @@ blocked ──前置全部 completed──▶ queued ──▶ running ──▶
 cancelled ◀───────────────────────┴───────────┘
 ```
 
-- 状态存在 `TaskRecord` 表里。生命周期转换（`blocked`/`queued`/`running` 开始/终态）立刻发 `task.updated`；运行中的增量只标脏，由 `progress_flusher` 每秒合并成至多一条——客户端不能假设每个后端增量对应一条事件。
+- 状态存在 `TaskRecord` 表里。生命周期转换（`blocked`/`queued`/`running` 开始/终态）立刻发 `task.updated`；运行中的增量只标脏，由 `progress_flusher` 每秒合并成至多一条——客户端不能假设每个后端增量对应一条事件。同一增量同时 stage 进按任务 id 去重的进度窗口：同一任务后来者覆盖前者，不同任务各占一行，直到窗口到期才合成一条进展播报。
 - 目标视图存在同一张表的目标记录里。每次步骤状态变化，livesched 重算目标状态并发一份全量 `goal.updated`：`planning` 时 `steps` 为空，`planned`/`running` 带完整大纲，全部步骤到终态后聚合为 `cancelled`（任一取消）、`failed`（否则任一失败）或 `completed`。整图提交会为每个步骤发 `task.updated`，目标快照按签名去重，只发一次。
 - `task.updated` 同时携带目标归属、前置列表、仍未完成的前置（`blockedBy`）、终态结果引用（`resultRef`）和回指大纲的 `planStepId`，客户端与 `status_json` 从同一张表读出同一份状态。
-- `get_agent_task_status` 读同一张表，接受 `task_id` 或 `goal_id`。无 id 时优先最近的活动目标（`planning`/`planned`/`running`），避免旧任务遮住新目标；`list_all` 返回最近 20 条任务。任务视图带 `goalId`、每条前置的 `state` 与 `satisfied`、`blockedBy` 和 `resultRef`；目标视图返回 `planVersion`、编号步骤、每步状态、当前步与剩余步，规划中明确回答「正在规划，尚未拆步」，而不是只回一个状态词。用户语音问「拆成几步」「到哪一步了」时，模型拿到的是与客户端同一份状态。
-- `cancel_agent_task` 先把任务标记为 `cancelled`，再调 `backend.cancel`：状态表拒绝 `cancelled` 之后的任何更新，所以完成或失败永远竞争不过取消，不会出现迟到的结果播报。`all = true` 覆盖运行中、排队中和等待前置的任务；排队中的任务到达 runner 时被直接跳过，等待前置的任务从 `blocked` 直接改为 `cancelled`，其下游同样级联取消。取消同时置位目标级 user-stop 标记：该目标即使还有一个更早的失败任务，也不再报 `GoalStalled`，避免重规划复活用户取消的工作。被取消任务的未回答权限请求按拒绝结算（`permission.resolved` 的 `source = "cancelled"`），`permission_lock` 立即释放，下一个任务的权限提示不必等 60 秒超时；取消发生在等待锁期间时，拿到锁后先发现任务已取消，不再弹出过期对话框。
+- `get_agent_task_status` 读同一张表，接受 `task_id` 或 `goal_id`。无 id 时优先最近的活动目标（`planning`/`planned`/`running`），避免旧任务遮住新目标；`list_all` 返回最近 20 条任务。任务视图带 `goalId`、每条前置的 `state` 与 `satisfied`、`blockedBy` 和 `resultRef`；cancelled 任务额外带摘要（`text`）、`cancelMode`、`cancelReason`、`cancelledAt`、`completedSteps`、`remainingSteps` 与保留的 `sceneText`，所以「做到哪、留下什么」能直接读出。目标视图返回 `planVersion`、编号步骤、每步状态、当前步与剩余步，取消的目标另有 `cancelSummary` 与 `cancelMode`；规划中明确回答「正在规划，尚未拆步」，而不是只回一个状态词。给模型朗读的 `message` 是紧凑摘要：目标状态 + 当前步 + 剩余步数 + 最多 3 个步骤标题，不再逐条念完整大纲；机器字段 `goal.steps[]` 仍保留全部步骤，客户端与语音查询读到的是同一份状态但不同详略。用户语音问「拆成几步」「到哪一步了」时，模型拿到的是与客户端同一份状态。
+- `cancel_agent_task` 先把任务标记为 `cancelled`，再调 `backend.cancel`：状态表拒绝 `cancelled` 之后继续改写任务的正常更新，所以完成或失败永远竞争不过取消。取消瞬间即封存：先置终态再按 goal/plan 推导摘要，当前步记为「已中断」而不是「剩余」，同一份快照进 `task.updated.text` 与状态查询；graceful 与 `force = true` 都只发一次 ACP `session/cancel`、不等收尾窗口、不接受迟到补写，取消后到达的文本事件不写 `scene_text`。`force` 只是立即封存并标注「残留未知/可能留下部分产物」，不关闭会话后端，同一会话后续任务照常执行；回执分别写「已取消」与「已强制取消（立即封存）」。两种模式由内部 `cancel_mode` 区分，摘要复用 `task.updated.text`，不改北向 wire。`all = true` 覆盖运行中、排队中和等待前置的任务；排队中的任务到达 runner 时被直接跳过，等待前置的任务从 `blocked` 直接改为 `cancelled`，其下游同样级联取消并各自写摘要——摘要按编号列出每步状态，所以「等待的前置已消失」不会被一个光秃秃的 `cancelled` 掩盖。规划中的目标取消后仍可读到「尚未拆步」。取消同时置位目标级 user-stop 标记：该目标即使还有一个更早的失败任务，也不再报 `GoalStalled`，避免重规划复活用户取消的工作。被取消任务的未回答权限请求按拒绝结算（`permission.resolved` 的 `source = "cancelled"`），`permission_lock` 立即释放，下一个任务的权限提示不必等 60 秒超时；取消发生在等待锁期间时，拿到锁后先发现任务已取消，不再弹出过期对话框。取消不进入播报队列，摘要只通过 `get_agent_task_status` 等状态查询读出。
 - 失败收尾后 livesched 检查目标：所有任务都到终态且至少一个失败（或由失败级联取消）、且目标没有被用户取消过时，向 gateway 发内部 `GoalStalled` 信号。`goal_stall_pump` 拿目标、当前 revision（没有显式 revision 时是任务投影）与全部 `StepStatus` 调 `planner.replan`；第一版 `model` 的 `replan` 返回 `None`，目标以失败收场，行为与今天一致。返回修订版时按整图提交同一套校验受理，revision 必须为正且严格大于当前值，已 completed 的步骤不重跑并保留为依赖；failed/cancelled 的步骤不能复用或被新步骤依赖，否则整单拒绝。修订版提交成功后与首次提交一样生成 `plan` 公告注入；由于第一版恒返回 `None`，这条注入路径当前不可达。
 - 结果播报走播报队列：`announcer` 逐条取出，排队期间同一类别的多条合并成一条注入；`send_background_result` 等当前 response 结束（至多等 20 秒）后，以普通 message 加专用 instructions 注入，并带 `tool_choice = "none"`，防止播报本身又触发一轮工具调用。`plan` 类消息改走 `inject_context`，不触发语音，同样先等当前 response 结束（至多 20 秒）再注入。为什么分两条注入路径，见 [realtime.md](realtime.md)。
-- 周期进展：`progress_ticker` 每 60 秒把有变化的运行中任务放进同一播报队列；有未回答的权限提示时暂停注入，避免盖住对话框。进展文案取 plan step（stepId/instruction/状态），不把 ACP 工具标题当成步骤；注入指令明确写「这是进展，不是完成，不得声称任务已完成」，只有结果注入才带「最终结果」措辞。
+- 周期进展：`progress_ticker` 每 60 秒（唯一播报时钟）把整个进度窗口合成一条进展播报放进同一队列；多个任务/步骤合并成一条，同一任务不重复，合并后的提示指令只写一次；有未回答的权限提示时暂停注入，避免盖住对话框。进展文案取 plan step（stepId/instruction/状态），不把 ACP 工具标题当成步骤；单任务沿用原有文案，注入指令明确写「这是进展，不是完成，不得声称任务已完成」，只有结果注入才带「最终结果」措辞。结果不参与窗口：短任务在首个窗口到期前完成，仍只播报结果，不会多说一句过期的进展。
+- 可观测计数：gateway 在会话边界用 `CountingProvider` 包住 provider，按会话累计 `contextInjections`（上下文注入次数）、`spokenAnnouncements`（合并后的播报轮数）、`toolOutputs`（工具输出次数）与 `injectedChars`（注入文本字符数），会话结束时写一行 stderr 日志。上游归一化事件流不带 token 用量（DashScope 的 `response.done` 只当轮次边界），所以这四个都是代理计数，**不是 token 计数**；只记数量与字符数，不记用户输入、密钥、音频或注入文本本身。
 - 打断排空（工作流一）只丢音频与转写类事件，终态与 `blocked` 的 `task.updated` 保留：即使 `interrupt` 前已入队，它们仍会在 `drain` 后回写客户端，界面不会停在 `running`，等待前置的节点也不会从计划图上消失（`blocked` 是唯一携带 `blockedBy` 的事件）。状态表与结果播报照常，进度类播报则在打断时清掉；取舍见 [livesched.md](livesched.md) 的「不做的事与未定问题」。
 
 ## 工作流四：ACP 执行

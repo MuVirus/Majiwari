@@ -80,6 +80,36 @@ fn Scheduler::blocked_by(
 }
 
 ///|
+/// Emit one stored record as `task.updated`. The store is the single source of
+/// truth: a cancelled record carries its summary in `text`, so clients and
+/// status queries read the same scene.
+async fn Scheduler::emit_task_record(
+  self : Scheduler,
+  sink : &EventSink,
+  record : TaskRecord,
+) -> Unit {
+  // A terminal task has no future progress. Drop its staged note so a window
+  // that closes after this emit cannot speak a stale "still working" line.
+  if is_terminal_status(record.status) {
+    self.progress_buffer.val.remove(record.task_id)
+  }
+  sink.emit(
+    @protocol.ServerEvent::TaskUpdated(
+      session_id=self.session_id,
+      task_id=record.task_id,
+      status=record.status,
+      text=record.text,
+      step=record.step,
+      goal_id=record.goal_id,
+      depends_on=record.depends_on,
+      blocked_by=self.blocked_by(record),
+      result_ref=record.result_ref,
+      plan_step_id=record.plan_step_id,
+    ),
+  )
+}
+
+///|
 /// Store and emit one update without walking dependents. Cascade and promotion
 /// call this so they can drive the graph iteratively instead of recursing
 /// through `task_updated`.
@@ -98,20 +128,7 @@ async fn Scheduler::task_updated_raw(
       if record.status == "completed" && record.result_ref == "" {
         self.store.set_result_ref(record.task_id, "task:" + record.task_id)
       }
-      sink.emit(
-        @protocol.ServerEvent::TaskUpdated(
-          session_id=self.session_id,
-          task_id=record.task_id,
-          status=record.status,
-          text=record.text,
-          step=record.step,
-          goal_id=record.goal_id,
-          depends_on=record.depends_on,
-          blocked_by=self.blocked_by(record),
-          result_ref=record.result_ref,
-          plan_step_id=record.plan_step_id,
-        ),
-      )
+      self.emit_task_record(sink, record)
       true
     }
     None => false
@@ -228,7 +245,18 @@ async fn Scheduler::advance_dependents(
           self.store.mark_goal_user_stopped(record.goal_id)
         }
         self.blocked.val.remove(task_id)
-        ignore(self.task_updated_raw(sink, task_id, "cancelled", "", ""))
+        // A cascade keeps the last known scene too. The summary lists every
+        // step with its status, so "waiting for a prerequisite that vanished"
+        // is never hidden behind a bare cancelled token.
+        let reason = if blocked_by_user_cancel {
+          "user-cancelled prerequisite"
+        } else {
+          "prerequisite failed or cancelled"
+        }
+        match self.store.cancel_task(task_id, "graceful", reason) {
+          Some(record) => self.emit_task_record(sink, record)
+          None => ()
+        }
         changed = true
       } else if all_completed {
         match self.blocked.val.get(task_id) {
@@ -238,7 +266,11 @@ async fn Scheduler::advance_dependents(
               record,
               job.instruction,
             )
-            let promoted : TaskJob = { task_id, instruction, }
+            let promoted : TaskJob = {
+              task_id,
+              instruction,
+              target: job.target,
+            }
             let placed = self.jobs.try_put(Some(promoted)) catch { _ => false }
             if placed {
               self.queued_count.val = self.queued_count.val + 1
@@ -259,7 +291,9 @@ async fn Scheduler::advance_dependents(
 
 ///|
 /// Record progress of a running task without emitting; the flusher coalesces
-/// dirty tasks into one `task.updated` per tick.
+/// dirty tasks into one `task.updated` per tick. The note is staged for the
+/// progress window too, so a chatty backend yields one merged spoken turn per
+/// window instead of one per text delta or plan step.
 pub fn Scheduler::task_progress(
   self : Scheduler,
   task_id : String,
@@ -267,7 +301,93 @@ pub fn Scheduler::task_progress(
   step : String,
 ) -> Unit {
   match self.store.task_store(task_id, "running", text, step) {
-    Some(_) => self.dirty.val.set(task_id, true)
+    Some(record) => {
+      self.dirty.val.set(task_id, true)
+      let current = record.step + "\u{1}" + record.text
+      if current != record.announced {
+        self.stage_progress(task_id, progress_place(self.store, record))
+      }
+    }
+    None => ()
+  }
+}
+
+///|
+/// Stage one task's progress for the current coalescing window. Later notes
+/// from the same task replace earlier ones, keeping one line per task.
+pub fn Scheduler::stage_progress(
+  self : Scheduler,
+  task_id : String,
+  text : String,
+) -> Unit {
+  self.progress_buffer.val.set(task_id, text)
+}
+
+///|
+/// Drain the staged notes into one compact progress announcement. Each task
+/// appears once and the "progress, not completion" instruction is written
+/// once for the whole merged note instead of once per task. Returns `None`
+/// when the window collected nothing.
+pub fn Scheduler::take_progress_summary(self : Scheduler) -> String? {
+  let staged = self.progress_buffer.val
+  self.progress_buffer.val = Map([])
+  // A task that reached a terminal state before this window closed must not
+  // speak a stale "still working" note, even if a racing delta staged it just
+  // before the terminal emit cleared the buffer.
+  let live : Map[String, String] = Map([])
+  for entry in staged {
+    match self.store.tasks.val.get(entry.0) {
+      Some(record) =>
+        if !is_terminal_status(record.status) {
+          live.set(entry.0, entry.1)
+        }
+      None => ()
+    }
+  }
+  if live.is_empty() {
+    return None
+  }
+  // One task keeps the original single-task wording, but reads the freshest
+  // text from the window instead of recomputing a place from the record.
+  if live.length() == 1 {
+    let entry = live.to_array()[0]
+    return match self.store.tasks.val.get(entry.0) {
+      Some(record) => {
+        record.announced = record.step + "\u{1}" + record.text
+        Some(background_progress_text(self.store, record, place=Some(entry.1)))
+      }
+      None => None
+    }
+  }
+  let lines : Array[String] = []
+  for entry in live {
+    match self.store.tasks.val.get(entry.0) {
+      Some(record) => {
+        // A staged note has now been handed to the announcer. Mark the scene
+        // it describes as announced; a later delta stages a fresh note.
+        record.announced = record.step + "\u{1}" + record.text
+        lines.push("- 任务 " + entry.0 + "：" + entry.1)
+      }
+      None => ()
+    }
+  }
+  if lines.is_empty() {
+    return None
+  }
+  Some(
+    "[后台进展]\n" +
+    lines.join("\n") +
+    "\n\n这是进展，不是完成，不得声称任务已完成。请用一句简短自然的口语告诉用户当前进展；不要调用工具，不要复述计划之外的细节。",
+  )
+}
+
+///|
+/// Flush the current progress window as one spoken announcement. The ticker
+/// is the only caller: results keep their own turn, so a short task that
+/// finishes before the first window emits only its result, exactly as before.
+pub async fn Scheduler::flush_progress_announcement(self : Scheduler) -> Unit {
+  match self.take_progress_summary() {
+    Some(text) => self.announcements.put(Some({ kind: "progress", text, }))
     None => ()
   }
 }
@@ -297,6 +417,37 @@ pub fn Scheduler::latest_active_task_id(self : Scheduler) -> String? {
 }
 
 ///|
+/// Cancel one task through the same graph walk as any other terminal update:
+/// settle its prompt, archive the scene, advance dependents and refresh the
+/// goal. Used by the direct and `all` paths of `cancel_agent_task`.
+async fn Scheduler::cancel_task_record(
+  self : Scheduler,
+  sink : &EventSink,
+  task_id : String,
+  mode : String,
+  reason : String,
+) -> Unit {
+  self.store.mark_user_cancelled(task_id)
+  match self.store.tasks.val.get(task_id) {
+    Some(record) => self.store.mark_goal_user_stopped(record.goal_id)
+    None => ()
+  }
+  self.settle_cancelled_permission(task_id)
+  match self.store.cancel_task(task_id, mode, reason) {
+    Some(record) => {
+      self.emit_task_record(sink, record)
+      self.advance_dependents(sink)
+      self.store.refresh_goal_status(record.goal_id)
+      if self.expose_goals {
+        self.emit_goal_updated(sink, record.goal_id)
+      }
+      self.report_goal_stalls()
+    }
+    None => ()
+  }
+}
+
+///|
 /// Tool result for `cancel_agent_task`. Marks tasks cancelled before asking
 /// the backend, so a racing completion cannot turn into a late announcement.
 pub async fn Scheduler::cancel_json(
@@ -306,6 +457,14 @@ pub async fn Scheduler::cancel_json(
   arguments : String,
 ) -> String {
   let args = tool_arguments(arguments)
+  // `force` is a model-tool parameter, not a northbound wire field: it reuses
+  // the existing cancel tool instead of adding a capability or a second tool.
+  // Both modes send the same stop request and seal the scene at the cancel
+  // instant; `force` only means "seal now, do not wait for a wrap-up window".
+  // The session backend stays usable, so later tasks can still be submitted.
+  let force = tool_bool_arg(args, "force")
+  let mode = if force { "forced" } else { "graceful" }
+  let reason = if force { "forced: immediate seal" } else { "cancel all" }
   if tool_bool_arg(args, "all") {
     // Remember what was already terminal before this call: only tasks that
     // became cancelled now count, including downstream tasks cancelled by a
@@ -337,19 +496,14 @@ pub async fn Scheduler::cancel_json(
     for task_id in self.store.task_order.val {
       match self.store.tasks.val.get(task_id) {
         Some(record) => {
-          // Capture the status first: task_updated mutates the record in
-          // place, so checking after the call would always see "cancelled".
+          // Capture the status first: the cancel mutates the record in place,
+          // so checking after the call would always see "cancelled".
           let status = record.status
           if status == "running" || status == "queued" || status == "blocked" {
             if status == "blocked" {
               self.drop_blocked(task_id)
             }
-            self.store.mark_user_cancelled(task_id)
-            // A goal-level stop outlives the individual task: a sibling that
-            // already failed must not make the goal look stalled afterwards.
-            self.store.mark_goal_user_stopped(record.goal_id)
-            self.settle_cancelled_permission(task_id)
-            self.task_updated(sink, task_id, "cancelled", "", "")
+            self.cancel_task_record(sink, task_id, mode, reason)
             // Only a running task has a backend turn to stop; a queued or
             // blocked one is skipped by the runner before it reaches a backend.
             if status == "running" {
@@ -360,19 +514,26 @@ pub async fn Scheduler::cancel_json(
         _ => ()
       }
     }
-    let cancelled : Array[Json] = []
+    let cancelled_ids : Array[String] = []
     for task_id in self.store.task_order.val {
       if self.store.is_cancelled(task_id) &&
         !already_cancelled.contains(task_id) {
-        cancelled.push(Json::string(task_id))
+        cancelled_ids.push(task_id)
       }
     }
+    // Cancel is never announced. The snapshot and mode are already in the
+    // task record; status queries are the only way to read them. Both modes
+    // send the same per-task stop request and keep the session backend alive.
     match backend {
       Some(backend) =>
         for task_id in running {
           backend.cancel(task_id)
         }
       None => ()
+    }
+    let cancelled : Array[Json] = []
+    for task_id in cancelled_ids {
+      cancelled.push(Json::string(task_id))
     }
     // Nothing was actually stopped: report it instead of claiming a cancel of
     // zero items.
@@ -386,19 +547,32 @@ pub async fn Scheduler::cancel_json(
         ),
       }).stringify()
     }
-    let message = if cancelled_goals.is_empty() {
-      "已取消 " + cancelled.length().to_string() + " 项任务。"
+    let verb = if force {
+      "已强制取消（立即封存，未等待收尾）"
     } else {
-      "已取消 " +
+      "已取消"
+    }
+    let tail = if force {
+      "（已取消，可能留下部分产物，残留未知）"
+    } else {
+      ""
+    }
+    let message = if cancelled_goals.is_empty() {
+      verb + " " + cancelled.length().to_string() + " 项任务。" + tail
+    } else {
+      verb +
+      " " +
       cancelled.length().to_string() +
       " 项任务、" +
       cancelled_goals.length().to_string() +
-      " 个目标。"
+      " 个目标。" +
+      tail
     }
     return Json::object({
       "status": Json::string("ok"),
       "cancelled": Json::array(cancelled),
       "goals": Json::array(cancelled_goals),
+      "cancelMode": Json::string(mode),
       "message": Json::string(message),
     }).stringify()
   }
@@ -470,18 +644,32 @@ pub async fn Scheduler::cancel_json(
             if record.status == "blocked" {
               self.drop_blocked(task_id)
             }
-            self.store.mark_user_cancelled(task_id)
-            self.store.mark_goal_user_stopped(record.goal_id)
-            self.settle_cancelled_permission(task_id)
-            self.task_updated(sink, task_id, "cancelled", "", "")
+            let single_reason = if force {
+              "forced: immediate seal"
+            } else {
+              "user"
+            }
+            self.cancel_task_record(sink, task_id, mode, single_reason)
+            // Same stop request for both modes. `force` only skips the
+            // wrap-up wait; it never closes the session backend, so a later
+            // task in this session still has a working agent.
             match backend {
               Some(backend) => backend.cancel(task_id)
               None => ()
             }
+            // No announcement: the snapshot is read through status queries.
+            let message = if force {
+              "任务 " +
+              task_id +
+              " 已强制取消（立即封存，未等待收尾；已取消，不是完成），可能留下部分产物，残留未知。"
+            } else {
+              "任务 " + task_id + " 已取消。"
+            }
             Json::object({
               "status": Json::string("ok"),
               "task_id": Json::string(task_id),
-              "message": Json::string("任务 " + task_id + " 已取消。"),
+              "cancelMode": Json::string(mode),
+              "message": Json::string(message),
             }).stringify()
           } else {
             Json::object({
@@ -537,19 +725,37 @@ fn plan_step_progress(store : TaskStore, record : TaskRecord) -> String {
 }
 
 ///|
-/// A periodic progress note. The realtime model should pass it on in one
-/// short spoken sentence and keep waiting for the final result.
-fn background_progress_text(store : TaskStore, record : TaskRecord) -> String {
+/// One task's current progress, without the spoken-turn instructions. Shared
+/// by the single-task wording and the merged window summary so a multi-task
+/// note writes the "progress, not completion" rule once, not once per task.
+fn progress_place(store : TaskStore, record : TaskRecord) -> String {
   let place = plan_step_progress(store, record)
-  let progress = if place != "" {
+  if place != "" {
     place
   } else {
     "任务仍在后台执行，尚未返回结果"
   }
+}
+
+///|
+/// A periodic progress note. The realtime model should pass it on in one
+/// short spoken sentence and keep waiting for the final result. The
+/// single-task window supplies its staged `place` so the freshest text in the
+/// window is spoken instead of a place recomputed from the record at flush
+/// time; other callers derive it from the store.
+fn background_progress_text(
+  store : TaskStore,
+  record : TaskRecord,
+  place~ : String? = None,
+) -> String {
+  let current = match place {
+    Some(text) => text
+    None => progress_place(store, record)
+  }
   "任务 " +
   record.task_id +
   " 仍在后台执行。当前进展：" +
-  progress +
+  current +
   "\n\n这是进展，不是完成，不得声称任务已完成。请用一句简短自然的口语告诉用户当前进展；不要调用工具，不要复述计划之外的细节。"
 }
 
@@ -625,6 +831,7 @@ async fn Scheduler::handle_tool_call(
 ) -> TaskOutcome {
   if self.store.is_cancelled(task_id) {
     self.task_updated(sink, task_id, "cancelled", "", "")
+    backend.finish_task(task_id)
     return Cancelled
   }
   let mut task_allow = false
@@ -668,7 +875,7 @@ async fn Scheduler::handle_tool_call(
             @ports.PermissionDecision::AllowSession => task_allow = true
             _ => ()
           }
-          backend.respond_permission(request_id, decision)
+          backend.respond_permission_for(task_id, request_id, decision)
         }
         Some(@ports.BackendEvent::Failed(message~, ..)) => {
           failure = message
@@ -681,13 +888,19 @@ async fn Scheduler::handle_tool_call(
   }
   let cancelled = self.store.is_cancelled(task_id)
   if cancelled {
-    self.task_updated(sink, task_id, "cancelled", text, step)
+    // The scene was sealed at the cancel instant. Late backend events drained
+    // after the cancel are dropped: `task_store` rejects cancelled records,
+    // and there is deliberately no backfill path to reopen the archive. No
+    // second terminal `task.updated` is emitted; queries read the same snapshot.
+    backend.finish_task(task_id)
     Cancelled
   } else if failure != "" {
     self.task_updated(sink, task_id, "failed", failure, step)
+    backend.finish_task(task_id)
     Failed(message=failure)
   } else {
     self.task_updated(sink, task_id, "completed", text, step)
+    backend.finish_task(task_id)
     Completed(text~)
   }
 }
@@ -737,9 +950,10 @@ pub async fn Scheduler::progress_flusher(
 }
 
 ///|
-/// Periodically offer the latest progress of running tasks to the voice
-/// conversation, so the model can speak one short sentence about long work.
-/// Skipped while a permission prompt is pending.
+/// Periodically flush the progress window into one spoken turn. Progress is
+/// staged by `task_progress` as deltas arrive; this tick is the only cadence
+/// that speaks it, so N tasks and M steps per window cost one announcement,
+/// not N*M. Skipped while a permission prompt is pending.
 pub async fn Scheduler::progress_ticker(
   self : Scheduler,
   interval_ms : Int32,
@@ -749,27 +963,7 @@ pub async fn Scheduler::progress_ticker(
     if self.pending_permission_id() != "" {
       continue
     }
-    let records = self.store.tasks.val.to_array()
-    for entry in records {
-      let record = entry.1
-      if record.status != "running" {
-        continue
-      }
-      if record.step == "" && record.text == "" {
-        continue
-      }
-      let current = record.step + "\u{1}" + record.text
-      if current == record.announced {
-        continue
-      }
-      record.announced = current
-      self.announcements.put(
-        Some({
-          kind: "progress",
-          text: background_progress_text(self.store, record),
-        }),
-      )
-    }
+    self.flush_progress_announcement()
   }
 }
 

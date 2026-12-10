@@ -16,6 +16,8 @@ struct FakeProvider {
   /// Overrides passed by the gateway at session start.
   mut model : String
   mut voice : String
+  /// Gateway's tool-support decision for this session.
+  mut supports_tools : Bool
   events : @aqueue.Queue[@ports.RealtimeEvent?]
 }
 
@@ -31,6 +33,7 @@ fn FakeProvider::new() -> FakeProvider {
     tools: None,
     model: "",
     voice: "",
+    supports_tools: true,
     events: @aqueue.Queue(kind=Blocking(16)),
   }
 }
@@ -127,10 +130,11 @@ pub impl @ports.RealtimeProvider for FakeProvider with fn output_sample_rate(
 
 ///|
 fn fake_factory(provider : FakeProvider) -> @gateway.ProviderFactory {
-  fn(_session_id, tools, model, voice) {
+  fn(_session_id, tools, model, voice, supports_tools) {
     provider.tools = tools
     provider.model = model
     provider.voice = voice
+    provider.supports_tools = supports_tools
     Ok(provider as &@ports.RealtimeProvider)
   }
 }
@@ -162,6 +166,8 @@ struct FakeBackend {
   gates : Map[String, @aqueue.Queue[Unit]]
   mut delta_burst : Int32
   cancelled : Array[String]
+  /// Set by `BackendPort::close`; the cancel tests check it stays false.
+  closed : Ref[Bool]
 }
 
 ///|
@@ -180,6 +186,7 @@ fn FakeBackend::new() -> FakeBackend {
     gates: Map([]),
     delta_burst: 0,
     cancelled: [],
+    closed: Ref(false),
   }
 }
 
@@ -349,8 +356,8 @@ pub impl @ports.BackendPort for FakeBackend with fn next_event(self, task_id) {
 }
 
 ///|
-pub impl @ports.BackendPort for FakeBackend with fn close(_self) {
-
+pub impl @ports.BackendPort for FakeBackend with fn close(self) {
+  self.closed.val = true
 }
 
 ///|
@@ -1359,11 +1366,17 @@ async test "a replan revision reuses a completed step and rejects a failed depen
       goal_id: "plan-1",
       revision: 2,
       steps: [
-        { step_id: "done", instruction: "已完成步骤", depends_on: [], },
+        {
+          step_id: "done",
+          instruction: "已完成步骤",
+          depends_on: [],
+          target: "",
+        },
         {
           step_id: "retry",
           instruction: "重试补一步",
           depends_on: ["done"],
+          target: "",
         },
       ],
     }),
@@ -1373,8 +1386,18 @@ async test "a replan revision reuses a completed step and rejects a failed depen
       goal_id: "plan-1",
       revision: 3,
       steps: [
-        { step_id: "done", instruction: "已完成步骤", depends_on: [], },
-        { step_id: "bad", instruction: "坏步骤", depends_on: ["fail"], },
+        {
+          step_id: "done",
+          instruction: "已完成步骤",
+          depends_on: [],
+          target: "",
+        },
+        {
+          step_id: "bad",
+          instruction: "坏步骤",
+          depends_on: ["fail"],
+          target: "",
+        },
       ],
     }),
   )
@@ -2467,7 +2490,7 @@ async test "status tool reports the latest completed task" {
 }
 
 ///|
-async test "cancel tool stops the running task without a late announcement" {
+async test "cancel tool stops the task, never announces and seals the scene" {
   let provider = FakeProvider::new()
   let backend = FakeBackend::new()
   backend.hold = true
@@ -2508,7 +2531,151 @@ async test "cancel tool stops the running task without a late announcement" {
     assert_eq(backend.cancelled.length(), 1)
     assert_eq(backend.cancelled[0], "t-1")
     @async.sleep(100)
+    // A cancel is never spoken: the snapshot is read only through status.
     assert_eq(provider.background_results.length(), 0)
+    provider.push_tool_call(
+      "call-3", "get_agent_task_status", "{\"task_id\":\"t-1\"}",
+    )
+    for _ in 0..<20 {
+      if provider.tool_results.length() >= 3 {
+        break
+      }
+      @async.sleep(20)
+    }
+    assert_eq(provider.tool_results.length(), 3)
+    let status = provider.tool_results[2].1
+    assert_true(status.contains("\"state\":\"cancelled\""))
+    // Late text drained after the cancel must not be written into the scene.
+    assert_true(status.contains("\"sceneText\":\"\""))
+    assert_false(status.contains("agent answer"))
+  })
+}
+
+///|
+async test "cancel tool does not block the realtime pump" {
+  let provider = FakeProvider::new()
+  let backend = FakeBackend::new()
+  backend.hold = true
+  with_gateway_backend(provider, Some(backend), async fn(ws) {
+    hello_with_permission(ws)
+    let _ = read_event(ws)
+    provider.push_tool_call(
+      "call-1", "delegate_task", "{\"instruction\":\"长任务\"}",
+    )
+    for _ in 0..<20 {
+      if backend.submitted.length() > 0 {
+        break
+      }
+      @async.sleep(20)
+    }
+    provider.push_tool_call("call-2", "cancel_agent_task", "{}")
+    provider.push_tool_call("call-3", "get_agent_task_status", "{}")
+    // The pump must read the next provider event without waiting out a wrap-up
+    // window inside the cancel tool call. A 120ms sleep here would miss this
+    // 100ms deadline.
+    let mut both = false
+    for _ in 0..<10 {
+      if provider.tool_results.length() >= 3 {
+        both = true
+        break
+      }
+      @async.sleep(10)
+    }
+    assert_true(both)
+    assert_true(provider.tool_results[1].1.contains("\"status\":\"ok\""))
+    assert_true(provider.tool_results[2].1.contains("\"status\":\"ok\""))
+  })
+}
+
+///|
+async test "forced cancel seals immediately, keeps the session usable and status reads the archive" {
+  let provider = FakeProvider::new()
+  let backend = FakeBackend::new()
+  backend.hold = true
+  with_gateway_backend(provider, Some(backend), async fn(ws) {
+    hello_with_permission(ws)
+    let _ = read_event(ws)
+    provider.push_tool_call(
+      "call-1", "delegate_task", "{\"instruction\":\"强制停止的任务\"}",
+    )
+    for _ in 0..<20 {
+      if backend.submitted.length() > 0 {
+        break
+      }
+      @async.sleep(20)
+    }
+    provider.push_tool_call(
+      "call-2", "cancel_agent_task", "{\"task_id\":\"t-1\",\"force\":true}",
+    )
+    for _ in 0..<20 {
+      if provider.tool_results.length() >= 2 {
+        break
+      }
+      @async.sleep(20)
+    }
+    assert_eq(provider.tool_results.length(), 2)
+    let receipt = provider.tool_results[1].1
+    assert_true(receipt.contains("\"status\":\"ok\""))
+    assert_true(receipt.contains("已强制取消"))
+    assert_false(receipt.contains("销毁"))
+    assert_true(receipt.contains("残留未知"))
+    assert_true(receipt.contains("\"cancelMode\":\"forced\""))
+    // The stop request is sent, but the backend is not destroyed: the same
+    // session can still submit and execute a new task.
+    assert_false(backend.closed.val)
+    assert_eq(backend.cancelled, ["t-1"])
+    let mut saw_cancelled = false
+    for _ in 0..<20 {
+      match read_event(ws) {
+        Some(@protocol.ServerEvent::TaskUpdated(task_id~, status~, text~, ..)) =>
+          if task_id == "t-1" && status == "cancelled" {
+            saw_cancelled = true
+            assert_true(text.contains("已强制取消"))
+            assert_true(text.contains("不是完成"))
+            assert_true(text.contains("残留未知"))
+            break
+          }
+        Some(_) => ()
+        None => break
+      }
+    }
+    assert_true(saw_cancelled)
+    backend.hold = false
+    provider.push_tool_call(
+      "call-3", "delegate_task", "{\"instruction\":\"后续任务\"}",
+    )
+    for _ in 0..<40 {
+      if provider.tool_results.length() >= 3 {
+        break
+      }
+      @async.sleep(20)
+    }
+    assert_true(provider.tool_results[2].1.contains("accepted"))
+    for _ in 0..<40 {
+      if provider.background_results.length() >= 1 {
+        break
+      }
+      @async.sleep(20)
+    }
+    assert_eq(backend.submitted.length(), 2)
+    assert_eq(provider.background_results.length(), 1)
+    assert_true(provider.background_results[0].contains("agent answer"))
+    provider.push_tool_call(
+      "call-4", "get_agent_task_status", "{\"task_id\":\"t-1\"}",
+    )
+    for _ in 0..<20 {
+      if provider.tool_results.length() >= 4 {
+        break
+      }
+      @async.sleep(20)
+    }
+    assert_eq(provider.tool_results.length(), 4)
+    let status = provider.tool_results[3].1
+    assert_true(status.contains("\"state\":\"cancelled\""))
+    assert_true(status.contains("\"cancelMode\":\"forced\""))
+    assert_true(status.contains("不是完成"))
+    assert_true(status.contains("残留未知"))
+    assert_true(status.contains("剩余"))
   })
 }
 
@@ -2845,17 +3012,32 @@ async test "text deltas coalesce into one update per tick" {
       provider.push_tool_call(
         "call-1", "delegate_task", "{\"instruction\":\"x\"}",
       )
-      // Collect `task.updated` events for a few flush ticks. Five deltas must
-      // reach the client as far fewer running updates than deltas.
+      // Collect `task.updated` events across several flush ticks. Five deltas
+      // must reach the client as far fewer running updates than deltas. Poll
+      // with a deadline longer than one tick and keep going until a text-
+      // bearing update is actually seen: a fixed run of short reads can time
+      // out mid-frame and silently drop the only update, which made this test
+      // flaky under load.
       let mut text_updates = 0
-      for _ in 0..<12 {
-        match read_event_soon(ws, 30) {
+      let mut polls = 0
+      let mut after_first = 0
+      while polls < 30 {
+        polls = polls + 1
+        match read_event_soon(ws, 100) {
           Some(@protocol.ServerEvent::TaskUpdated(status~, text~, ..)) =>
             if status == "running" && text != "" {
               text_updates = text_updates + 1
             }
           Some(_) => ()
           None => ()
+        }
+        if text_updates > 0 {
+          // Keep reading a few more polls so over-production (one update per
+          // delta) would still be observed by the `< 5` assertion below.
+          after_first = after_first + 1
+          if after_first >= 5 {
+            break
+          }
         }
       }
       assert_true(text_updates > 0)
@@ -2967,6 +3149,7 @@ async test "cancel all covers running, queued, and blocked tasks" {
       // tasks never start.
       assert_eq(backend.cancelled, ["t-1"])
       @async.sleep(150)
+      // A cancel is never announced; the archives are read through status.
       assert_eq(provider.background_results.length(), 0)
       assert_eq(backend.submitted.length(), 1)
     },
@@ -3585,7 +3768,13 @@ async fn hello_select(
 /// The catalog used by selection tests: one model, one verified voice.
 fn test_selection_catalog() -> @gateway.SelectionCatalog {
   @gateway.SelectionCatalog::new(
-    realtime_models=[{ id: "qwen3.5-omni-flash-realtime", voices: ["Ethan"], }],
+    realtime_models=[
+      {
+        id: "qwen3.5-omni-flash-realtime",
+        voices: ["Ethan"],
+        supports_tools: true,
+      },
+    ],
     acp_models=[],
   )
 }
@@ -3742,8 +3931,13 @@ async test "delegate_goal accepts and plans in the background" {
       goal_id: "ignored",
       revision: 1,
       steps: [
-        { step_id: "s1", instruction: "改接口", depends_on: [], },
-        { step_id: "s2", instruction: "改页面", depends_on: ["s1"], },
+        { step_id: "s1", instruction: "改接口", depends_on: [], target: "", },
+        {
+          step_id: "s2",
+          instruction: "改页面",
+          depends_on: ["s1"],
+          target: "",
+        },
       ],
     }),
   )
@@ -3800,8 +3994,13 @@ async test "plan readiness is injected as context without speaking" {
       goal_id: "ignored",
       revision: 1,
       steps: [
-        { step_id: "s1", instruction: "改接口", depends_on: [], },
-        { step_id: "s2", instruction: "改页面", depends_on: ["s1"], },
+        { step_id: "s1", instruction: "改接口", depends_on: [], target: "", },
+        {
+          step_id: "s2",
+          instruction: "改页面",
+          depends_on: ["s1"],
+          target: "",
+        },
       ],
     }),
   )
@@ -3875,8 +4074,13 @@ async test "goal.updated reports planning, outline, running, and completion" {
       goal_id: "ignored",
       revision: 1,
       steps: [
-        { step_id: "s1", instruction: "改接口", depends_on: [], },
-        { step_id: "s2", instruction: "改页面", depends_on: ["s1"], },
+        { step_id: "s1", instruction: "改接口", depends_on: [], target: "", },
+        {
+          step_id: "s2",
+          instruction: "改页面",
+          depends_on: ["s1"],
+          target: "",
+        },
       ],
     }),
   )
@@ -3966,7 +4170,9 @@ async test "an old client never receives goal.updated" {
     Ok(@ports.Plan::{
       goal_id: "ignored",
       revision: 1,
-      steps: [{ step_id: "s1", instruction: "一步", depends_on: [], }],
+      steps: [
+        { step_id: "s1", instruction: "一步", depends_on: [], target: "", },
+      ],
     }),
   )
   let planner = test_planner_with_plan(recorder)
@@ -4108,7 +4314,14 @@ async test "cancelling a planning goal discards the late plan" {
       Ok(@ports.Plan::{
         goal_id: "g-1",
         revision: 1,
-        steps: [{ step_id: "s1", instruction: "不该执行", depends_on: [], }],
+        steps: [
+          {
+            step_id: "s1",
+            instruction: "不该执行",
+            depends_on: [],
+            target: "",
+          },
+        ],
       })
     },
   )
@@ -4182,7 +4395,9 @@ async test "a planning goal is visible to the status tool" {
       Ok(@ports.Plan::{
         goal_id: "g-1",
         revision: 1,
-        steps: [{ step_id: "s1", instruction: "一步", depends_on: [], }],
+        steps: [
+          { step_id: "s1", instruction: "一步", depends_on: [], target: "", },
+        ],
       })
     },
   )
@@ -4237,7 +4452,14 @@ async test "a no-argument cancel stops a planning goal" {
       Ok(@ports.Plan::{
         goal_id: "g-1",
         revision: 1,
-        steps: [{ step_id: "s1", instruction: "不该执行", depends_on: [], }],
+        steps: [
+          {
+            step_id: "s1",
+            instruction: "不该执行",
+            depends_on: [],
+            target: "",
+          },
+        ],
       })
     },
   )
@@ -4341,7 +4563,9 @@ async test "a timed-out plan degrades the goal to one task" {
       Ok(@ports.Plan::{
         goal_id: "g-1",
         revision: 1,
-        steps: [{ step_id: "s1", instruction: "太慢", depends_on: [], }],
+        steps: [
+          { step_id: "s1", instruction: "太慢", depends_on: [], target: "", },
+        ],
       })
     },
   )
@@ -4382,8 +4606,8 @@ async test "a rejected plan degrades the goal to one task" {
         goal_id: "g-1",
         revision: 1,
         steps: [
-          { step_id: "dup", instruction: "A", depends_on: [], },
-          { step_id: "dup", instruction: "B", depends_on: [], },
+          { step_id: "dup", instruction: "A", depends_on: [], target: "", },
+          { step_id: "dup", instruction: "B", depends_on: [], target: "", },
         ],
       })
     },
@@ -4423,7 +4647,9 @@ async test "an interrupt during planning keeps the goal planning" {
       Ok(@ports.Plan::{
         goal_id: "g-1",
         revision: 1,
-        steps: [{ step_id: "s1", instruction: "一步", depends_on: [], }],
+        steps: [
+          { step_id: "s1", instruction: "一步", depends_on: [], target: "", },
+        ],
       })
     },
   )
@@ -4480,7 +4706,12 @@ async test "goals are planned one at a time" {
         goal_id: goal.goal_id,
         revision: 1,
         steps: [
-          { step_id: "s1", instruction: goal.instruction, depends_on: [], },
+          {
+            step_id: "s1",
+            instruction: goal.instruction,
+            depends_on: [],
+            target: "",
+          },
         ],
       })
     },
@@ -4602,4 +4833,197 @@ async test "a degraded goal without a slot is announced as failed" {
       backend.gate("t-2").put(())
     },
   )
+}
+
+///|
+async test "a tool-less session registers no tools and negotiates no task capabilities" {
+  let base = @fs.tmpdir(prefix="majiwari-toolless-")
+  let resolved = @fs.realpath(base) catch { _ => base }
+  let provider = FakeProvider::new()
+  let catalog = @gateway.SelectionCatalog::new(
+    realtime_models=[
+      {
+        id: "qwen-audio-3.1-realtime-plus",
+        voices: ["longanqian_v3.1"],
+        supports_tools: true,
+      },
+    ],
+    acp_models=[],
+    // The process default is tool-less and is not advertised in the catalogue.
+    // A client without a per-session override therefore lands in pure voice
+    // mode even though the backend is acp.
+    default_model="qwen-audio-3.1-realtime-flash",
+    default_voice="longanqian_v3.1",
+    default_supports_tools=false,
+  )
+  with_gateway_custom(
+    provider,
+    @gateway.Workspaces::new(resolved),
+    test_backends("acp"),
+    "",
+    async fn(port) {
+      let ws = @websocket.connect("ws://127.0.0.1:\{port}/api/realtime")
+      defer ws.close()
+      hello_select(
+        ws,
+        [
+          @protocol.capability_audio_in, @protocol.capability_audio_out, @protocol.capability_model_select,
+          @protocol.capability_task, @protocol.capability_task_graph, @protocol.capability_plan_graph,
+          @protocol.capability_permission, "future.capability",
+        ],
+        None,
+        None,
+        None,
+      )
+      match read_event(ws) {
+        Some(@protocol.ServerEvent::Ready(capabilities~, ..)) => {
+          assert_true(capabilities.contains(@protocol.capability_audio_in))
+          assert_true(capabilities.contains(@protocol.capability_model_select))
+          assert_false(capabilities.contains(@protocol.capability_task))
+          assert_false(capabilities.contains(@protocol.capability_task_graph))
+          assert_false(capabilities.contains(@protocol.capability_plan_graph))
+          assert_false(capabilities.contains(@protocol.capability_permission))
+          // Unknown capabilities degrade instead of crashing the handshake.
+          assert_false(capabilities.contains("future.capability"))
+        }
+        _ => fail("a tool-less session must still reach session.ready")
+      }
+    },
+    open_backend=fn(_session_id, _backend_id, _workspace, _agent, _model) {
+      Ok(FakeBackend::new() as &@ports.BackendPort)
+    },
+    selections=catalog,
+  )
+  // With no tool registered the model cannot emit a call, and the provider
+  // factory is told the model has no tool support.
+  match provider.tools {
+    None => ()
+    Some(_) => fail("a tool-less model must not receive task tools")
+  }
+  assert_false(provider.supports_tools)
+  @fs.remove(base, recursive=true, allow_missing=true)
+}
+
+///|
+async test "a client without model_select keeps the tool-less default gated" {
+  let base = @fs.tmpdir(prefix="majiwari-toolless-old-")
+  let resolved = @fs.realpath(base) catch { _ => base }
+  let provider = FakeProvider::new()
+  let catalog = @gateway.SelectionCatalog::new(
+    realtime_models=[
+      {
+        id: "qwen-audio-3.1-realtime-plus",
+        voices: ["longanqian_v3.1"],
+        supports_tools: true,
+      },
+    ],
+    acp_models=[],
+    // A client that does not declare `model_select` cannot pick a model: it
+    // inherits the tool-less process default and stays in pure voice mode
+    // even though an agent backend is configured.
+    default_model="qwen-audio-3.1-realtime-flash",
+    default_voice="longanqian_v3.1",
+    default_supports_tools=false,
+  )
+  with_gateway_custom(
+    provider,
+    @gateway.Workspaces::new(resolved),
+    test_backends("acp"),
+    "",
+    async fn(port) {
+      let ws = @websocket.connect("ws://127.0.0.1:\{port}/api/realtime")
+      defer ws.close()
+      hello_select(
+        ws,
+        [
+          @protocol.capability_audio_in, @protocol.capability_audio_out, @protocol.capability_task,
+          @protocol.capability_task_graph, @protocol.capability_plan_graph, @protocol.capability_permission,
+        ],
+        None,
+        None,
+        None,
+      )
+      match read_event(ws) {
+        Some(@protocol.ServerEvent::Ready(capabilities~, ..)) => {
+          assert_true(capabilities.contains(@protocol.capability_audio_in))
+          assert_false(capabilities.contains(@protocol.capability_model_select))
+          assert_false(capabilities.contains(@protocol.capability_task))
+          assert_false(capabilities.contains(@protocol.capability_task_graph))
+          assert_false(capabilities.contains(@protocol.capability_plan_graph))
+          assert_false(capabilities.contains(@protocol.capability_permission))
+        }
+        _ => fail("a tool-less default must still reach session.ready")
+      }
+    },
+    open_backend=fn(_session_id, _backend_id, _workspace, _agent, _model) {
+      Ok(FakeBackend::new() as &@ports.BackendPort)
+    },
+    selections=catalog,
+  )
+  // A backend is configured, but the tool-less default registers no tools.
+  assert_false(provider.supports_tools)
+  match provider.tools {
+    None => ()
+    Some(_) => fail("a tool-less default must not register task tools")
+  }
+  @fs.remove(base, recursive=true, allow_missing=true)
+}
+
+///|
+async test "per-session tool-capable model keeps tools and capabilities" {
+  let base = @fs.tmpdir(prefix="majiwari-model-gate-")
+  let resolved = @fs.realpath(base) catch { _ => base }
+  let provider = FakeProvider::new()
+  let catalog = @gateway.SelectionCatalog::new(
+    realtime_models=[
+      {
+        id: "qwen-audio-3.1-realtime-plus",
+        voices: ["longanqian_v3.1"],
+        supports_tools: true,
+      },
+    ],
+    acp_models=[],
+    default_model="qwen-audio-3.1-realtime-flash",
+    default_voice="longanqian_v3.1",
+    default_supports_tools=false,
+  )
+  with_gateway_custom(
+    provider,
+    @gateway.Workspaces::new(resolved),
+    test_backends("acp"),
+    "",
+    async fn(port) {
+      let ws = @websocket.connect("ws://127.0.0.1:\{port}/api/realtime")
+      defer ws.close()
+      hello_select(
+        ws,
+        [
+          @protocol.capability_audio_in, @protocol.capability_model_select, @protocol.capability_task,
+          @protocol.capability_task_graph, @protocol.capability_plan_graph, @protocol.capability_permission,
+        ],
+        Some("qwen-audio-3.1-realtime-plus"),
+        Some("longanqian_v3.1"),
+        None,
+      )
+      match read_event(ws) {
+        Some(@protocol.ServerEvent::Ready(capabilities~, ..)) => {
+          assert_true(capabilities.contains(@protocol.capability_task))
+          assert_true(capabilities.contains(@protocol.capability_task_graph))
+          assert_true(capabilities.contains(@protocol.capability_plan_graph))
+          assert_true(capabilities.contains(@protocol.capability_permission))
+        }
+        _ => fail("a tool-capable selection must reach session.ready")
+      }
+    },
+    open_backend=fn(_session_id, _backend_id, _workspace, _agent, _model) {
+      Ok(FakeBackend::new() as &@ports.BackendPort)
+    },
+    selections=catalog,
+  )
+  match provider.tools {
+    None => fail("a tool-capable model must receive the task tools")
+    Some(_) => ()
+  }
+  assert_true(provider.supports_tools)
+  @fs.remove(base, recursive=true, allow_missing=true)
 }

@@ -49,6 +49,7 @@ pub(all) struct ProjectedTask {
   step_id : String
   instruction : String
   depends_on : Array[String]
+  target : String
   skip : Bool
 }
 
@@ -67,6 +68,7 @@ pub(all) struct Scheduler {
   can_ask : Bool
   dirty : @ref.Ref[Map[String, Bool]]
   announcements : @aqueue.Queue[Announcement?]
+  progress_buffer : @ref.Ref[Map[String, String]]
   goal_stalls : @aqueue.Queue[String?]
   goal_snapshots : @ref.Ref[Map[String, String]]
   expose_goals : Bool
@@ -82,6 +84,7 @@ pub async fn Scheduler::close_goal_stalls(Self) -> Unit
 pub async fn Scheduler::close_jobs(Self) -> Unit
 pub async fn Scheduler::commit_plan(Self, &EventSink, String, String, @ports.Plan, Array[ProjectedTask]) -> Result[Unit, String]
 pub async fn Scheduler::emit_goal_updated(Self, &EventSink, String) -> Unit
+pub async fn Scheduler::flush_progress_announcement(Self) -> Unit
 pub fn Scheduler::latest_active_task_id(Self) -> String?
 pub fn Scheduler::new(String, Int32, Bool, expose_goals? : Bool) -> Self
 pub async fn Scheduler::next_announcement(Self) -> String?
@@ -91,6 +94,8 @@ pub fn Scheduler::pending_permission_id(Self) -> String
 pub async fn Scheduler::progress_flusher(Self, &EventSink, Int32) -> Unit
 pub async fn Scheduler::progress_ticker(Self, Int32) -> Unit
 pub async fn Scheduler::resolve_permission(Self, &EventSink, String, String, String, String, Bool) -> @ports.PermissionDecision
+pub fn Scheduler::stage_progress(Self, String, String) -> Unit
+pub fn Scheduler::take_progress_summary(Self) -> String?
 pub fn Scheduler::task_progress(Self, String, String, String) -> Unit
 pub async fn Scheduler::task_updated(Self, &EventSink, String, String, String, String) -> Unit
 pub async fn Scheduler::tool_runner(Self, &EventSink, &@ports.BackendPort) -> Unit
@@ -101,6 +106,7 @@ pub fn Scheduler::validate_plan(Self, String, @ports.Plan, Array[String]) -> Res
 pub(all) struct TaskJob {
   task_id : String
   instruction : String
+  target : String
 }
 
 pub(all) struct TaskRecord {
@@ -110,11 +116,19 @@ pub(all) struct TaskRecord {
   mut result_ref : String
   plan_step_id : String
   instruction : String
+  target : String
   mut user_cancelled : Bool
   mut status : String
   mut text : String
   mut step : String
   mut announced : String
+  mut cancel_mode : String
+  mut cancel_reason : String
+  mut cancelled_at : Int64
+  mut completed_steps : Int32
+  mut remaining_steps : Int32
+  mut scene_text : String
+  mut scene_sealed : Bool
 }
 
 pub(all) struct TaskStore {
@@ -125,6 +139,7 @@ pub(all) struct TaskStore {
 }
 pub fn TaskStore::begin_planning(Self, String, String) -> Unit
 pub fn TaskStore::cancel_planning_goal(Self, String) -> Bool
+pub fn TaskStore::cancel_task(Self, String, String, String) -> TaskRecord?
 pub fn TaskStore::current_plan(Self, String) -> @ports.Plan?
 pub fn TaskStore::ensure_goal(Self, String, String, String) -> Unit
 pub fn TaskStore::explicit_revision(Self, String) -> Int32
@@ -146,13 +161,15 @@ pub fn TaskStore::new() -> Self
 pub fn TaskStore::plan_ready_text(Self, String) -> String
 pub fn TaskStore::plan_revision_count(Self, String) -> Int32
 pub fn TaskStore::plan_step_task(Self, String, String) -> String?
+pub fn TaskStore::prune_cancelled(Self, Int32) -> Int32
 pub fn TaskStore::record_plan(Self, String, String, @ports.Plan, Array[String]) -> Result[Unit, String]
 pub fn TaskStore::refresh_goal_status(Self, String) -> Unit
-pub fn TaskStore::register_task(Self, String, String, Array[String], String, status? : String, plan_step_id? : String, instruction? : String) -> Unit
+pub fn TaskStore::register_task(Self, String, String, Array[String], String, status? : String, plan_step_id? : String, instruction? : String, target? : String) -> Unit
 pub fn TaskStore::status_json(Self, String) -> String
 pub fn TaskStore::task_spoken_message(Self, TaskRecord) -> String
 pub fn TaskStore::task_status(Self, String) -> String?
 pub fn TaskStore::task_store(Self, String, String, String, String) -> TaskRecord?
+pub fn TaskStore::task_target(Self, String) -> String
 pub fn TaskStore::validate_dependency(Self, String, String, Array[String]) -> Result[Unit, String]
 
 // Type aliases

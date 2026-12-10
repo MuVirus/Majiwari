@@ -124,6 +124,7 @@ pub fn Scheduler::validate_plan(
       step_id,
       instruction,
       depends_on,
+      target: step.target,
       skip: task_ids[index] == "",
     })
   }
@@ -146,6 +147,7 @@ pub fn Scheduler::validate_plan(
       task.depends_on,
       "",
       plan_step_id=task.step_id,
+      target=task.target,
     )
   }
   for task in projected {
@@ -200,6 +202,7 @@ pub async fn Scheduler::commit_plan(
     let job : TaskJob = {
       task_id: task.task_id,
       instruction: task.instruction,
+      target: task.target,
     }
     if blocked {
       ignore(self.try_block(job))
@@ -221,6 +224,7 @@ pub async fn Scheduler::commit_plan(
       status~,
       plan_step_id=task.step_id,
       instruction=task.instruction,
+      target=task.target,
     )
   }
   for task in projected {

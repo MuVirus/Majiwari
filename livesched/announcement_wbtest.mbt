@@ -7,7 +7,9 @@ test "progress is framed as progress and uses the plan step" {
   let plan : @ports.Plan = {
     goal_id: "g-1",
     revision: 1,
-    steps: [{ step_id: "s1", instruction: "改接口", depends_on: [], }],
+    steps: [
+      { step_id: "s1", instruction: "改接口", depends_on: [], target: "", },
+    ],
   }
   match store.record_plan("g-1", "先改接口", plan, ["t-1"]) {
     Ok(_) => ()
@@ -73,4 +75,130 @@ test "failure text does not claim completion" {
   assert_true(text.contains("工具报错"))
   assert_false(text.contains("已完成"))
   assert_false(text.contains("最终结果"))
+}
+
+///|
+/// How many times `needle` occurs in `text`, counted by splitting so no string
+/// index arithmetic is needed.
+fn occurrences(text : String, needle : String) -> Int32 {
+  let mut parts : Int32 = 0
+  for _ in text.split(needle) {
+    parts = parts + 1
+  }
+  parts - 1
+}
+
+///|
+/// A burst of text deltas inside one window must stage one note per task and
+/// flush as a single spoken announcement, not one turn per delta.
+async test "progress deltas in one window collapse into one announcement" {
+  let sched = Scheduler::new("s-1", 4, true)
+  sched.store.register_task("t-1", "", [], "", status="running")
+  for index in 0..<20 {
+    sched.task_progress("t-1", "delta " + index.to_string(), "")
+  }
+  assert_eq(sched.progress_buffer.val.length(), 1)
+  sched.flush_progress_announcement()
+  assert_eq(sched.progress_buffer.val.length(), 0)
+  match sched.take_announcement() {
+    Some(announcement) => {
+      assert_eq(announcement.kind, "progress")
+      assert_true(announcement.text.contains("t-1"))
+    }
+    None => fail("the window should have produced one announcement")
+  }
+  let extra = sched.announcements.try_get() catch { _ => None }
+  match extra {
+    None => ()
+    Some(_) => fail("one window must not produce more than one announcement")
+  }
+}
+
+///|
+/// Several running tasks are merged into one note: every task appears once
+/// and the progress-only instruction is written once, not once per task.
+async test "multi-task progress merges each task once with one instruction" {
+  let sched = Scheduler::new("s-1", 8, true)
+  for id in ["t-3", "t-1", "t-2"] {
+    sched.store.register_task(id, "", [], "", status="running")
+    sched.task_progress(id, "delta-" + id, "")
+  }
+  // A later delta for the same task replaces its staged note.
+  sched.task_progress("t-1", "delta-t-1-new", "")
+  assert_eq(sched.progress_buffer.val.length(), 3)
+  let summary = match sched.take_progress_summary() {
+    Some(text) => text
+    None => fail("the window should have collected progress")
+  }
+  assert_eq(occurrences(summary, "任务 t-1："), 1)
+  assert_eq(occurrences(summary, "任务 t-2："), 1)
+  assert_eq(occurrences(summary, "任务 t-3："), 1)
+  assert_eq(occurrences(summary, "这是进展，不是完成"), 1)
+  assert_true(summary.contains("t-1"))
+  assert_true(summary.contains("t-2"))
+  assert_true(summary.contains("t-3"))
+}
+
+///|
+/// A terminal result keeps its own turn, and reaching a terminal state drops
+/// the task's staged progress: the next window must not speak a stale "still
+/// working" note after the outcome.
+async test "a terminal task does not backfill stale progress" {
+  let sched = Scheduler::new("s-1", 4, true)
+  let sink = RecordingSink::new()
+  sched.store.register_task("t-1", "", [], "", status="running")
+  sched.task_progress("t-1", "delta", "")
+  assert_eq(sched.progress_buffer.val.length(), 1)
+  // The runner marks the task terminal before queueing its result.
+  sched.task_updated(sink as &EventSink, "t-1", "completed", "done", "")
+  sched.announcements.put(
+    Some({ kind: "result", text: background_result_text("done"), }),
+  )
+  match sched.take_announcement() {
+    Some(first) => {
+      assert_eq(first.kind, "result")
+      assert_true(first.text.contains("done"))
+      assert_true(first.text.contains("最终结果"))
+    }
+    None => fail("the result must get its own turn")
+  }
+  // The terminal emit cleared the window; nothing stale survives it.
+  assert_eq(sched.progress_buffer.val.length(), 0)
+  sched.flush_progress_announcement()
+  let extra = sched.announcements.try_get() catch { _ => None }
+  match extra {
+    None => ()
+    Some(_) =>
+      fail("a terminal task must not backfill progress at the next window")
+  }
+}
+
+///|
+/// A note staged for a task that is already terminal is filtered at drain
+/// time too, so a racing delta cannot revive a stale progress announcement.
+async test "terminal tasks are filtered from the progress window at drain" {
+  let sched = Scheduler::new("s-1", 4, true)
+  sched.store.register_task("t-1", "", [], "", status="completed")
+  sched.stage_progress("t-1", "stale note")
+  match sched.take_progress_summary() {
+    Some(_) => fail("a terminal task must never produce progress speech")
+    None => ()
+  }
+  assert_eq(sched.progress_buffer.val.length(), 0)
+}
+
+///|
+/// The single-task window speaks the freshest staged text, not a place
+/// recomputed from the record at flush time.
+async test "single-task progress speaks the staged window text" {
+  let sched = Scheduler::new("s-1", 4, true)
+  sched.store.register_task("t-1", "", [], "", status="running")
+  sched.stage_progress("t-1", "窗口里的最新进展")
+  let summary = match sched.take_progress_summary() {
+    Some(text) => text
+    None => fail("the window should have collected progress")
+  }
+  assert_true(summary.contains("窗口里的最新进展"))
+  assert_false(summary.contains("尚未返回结果"))
+  assert_true(summary.contains("不是完成"))
 }

@@ -112,6 +112,23 @@ pub fn task_record_json(store : TaskStore, record : TaskRecord) -> Json {
     "dependencies": Json::array(dependencies),
     "blockedBy": Json::array(blocked_by),
     "resultRef": Json::string(record.result_ref),
+    // Internal cancellation archive. The summary itself is in `text`, so no
+    // wire field, capability or version is involved.
+    "cancelMode": Json::string(record.cancel_mode),
+    "cancelReason": Json::string(record.cancel_reason),
+    "cancelledAt": Json::number(
+      record.cancelled_at.to_double(),
+      repr=record.cancelled_at.to_string(),
+    ),
+    "completedSteps": Json::number(
+      record.completed_steps.to_double(),
+      repr=record.completed_steps.to_string(),
+    ),
+    "remainingSteps": Json::number(
+      record.remaining_steps.to_double(),
+      repr=record.remaining_steps.to_string(),
+    ),
+    "sceneText": Json::string(record.scene_text),
   })
 }
 
@@ -183,7 +200,18 @@ pub fn TaskStore::task_spoken_message(
       record.task_id +
       " 失败：" +
       truncate_text(record.text, 500)
-    "cancelled" => "任务 " + record.task_id + " 已取消。"
+    "cancelled" =>
+      if record.cancel_mode == "forced" {
+        "任务 " +
+        record.task_id +
+        " 已强制取消（立即封存，已取消，不是完成），可能留下部分产物。现场摘要：" +
+        truncate_text(record.text, 400)
+      } else {
+        "任务 " +
+        record.task_id +
+        " 已取消，不是完成。现场摘要：" +
+        truncate_text(record.text, 400)
+      }
     _ => "任务 " + record.task_id + " 的状态是 " + record.status + "。"
   }
 }
@@ -212,13 +240,16 @@ pub fn TaskStore::goal_json(self : TaskStore, goal_id : String) -> Json? {
   let steps : Array[Json] = []
   let mut current_step = ""
   let mut remaining = 0
+  let mut completed = 0
   let mut step_count = 0
   match self.current_plan(goal_id) {
     Some(plan) =>
       for step in plan.steps {
         step_count = step_count + 1
         let status = self.plan_step_status(goal_id, step.step_id)
-        if step_is_open(status) {
+        if status == "completed" {
+          completed = completed + 1
+        } else if step_is_open(status) {
           remaining = remaining + 1
         }
         // A running step is the current one; before any task runs, the first
@@ -257,6 +288,40 @@ pub fn TaskStore::goal_json(self : TaskStore, goal_id : String) -> Json? {
       }
     None => ()
   }
+  // A goal-level query reads the same cancellation archive as its tasks:
+  // forced wins over graceful, and a goal cancelled while planning has no
+  // task but still gets a graceful mark and a "not yet decomposed" summary.
+  let mut cancel_mode = ""
+  for task_id in self.task_order.val {
+    match self.tasks.val.get(task_id) {
+      Some(task) =>
+        if task.goal_id == goal_id {
+          if task.cancel_mode == "forced" {
+            cancel_mode = "forced"
+          } else if task.cancel_mode == "graceful" && cancel_mode == "" {
+            cancel_mode = "graceful"
+          }
+        }
+      None => ()
+    }
+  }
+  if record.status == "cancelled" && cancel_mode == "" {
+    cancel_mode = "graceful"
+  }
+  let cancel_summary = if record.status == "cancelled" {
+    "目标 " +
+    goal_id +
+    " 已取消，不是完成；共 " +
+    step_count.to_string() +
+    " 步，已完成 " +
+    completed.to_string() +
+    " 步，剩余 " +
+    remaining.to_string() +
+    " 步。" +
+    (if step_count == 0 { "尚未拆步。" } else { "" })
+  } else {
+    ""
+  }
   Some(
     Json::object({
       "goalId": Json::string(record.goal_id),
@@ -274,6 +339,12 @@ pub fn TaskStore::goal_json(self : TaskStore, goal_id : String) -> Json? {
         remaining.to_double(),
         repr=remaining.to_string(),
       ),
+      "completed": Json::number(
+        completed.to_double(),
+        repr=completed.to_string(),
+      ),
+      "cancelMode": Json::string(cancel_mode),
+      "cancelSummary": Json::string(cancel_summary),
       "steps": Json::array(steps),
     }),
   )
@@ -287,6 +358,15 @@ fn TaskStore::goal_spoken_message(self : TaskStore, goal_id : String) -> String 
   }
   if state == "planning" {
     return "目标 " + goal_id + " 正在规划，尚未拆步。"
+  }
+  if state == "cancelled" {
+    match self.current_plan(goal_id) {
+      None =>
+        return "目标 " +
+          goal_id +
+          " 已取消，不是完成；尚未拆步。"
+      Some(_) => ()
+    }
   }
   let plan = match self.current_plan(goal_id) {
     Some(plan) => plan
@@ -307,21 +387,28 @@ fn TaskStore::goal_spoken_message(self : TaskStore, goal_id : String) -> String 
     if step_is_open(status) {
       remaining = remaining + 1
     }
-    let marker = if status == "running" {
+    // Same fallback as `goal_json`: a running step is current; before any
+    // task runs, the first queued or blocked step is the one the user can
+    // expect. A blocked or queued goal must not hide its current step here.
+    if status == "running" {
       current = "第 " + count.to_string() + " 步 [" + step.step_id + "]"
-      "（当前步）"
-    } else {
-      ""
+    } else if current == "" && (status == "queued" || status == "blocked") {
+      current = "第 " + count.to_string() + " 步 [" + step.step_id + "]"
     }
-    parts.push(
-      "第 " +
-      count.to_string() +
-      " 步 " +
-      truncate_text(step.instruction, 40) +
-      " " +
-      step_status_label(status) +
-      marker,
-    )
+    // The spoken answer carries state, current step, remaining count and at
+    // most three short step titles. Machine queries keep the full outline in
+    // `goal_json`; reading a long plan aloud never rescans it.
+    if parts.length() < 3 {
+      parts.push(
+        "第 " +
+        count.to_string() +
+        " 步 " +
+        truncate_text(step.instruction, 20) +
+        "（" +
+        step_status_label(status) +
+        "）",
+      )
+    }
   }
   if count == 0 {
     return "目标 " +
@@ -347,7 +434,14 @@ fn TaskStore::goal_spoken_message(self : TaskStore, goal_id : String) -> String 
   } else {
     ""
   }
-  let tail = if remaining > 0 {
+  let tail = if state == "cancelled" {
+    "目标已取消，不是完成；" +
+    (if remaining > 0 {
+      "还剩 " + remaining.to_string() + " 步未执行。"
+    } else {
+      "未完成的步骤不再执行。"
+    })
+  } else if remaining > 0 {
     "还剩 " + remaining.to_string() + " 步。"
   } else {
     "所有步骤都已结束。"

@@ -71,6 +71,7 @@
 | `MAJIWARI_ACP_MODE` | profile 的 args（`opencode`: acp；`codebuddy`: --acp） | 传给 agent CLI 的子命令 |
 | `MAJIWARI_ACP_CWD` | 网关启动目录 | agent 的默认工作目录，支持 `~` 前缀；必须是绝对路径且已存在，与 Majiwari 自身的启动目录无关 |
 | `MAJIWARI_ACP_MODEL` | profile 的默认 model（空，agent 自己的默认值） | agent 使用的模型，进程默认；可按会话用 `session.hello.acpModel` 覆盖 |
+| `MAJIWARI_MAX_BACKENDS` | `4` | 单会话按需创建的额外 ACP 后端上限；`submit_plan` 步骤的 `target` 只能选 `GET /api/backends` 公布的 agent id，未公布的 id 或超限目标降级到会话默认 agent，不会新建进程 |
 
 `MAJIWARI_ACP_AGENT` 选中的 profile 提供 command、args、默认 model 与进度 `_meta` 键；`MAJIWARI_ACP_COMMAND`、`MAJIWARI_ACP_MODE`、`MAJIWARI_ACP_MODEL` 覆盖其中对应项。环境变量只定义默认 profile 与覆盖值：`GET /api/backends` 公布可选的 profile id 和 `agentDefault`，Web 客户端选择 `acp` backend 时可用下拉框按会话切换 agent，选中的 id 经 `session.hello.agent` 传回网关；未发送该字段的客户端沿用默认 profile。环境变量的覆盖值对所有 profile 生效。
 
@@ -89,6 +90,7 @@ ACP 会话的生命周期、权限请求和目录校验见 [../design/acp.md](..
 | ACP 模型 | `MAJIWARI_ACP_MODEL` | `session.hello.acpModel` |
 | ACP agent | `MAJIWARI_ACP_AGENT` | `session.hello.agent` |
 | ACP 工作目录 | `MAJIWARI_ACP_CWD` | `session.hello.workspace` |
+| 每会话后端上限 | `MAJIWARI_MAX_BACKENDS` | 无（任务 `target` 不是北向字段） |
 | API key | `DASHSCOPE_API_KEY` | 无 |
 | 上游地址 | `MAJIWARI_REALTIME_ENDPOINT` | 无 |
 | 文本规划 | `LLM_BASE_URL` / `LLM_MODEL` / `LLM_API_KEY` | 无 |
@@ -106,6 +108,7 @@ ACP 会话的生命周期、权限请求和目录校验见 [../design/acp.md](..
 | `DASHSCOPE_API_KEY is not set` | 进程环境和所有配置文件里都没有 key |
 | `invalid MAJIWARI_BIND` | 不是 `host:port` |
 | `MAJIWARI_MAX_SESSIONS must be a positive integer` | 同类的上限键不是正整数 |
+| `MAJIWARI_MAX_BACKENDS must be a positive integer` | 每会话后端上限不是正整数 |
 | `MAJIWARI_TASK_MAX_RUNNING must be at most 8` | 超过 8 |
 | `MAJIWARI_WEB_ROOT does not exist` | 静态目录不存在 |
 | `MAJIWARI_BACKEND must be acp or none` | 默认 backend 非法 |

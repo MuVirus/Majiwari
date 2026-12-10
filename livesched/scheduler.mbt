@@ -7,10 +7,14 @@ pub(open) trait EventSink {
 }
 
 ///|
-/// One accepted `delegate_task`, waiting for a free task runner.
+/// One accepted task, waiting for a free task runner.
 pub(all) struct TaskJob {
   task_id : String
   instruction : String
+  /// Agent profile id selected at acceptance. Empty keeps the session's
+  /// default backend. The gateway registers the task/target pair on its
+  /// routing facade; livesched only carries the value, it never routes.
+  target : String
 }
 
 ///|
@@ -72,10 +76,16 @@ pub(all) struct Scheduler {
   /// Running tasks whose `text` or `step` changed since the last flush.
   dirty : Ref[Map[String, Bool]]
   /// Texts waiting to be injected into the voice conversation: task results,
-  /// periodic progress notes, and plan notes, serialized and merged by the
-  /// announcer. Unbounded so reordering a plan ahead of a queued result can
-  /// never block the announcer on a full queue.
+  /// one merged progress note per window, and plan notes, serialized and
+  /// merged by the announcer. Unbounded so reordering a plan ahead of a queued
+  /// result can never block the announcer on a full queue.
   announcements : @aqueue.Queue[Announcement?]
+  /// Progress notes staged inside the current coalescing window, keyed by task
+  /// id. A later note from the same task replaces the earlier one, so a burst
+  /// of steps or text deltas stays one line per task. Drained as one merged
+  /// announcement at window expiry; cleared instead when the task reaches a
+  /// terminal state, so no stale progress follows its result.
+  progress_buffer : Ref[Map[String, String]]
   /// Goals that stopped because at least one task failed or was cancelled and
   /// every task reached a terminal state. The gateway consumes these and asks
   /// the planner for a revised plan; livesched itself never plans. Unbounded,
@@ -113,6 +123,7 @@ pub fn Scheduler::new(
     can_ask,
     dirty: Ref(Map([])),
     announcements: @aqueue.Queue(kind=Unbounded),
+    progress_buffer: Ref(Map([])),
     goal_stalls: @aqueue.Queue(kind=Unbounded),
     goal_snapshots: Ref(Map([])),
     expose_goals,

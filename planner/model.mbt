@@ -42,7 +42,12 @@ pub fn normalize_plan(plan : @ports.Plan) -> Result[@ports.Plan, String] {
         depends_on.push(dep_id)
       }
     }
-    normalized.push(@ports.PlanStep::{ step_id, instruction, depends_on, })
+    normalized.push(@ports.PlanStep::{
+      step_id,
+      instruction,
+      depends_on,
+      target: step.target.trim().to_owned(),
+    })
   }
   // Every dependency must name a step of this plan. A replan may depend on an
   // already accepted step, and that case is checked when the plan is accepted,

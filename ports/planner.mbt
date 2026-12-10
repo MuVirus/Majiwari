@@ -16,6 +16,11 @@ pub(all) struct PlanStep {
   instruction : String
   /// Prerequisite `step_id` values inside the same plan; empty means a root.
   depends_on : Array[String]
+  /// Optional agent profile id this step should run on. Empty means the
+  /// session's default backend. This is a model/planner-side routing hint:
+  /// it never crosses the northbound wire and is validated by the gateway
+  /// when the plan is accepted.
+  target : String
 }
 
 ///|

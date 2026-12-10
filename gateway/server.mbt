@@ -2,10 +2,13 @@
 /// Opens one upstream session for a client session.
 ///
 /// The second argument is the tool list the gateway wants registered, or `None`
-/// when no backend is configured. The last two are the per-session realtime
-/// model and voice overrides (`""` means the process default). `cmd/` supplies
-/// this so `gateway/` never imports a provider package.
-pub type ProviderFactory = async (String, Json?, String, String) -> Result[
+/// when no backend is configured or the session model has no tool support.
+/// The next two are the per-session realtime model and voice overrides (`""`
+/// means the process default). The last is the model's tool-support decision:
+/// `cmd/` uses it to choose the instructions, so a tool-less model gets a pure
+/// voice prompt even when an agent backend is configured. `cmd/` supplies the
+/// factory so `gateway/` never imports a provider package.
+pub type ProviderFactory = async (String, Json?, String, String, Bool) -> Result[
   &@ports.RealtimeProvider,
   @ports.ProviderFailure,
 ]
@@ -18,7 +21,10 @@ pub type ProviderFactory = async (String, Json?, String, String) -> Result[
 /// per-session ACP model override (`""` means the process default). `None`
 /// means the deployment has no backend and `delegate_task` is not offered to
 /// the model.
-pub type BackendFactory = async (String, String, String, String, String) -> Result[
+/// Builds a backend for a target. Synchronous by contract: the gateway binds
+/// a task to its backend during acceptance, in the same await-free step as
+/// validation, so a runner can never submit before the route exists.
+pub type BackendFactory = (String, String, String, String, String) -> Result[
   &@ports.BackendPort,
   @ports.ProviderFailure,
 ]
@@ -102,6 +108,7 @@ pub async fn run_gateway(
   workspaces~ : Workspaces = Workspaces::disabled(),
   backends~ : BackendCatalog = BackendCatalog::disabled(),
   selections~ : SelectionCatalog = SelectionCatalog::disabled(),
+  max_backends~ : Int32 = default_max_backends,
   planner? : Planner,
 ) -> Unit {
   let planner = match planner {
@@ -127,6 +134,7 @@ pub async fn run_gateway(
         workspaces~,
         backends~,
         selections~,
+        max_backends~,
         planner~,
       )
     (Some(backend), None) =>
@@ -143,6 +151,7 @@ pub async fn run_gateway(
         workspaces~,
         backends~,
         selections~,
+        max_backends~,
         planner~,
       )
     (None, Some(root)) =>
@@ -159,6 +168,7 @@ pub async fn run_gateway(
         workspaces~,
         backends~,
         selections~,
+        max_backends~,
         planner~,
       )
     (None, None) =>
@@ -174,6 +184,7 @@ pub async fn run_gateway(
         workspaces~,
         backends~,
         selections~,
+        max_backends~,
         planner~,
       )
   }
@@ -197,6 +208,7 @@ pub async fn serve(
   workspaces~ : Workspaces = Workspaces::disabled(),
   backends~ : BackendCatalog = BackendCatalog::disabled(),
   selections~ : SelectionCatalog = SelectionCatalog::disabled(),
+  max_backends~ : Int32 = default_max_backends,
   planner? : Planner,
 ) -> Unit {
   let planner = match planner {
@@ -257,6 +269,7 @@ pub async fn serve(
                 workspaces,
                 backends,
                 selections,
+                max_backends~,
                 open_backend=backend,
                 planner~,
               )
@@ -274,6 +287,7 @@ pub async fn serve(
                 workspaces,
                 backends,
                 selections,
+                max_backends~,
                 planner~,
               )
           }
@@ -560,6 +574,7 @@ async fn handle_realtime(
   workspaces : Workspaces,
   backends : BackendCatalog,
   selections : SelectionCatalog,
+  max_backends~ : Int32,
   open_backend? : BackendFactory,
   planner? : Planner,
 ) -> Unit {
@@ -705,14 +720,34 @@ async fn handle_realtime(
   }
   defer limiter.release()
   let session_id = next_session_id()
-  let backend = if backend_entry.id == "none" {
+  // The facade owns the session's original backend and lazily creates one per
+  // routed target. Only advertised agent profiles may be targets, so a model
+  // cannot make the gateway spawn an arbitrary command.
+  let router = if backend_entry.id == "none" {
     None
   } else {
     match open_backend {
       Some(factory) =>
         match
           factory(session_id, backend_entry.id, workspace, agent_id, acp_model) {
-          Ok(backend) => Some(backend)
+          Ok(backend) => {
+            let allowed : Array[String] = []
+            for entry in backends.agents.entries() {
+              allowed.push(entry.id)
+            }
+            Some(
+              RoutingBackend::new(
+                backend,
+                factory,
+                session_id,
+                backend_entry.id,
+                workspace,
+                acp_model,
+                allowed,
+                max_backends~,
+              ),
+            )
+          }
           Err(failure) => {
             println(
               "[gateway] backend unavailable, continuing without tools: " +
@@ -724,27 +759,44 @@ async fn handle_realtime(
       None => None
     }
   }
+  // Gate on the model this session will actually use, not on the process
+  // default and not on the backend: a tool-less realtime model must stay a
+  // pure voice session even when an agent backend is configured.
+  let model_supports_tools = selections.supports_tools(realtime_model)
   let offers_submit_plan = match planner.normalize {
     Some(_) => true
     None => false
   }
-  let tools = match backend {
-    Some(_) => Some(Json::array(task_tools_with_planner(offers_submit_plan)))
-    None => None
+  let has_backend = match router {
+    Some(_) => true
+    None => false
+  }
+  let tools = if has_backend && model_supports_tools {
+    Some(Json::array(task_tools_with_planner(offers_submit_plan)))
+  } else {
+    None
   }
   let provider = match
-    open_provider(session_id, tools, realtime_model, realtime_voice) {
+    open_provider(
+      session_id, tools, realtime_model, realtime_voice, model_supports_tools,
+    ) {
     Ok(provider) => provider
     Err(failure) => {
-      match backend {
-        Some(backend) => backend.close() catch { _ => () }
+      match router {
+        Some(router) => router.close() catch { _ => () }
         None => ()
       }
       send_error(ws, failure.code, failure.message, failure.retryable)
       return
     }
   }
-  let capabilities = negotiate_capabilities(client_capabilities)
+  // Only a tool-capable session may advertise task, plan and permission
+  // capabilities: with no registered tool the model never produces a goal,
+  // so those views would stay empty forever on the client.
+  let capabilities = negotiate_capabilities(
+    client_capabilities,
+    tools=model_supports_tools,
+  )
   send_event(
     ws,
     @protocol.ServerEvent::Ready(
@@ -758,11 +810,11 @@ async fn handle_realtime(
   )
   bridge(
     ws, provider, session_id, capabilities, max_tasks_per_session, max_running_tasks,
-    progress_flush_ms, progress_announce_ms, plan_timeout_ms, backend, planner,
+    progress_flush_ms, progress_announce_ms, plan_timeout_ms, router, planner,
   )
   provider.close()
-  match backend {
-    Some(backend) => backend.close() catch { _ => () }
+  match router {
+    Some(router) => router.close() catch { _ => () }
     None => ()
   }
 }
@@ -888,7 +940,7 @@ pub fn cancel_agent_task_tool() -> Json {
     "function": Json::object({
       "name": Json::string("cancel_agent_task"),
       "description": Json::string(
-        "Cancel work previously accepted by delegate_goal. Use this when the user explicitly asks to stop or abandon it. Omit task_id to cancel the most recent unfinished task; set all=true to cancel every queued and running task in this session.",
+        "Cancel work previously accepted by delegate_goal. Use this when the user explicitly asks to stop or abandon it. Omit task_id to cancel the most recent unfinished task; set all=true to cancel every queued and running task in this session. The agent is asked to stop and a snapshot of the last known state is archived immediately; no wrap-up is awaited and later artifacts are not written. Cancellation is never spoken as a result; use get_agent_task_status to read what was left behind. Set force=true to mark the stop as forced and seal the snapshot at once. It does not kill the agent process or close the session backend: the same session can still accept and run new tasks. Residue is reported as unknown.",
       ),
       "parameters": Json::object({
         "type": Json::string("object"),
@@ -903,6 +955,12 @@ pub fn cancel_agent_task_tool() -> Json {
             "type": Json::string("boolean"),
             "description": Json::string(
               "Set true to cancel every running and queued task in this session.",
+            ),
+          }),
+          "force": Json::object({
+            "type": Json::string("boolean"),
+            "description": Json::string(
+              "Set true to seal the scene immediately while still asking the agent to stop. The session backend is not destroyed and the process is not killed; later tasks in this session remain executable. No wrap-up is awaited and any leftover artifacts are reported as unknown.",
             ),
           }),
         }),
@@ -962,6 +1020,12 @@ pub fn submit_plan_tool() -> Json {
                     "Step ids of this plan that must finish before this step starts. Empty or omitted means the step can start immediately.",
                   ),
                 }),
+                "target": Json::object({
+                  "type": Json::string("string"),
+                  "description": Json::string(
+                    "Optional agent profile id to run this step on, for example opencode or codebuddy. Omit for the session's default agent. Unknown ids fall back to the default agent.",
+                  ),
+                }),
               }),
               "required": Json::array([
                 Json::string("step_id"),
@@ -1004,10 +1068,22 @@ pub fn task_tools_with_planner(include_submit_plan : Bool) -> Array[Json] {
 
 ///|
 /// Intersect the client's capabilities with ours, preserving our order.
-pub fn negotiate_capabilities(client : Array[String]) -> Array[String] {
+///
+/// `tools = false` (a tool-less realtime model) removes the task, plan and
+/// permission capabilities from the handshake. Unknown capabilities are still
+/// ignored, not fatal, so an old or newer client connects and degrades.
+pub fn negotiate_capabilities(
+  client : Array[String],
+  tools~ : Bool = true,
+) -> Array[String] {
   let result : Array[String] = []
   for capability in @protocol.all_capabilities() {
-    if client.contains(capability) {
+    let usable = tools ||
+      ![
+        @protocol.capability_task, @protocol.capability_task_graph, @protocol.capability_plan_graph,
+        @protocol.capability_permission,
+      ].contains(capability)
+    if usable && client.contains(capability) {
       result.push(capability)
     }
   }
@@ -1052,6 +1128,10 @@ priv struct SessionFlow {
   plan_graph : Bool
   /// Injected planner pair. The gateway never imports an implementation.
   planner : Planner
+  /// Concrete routing facade. The scheduler only sees its `BackendPort`
+  /// side; the gateway uses this handle to register task targets at
+  /// acceptance, before a runner can dequeue the job.
+  router : RoutingBackend?
   /// Goals waiting for a background plan. Unbounded so the provider reader
   /// never blocks on enqueueing one; `None` ends the pump at shutdown.
   plan_jobs : @aqueue.Queue[@ports.Goal?]
@@ -1065,6 +1145,127 @@ priv struct SessionFlow {
   /// lost and the provider reader never blocks on one. Keyed by goal id: a
   /// newer snapshot replaces an older one instead of queueing both.
   pending_goals : Ref[Map[String, @protocol.ServerEvent]]
+}
+
+///|
+/// Counts what this session sends into the upstream model without recording
+/// any payload. Wrapping at the session boundary makes every injection and
+/// tool output count once, whichever pump issued it.
+pub(all) struct CountingProvider {
+  inner : &@ports.RealtimeProvider
+  metrics : Ref[SessionMetrics]
+}
+
+///|
+pub impl @ports.RealtimeProvider for CountingProvider with fn send_audio(
+  self,
+  data,
+) {
+  // Audio is media, not injected text: never counted or stored.
+  self.inner.send_audio(data)
+}
+
+///|
+pub impl @ports.RealtimeProvider for CountingProvider with fn send_text(
+  self,
+  text,
+) {
+  // User-originated text is deliberately not a gateway injection.
+  self.inner.send_text(text)
+}
+
+///|
+pub impl @ports.RealtimeProvider for CountingProvider with fn interrupt(self) {
+  self.inner.interrupt()
+}
+
+///|
+pub impl @ports.RealtimeProvider for CountingProvider with fn close(self) {
+  self.inner.close()
+}
+
+///|
+pub impl @ports.RealtimeProvider for CountingProvider with fn next_event(self) {
+  self.inner.next_event()
+}
+
+///|
+pub impl @ports.RealtimeProvider for CountingProvider with fn send_tool_result(
+  self,
+  call_id,
+  output,
+  continue_turn,
+) {
+  self.metrics.val.tool_outputs = self.metrics.val.tool_outputs + 1
+  self.metrics.val.injected_chars = self.metrics.val.injected_chars +
+    output.length()
+  self.inner.send_tool_result(call_id, output, continue_turn)
+}
+
+///|
+pub impl @ports.RealtimeProvider for CountingProvider with fn send_background_result(
+  self,
+  text,
+) {
+  self.metrics.val.spoken_announcements = self.metrics.val.spoken_announcements +
+    1
+  self.metrics.val.injected_chars = self.metrics.val.injected_chars +
+    text.length()
+  self.inner.send_background_result(text)
+}
+
+///|
+pub impl @ports.RealtimeProvider for CountingProvider with fn inject_context(
+  self,
+  text,
+) {
+  self.metrics.val.context_injections = self.metrics.val.context_injections + 1
+  self.metrics.val.injected_chars = self.metrics.val.injected_chars +
+    text.length()
+  self.inner.inject_context(text)
+}
+
+///|
+pub impl @ports.RealtimeProvider for CountingProvider with fn input_sample_rate(
+  self,
+) {
+  self.inner.input_sample_rate()
+}
+
+///|
+pub impl @ports.RealtimeProvider for CountingProvider with fn output_sample_rate(
+  self,
+) {
+  self.inner.output_sample_rate()
+}
+
+///|
+/// Serializes the short metric line so concurrent sessions cannot interleave.
+let metrics_lock : @async.Mutex = @async.Mutex()
+
+///|
+/// Emit one session-level proxy-counter line at teardown. Counts only: no
+/// user input, keys, audio, or injected text ever reaches the log.
+async fn log_session_metrics(
+  session_id : String,
+  metrics : SessionMetrics,
+) -> Unit {
+  let line = "[metrics] session=" +
+    session_id +
+    " contextInjections=" +
+    metrics.context_injections.to_string() +
+    " spokenAnnouncements=" +
+    metrics.spoken_announcements.to_string() +
+    " toolOutputs=" +
+    metrics.tool_outputs.to_string() +
+    " injectedChars=" +
+    metrics.injected_chars.to_string() +
+    " (proxy counters, not tokens)\n"
+  metrics_lock.acquire()
+  defer metrics_lock.release()
+  @stdio.stderr.write(@utf8.encode(line)) catch {
+    _ => ()
+  }
 }
 
 ///|
@@ -1183,7 +1384,7 @@ async fn bridge(
   progress_flush_ms : Int32,
   progress_announce_ms : Int32,
   plan_timeout_ms : Int32,
-  backend : &@ports.BackendPort?,
+  router : RoutingBackend?,
   planner : Planner,
 ) -> Unit {
   let outbound : @aqueue.Queue[@protocol.ServerEvent?] = @aqueue.Queue(
@@ -1199,6 +1400,16 @@ async fn bridge(
   } else {
     default_max_tasks_per_session
   }
+  // One counter set per session. The wrapper counts every write to the model
+  // at this boundary and logs it at teardown; it never stores payloads.
+  let metrics : Ref[SessionMetrics] = Ref(SessionMetrics::new())
+  let counted = CountingProvider::{ inner: provider, metrics, }
+  // Everything downstream keeps talking to `BackendPort`; only the gateway
+  // holds the concrete facade so it can register task targets at acceptance.
+  let backend : &@ports.BackendPort? = match router {
+    Some(router) => Some(router as &@ports.BackendPort)
+    None => None
+  }
   let flow : SessionFlow = {
     outbound,
     session_id,
@@ -1211,6 +1422,7 @@ async fn bridge(
     task_graph: capabilities.contains(@protocol.capability_task_graph),
     plan_graph: capabilities.contains(@protocol.capability_plan_graph),
     planner,
+    router,
     plan_jobs: @aqueue.Queue(kind=Unbounded),
     task_seq: Ref(0),
     plan_timeout_ms,
@@ -1228,13 +1440,20 @@ async fn bridge(
       None => ()
     }
     group.spawn_bg(no_wait=true) <| () => {
-      client_pump(ws, provider, flow, client_closing)
+      client_pump(ws, counted as &@ports.RealtimeProvider, flow, client_closing)
       done.put(())
     }
     group.spawn_bg(no_wait=true) <| () => {
-      provider_pump(provider, flow, client_closing, backend)
+      provider_pump(
+        counted as &@ports.RealtimeProvider,
+        flow,
+        client_closing,
+        backend,
+      )
     }
-    group.spawn_bg(no_wait=true) <| () => { flow.sched.announcer(provider) }
+    group.spawn_bg(no_wait=true) <| () => {
+      flow.sched.announcer(counted as &@ports.RealtimeProvider)
+    }
     group.spawn_bg(no_wait=true) <| () => { goal_stall_pump(flow) }
     group.spawn_bg(no_wait=true) <| () => { plan_pump(flow) }
     group.spawn_bg(no_wait=true) <| () => {
@@ -1271,6 +1490,7 @@ async fn bridge(
     }
     done.get()
   }
+  log_session_metrics(session_id, metrics.val)
 }
 
 ///|
@@ -1324,6 +1544,7 @@ async fn goal_stall_pump(flow : SessionFlow) -> Unit {
         match flow.sched.validate_plan(goal_id, revised, task_ids) {
           Err(_) => ()
           Ok(projected) => {
+            register_routes(flow, projected)
             // No await between validation and the bump; a rejected revision
             // never consumes a task id.
             flow.task_seq.val = next
@@ -1410,6 +1631,23 @@ async fn plan_pump(flow : SessionFlow) -> Unit {
 }
 
 ///|
+/// Register each accepted step's target before its job can reach a runner.
+/// Livesched never imports the router; the gateway does this in the same
+/// await-free stretch as validation and commit.
+fn register_routes(
+  flow : SessionFlow,
+  projected : Array[@livesched.ProjectedTask],
+) -> Unit {
+  match flow.router {
+    None => ()
+    Some(router) =>
+      for task in projected {
+        router.register(task.task_id, task.target)
+      }
+  }
+}
+
+///|
 /// Validate and commit a background plan. The task ids are allocated from the
 /// shared sequence only after validation, so a rejected plan never consumes an
 /// id. There is no await between the goal-state check in the pump and this
@@ -1435,6 +1673,7 @@ async fn commit_goal_plan(
   match flow.sched.validate_plan(goal.goal_id, accepted, task_ids) {
     Err(_) => false
     Ok(projected) => {
+      register_routes(flow, projected)
       flow.task_seq.val = start + count
       match
         flow.sched.commit_plan(
@@ -1479,7 +1718,15 @@ async fn degrade_goal(flow : SessionFlow, goal : @ports.Goal) -> Unit {
     return
   }
   let task_id = "t-" + (flow.task_seq.val + 1).to_string()
-  if flow.sched.try_submit({ task_id, instruction: goal.instruction, }) {
+  match flow.router {
+    Some(router) => router.register(task_id, "")
+    None => ()
+  }
+  if flow.sched.try_submit({
+      task_id,
+      instruction: goal.instruction,
+      target: "",
+    }) {
     flow.task_seq.val = flow.task_seq.val + 1
     flow.sched.store.register_task(
       task_id,
@@ -1883,11 +2130,23 @@ async fn provider_pump(
                       )
                     } else {
                       flow.task_seq.val = flow.task_seq.val + 1
+                      match flow.router {
+                        Some(router) => router.register(task_id, "")
+                        None => ()
+                      }
                       let blocked = depends_on.length() > 0
                       let admitted = if blocked {
-                        flow.sched.try_block({ task_id, instruction, })
+                        flow.sched.try_block({
+                          task_id,
+                          instruction,
+                          target: "",
+                        })
                       } else {
-                        flow.sched.try_submit({ task_id, instruction, })
+                        flow.sched.try_submit({
+                          task_id,
+                          instruction,
+                          target: "",
+                        })
                       }
                       if admitted {
                         let status = if blocked { "blocked" } else { "queued" }
@@ -1985,6 +2244,7 @@ async fn provider_pump(
                                   true,
                                 )
                               Ok(projected) => {
+                                register_routes(flow, projected)
                                 // No await happened between validation and
                                 // this bump, so a rejected graph never
                                 // consumes a task sequence number.
@@ -2158,10 +2418,16 @@ fn tool_submit_plan(
         }
       Some(_) => return Err("step " + step_id + " has a malformed depends_on")
     }
+    let target = match fields.get("target") {
+      None => ""
+      Some(Json::String(value)) => value.trim().to_owned()
+      Some(_) => return Err("step " + step_id + " has a malformed target")
+    }
     steps.push(@ports.PlanStep::{
       step_id,
       instruction: step_instruction,
       depends_on,
+      target,
     })
   }
   Ok((instruction, @ports.Plan::{ goal_id, revision: 1, steps, }))

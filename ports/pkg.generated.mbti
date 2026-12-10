@@ -97,6 +97,7 @@ pub(all) struct PlanStep {
   step_id : String
   instruction : String
   depends_on : Array[String]
+  target : String
 }
 
 #derive(Eq, @debug.Debug)
@@ -135,7 +136,9 @@ pub(open) trait BackendPort {
   async fn cancel(Self, String) -> Unit
   async fn respond_tool(Self, String, String) -> Unit
   async fn respond_permission(Self, String, PermissionDecision) -> Unit
+  async fn respond_permission_for(Self, String, String, PermissionDecision) -> Unit = _
   async fn next_event(Self, String) -> BackendEvent?
+  fn finish_task(Self, String) -> Unit = _
   async fn close(Self) -> Unit
 }
 

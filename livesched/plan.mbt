@@ -39,6 +39,8 @@ pub(all) struct ProjectedTask {
   step_id : String
   instruction : String
   depends_on : Array[String]
+  /// Agent profile id carried from the plan step to the job and task record.
+  target : String
   skip : Bool
 }
 
@@ -220,6 +222,7 @@ fn TaskStore::project_goal_plan(
             step_id,
             instruction: record.instruction,
             depends_on,
+            target: record.target,
           })
         }
       None => ()
