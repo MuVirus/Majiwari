@@ -48,10 +48,18 @@ test "a tool-less default keeps pure voice instructions" {
   assert_false(voice.contains("cancel_agent_task"))
   assert_false(voice.contains("get_agent_task_status"))
   assert_false(voice.to_lower().contains("tool"))
+  assert_false(voice.to_lower().contains("delegation"))
   assert_eq(
     select_instructions(default_instructions, true),
     default_instructions,
   )
+}
+
+///|
+test "both instruction variants follow the user's language" {
+  let language_rule = "Always reply in the same language the user is speaking."
+  assert_true(default_instructions.contains(language_rule))
+  assert_true(voice_only_instructions.contains(language_rule))
 }
 
 ///|

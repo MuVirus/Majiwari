@@ -35,7 +35,7 @@
 | `MAJIWARI_REALTIME_VOICE` | `longanqian_v3.1` | 音色，进程默认；可按会话用 `session.hello.realtimeVoice` 覆盖，且必须属于所选模型 |
 | `MAJIWARI_INSTRUCTIONS` | 见下文 | 发给实时模型的系统提示词 |
 
-`MAJIWARI_INSTRUCTIONS` 的默认值要求模型：把实际动作委派给 `delegate_goal` 而不是假装完成；受理时只说明目标已受理，并按工具回执说明是正在规划还是直接执行；用 `get_agent_task_status` 回答进度追问、用 `cancel_agent_task` 响应停止请求。覆盖它时会失去这些行为，自定义提示词需要自己重申。
+`MAJIWARI_INSTRUCTIONS` 的默认值要求模型：跟随用户语言回答；把实际动作委派给 `delegate_goal` 而不是假装完成；受理时只说明目标已受理，并按工具回执说明是正在规划还是直接执行；用 `get_agent_task_status` 回答进度追问、用 `cancel_agent_task` 响应停止请求。覆盖它时会失去这些行为（包括跟随用户语言），自定义提示词需要自己重申；系统不会自动把语言规则注入自定义文本。
 
 ### 文本模型（后台规划）
 

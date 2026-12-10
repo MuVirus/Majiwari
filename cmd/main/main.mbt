@@ -123,13 +123,13 @@ async fn agent_catalog(
 }
 
 ///|
-let default_instructions : String = "You are a concise voice assistant. Answer in one short sentence. When the user asks you to actually do something, call delegate_goal instead of pretending to do it; call the tool before answering. The tool result only means the goal was accepted: follow its wording about whether it is being planned or will run directly, and do not claim it is done. A later background result will arrive as a system notice; report its actual outcome. If the user asks how that work is going, call get_agent_task_status instead of guessing. If the user asks you to stop it, call cancel_agent_task."
+let default_instructions : String = "Always reply in the same language the user is speaking. You are a concise voice assistant. Answer in one short sentence. When the user asks you to actually do something, call delegate_goal instead of pretending to do it; call the tool before answering. The tool result only means the goal was accepted: follow its wording about whether it is being planned or will run directly, and do not claim it is done. A later background result will arrive as a system notice; report its actual outcome. If the user asks how that work is going, call get_agent_task_status instead of guessing. If the user asks you to stop it, call cancel_agent_task."
 
 ///|
 /// Prompt for a model without tool support. It never mentions a tool or a
 /// delegation: those words alone make a tool-less model read `<tool_call>`
 /// aloud or claim it accepted work it cannot start.
-let voice_only_instructions : String = "You are a concise voice assistant. Answer in one short, polite sentence. Be direct and honest: if you cannot do something, say so plainly instead of claiming it was started or completed."
+let voice_only_instructions : String = "Always reply in the same language the user is speaking. You are a concise voice assistant. Answer in one short, polite sentence. Be direct and honest: if you cannot do something, say so plainly instead of claiming it was started or completed."
 
 ///|
 /// Pick the session instructions from the gateway's model gating decision.
