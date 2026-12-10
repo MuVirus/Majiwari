@@ -11,7 +11,7 @@
   - 判据：追问步骤能读出 1/2/3；状态查询给当前步与剩余步；progress 不冒充结果；计划就绪后模型被通知；不向用户解释 60 秒内部机制。
   - 对应 [roadmap.md「交互形态 / 语音」](roadmap.md#语音)。
 
-- [ ] *客户端构建与状态清理*: 重新构建 `web/dist` 并让新会话清空 `goals`，否则 outline 既看不到也会跨会话残留。
+- [x] *客户端构建与状态清理*: 重新构建 `web/dist` 并让新会话清空 `goals`，否则 outline 既看不到也会跨会话残留。
   - 为什么：`web/dist` 还是旧构建，未声明 `realtime.plan-graph`，客户端收不到 `goal.updated`；新会话没有清空 `goals`，旧大纲会留在界面上。这是观察语音闭环的前提。
   - 判据：新构建声明 `realtime.plan-graph` 并能渲染 outline；新建会话后 outline 为空。
 

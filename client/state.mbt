@@ -171,10 +171,16 @@ pub fn add_event_log(state : ClientState, message : String) -> Unit {
 }
 
 ///|
+/// Begin a new session. A reconnect opens a new upstream session too, so every
+/// session-scoped view is dropped here instead of lingering in the shell.
 pub fn start_connecting(state : ClientState) -> Unit {
   state.connection = Connecting
   state.fatal = false
   state.session_id = ""
+  state.tasks = []
+  state.goals = []
+  state.transcript = []
+  state.permission = None
   state.revision = state.revision + 1
 }
 

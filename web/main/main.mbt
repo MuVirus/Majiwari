@@ -650,9 +650,6 @@ fn update(previous : Model, message : Msg, emit : Emit[Msg]) -> (Model, Cmd) {
       model.session_id = ""
       set_running(model, true)
       @client.start_connecting(model.client)
-      model.client.transcript = []
-      model.client.tasks = []
-      model.client.permission = None
       model.client.backend = model.backend_selected
       model.client.agent = model.agent_selected
       model.client.workspace = model.workspace_path
@@ -764,6 +761,13 @@ fn update(previous : Model, message : Msg, emit : Emit[Msg]) -> (Model, Cmd) {
     }
     Msg::Reconnect => {
       guard model.running && !model.fatal else { (model, @cmd.none) }
+      // A reconnect is a new upstream session: drop the previous session's
+      // tasks, goals, transcript, and pending permission before re-helloing.
+      @client.start_connecting(model.client)
+      model.session_id = ""
+      model.transcript = []
+      model.permission_id = ""
+      hide_agent(model)
       (model, connect_socket(emit))
     }
     Msg::AgentTick => {

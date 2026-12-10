@@ -144,6 +144,33 @@ test "ready transitions to connected and adopts the resolved session" {
 }
 
 ///|
+test "starting a new session drops the previous goals and session views" {
+  let state = @client.initial_state()
+  feed(
+    state, "{\"type\":\"goal.updated\",\"goalId\":\"g-1\",\"state\":\"planned\",\"text\":\"改登录\",\"planVersion\":1,\"steps\":[{\"stepId\":\"s1\",\"taskId\":\"t-1\",\"instruction\":\"改接口\",\"status\":\"queued\",\"dependsOn\":[]}]}",
+  )
+  feed(
+    state, "{\"type\":\"task.updated\",\"taskId\":\"t-1\",\"status\":\"running\",\"text\":\"\",\"goalId\":\"g-1\",\"planStepId\":\"s1\"}",
+  )
+  feed(
+    state, "{\"type\":\"transcript.final\",\"role\":\"assistant\",\"text\":\"好\"}",
+  )
+  feed(
+    state, "{\"type\":\"permission.request\",\"requestId\":\"p-1\",\"operation\":\"read\",\"description\":\"read\",\"timeoutMs\":3000}",
+  )
+  assert_eq(state.goals.length(), 1)
+  assert_eq(state.tasks.length(), 1)
+  assert_eq(state.transcript.length(), 1)
+  assert_true(state.permission is Some(_))
+  @client.start_connecting(state)
+  assert_eq(state.goals.length(), 0)
+  assert_eq(@client.find_goal(state, "g-1"), None)
+  assert_eq(state.tasks.length(), 0)
+  assert_eq(state.transcript.length(), 0)
+  assert_eq(state.permission, None)
+}
+
+///|
 test "event log is bounded and newest first" {
   let state = @client.initial_state()
   for index = 0; index < @client.max_event_log + 20; index = index + 1 {
