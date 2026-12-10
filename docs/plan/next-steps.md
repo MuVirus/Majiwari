@@ -15,14 +15,20 @@
 
 按依赖顺序往下做，前一条没完成前不启动后一条。
 
-- [ ] *主编排 agent*: 一个目标拆成有依赖的多个任务，按依赖门控并向下游注入上游结果；剩余是按需路由到多个 ACP 子 agent。
-  - 为什么：依赖图、门控、注入与状态查询已完成；剩余缺口是路由，一会话一个子进程的约束未放开。
+- [ ] *主编排 agent*: 一个目标拆成有依赖的多个任务，按依赖门控并向下游注入上游结果；剩余只有按需路由到多个 ACP 子 agent。
+  - 为什么：依赖图、门控、注入、状态查询、默认文本模型规划与目标大纲可见都已完成；剩余缺口是按任务路由，一会话一个子进程的约束未放开。
   - 判据：一个目标能拆出两个有依赖的任务并正确收尾；状态与上下文有可查询入口；只跑单任务时行为与今天一致。
+  - 已知限制：同一会话只有一个后台规划泵，规划串行；后到的目标在 `planning` 排队。
   - 对应 [roadmap.md「livesched 会话调度内核 / 编排器演进」](roadmap.md#编排器演进)。
 
 - [x] *规划者端口 + 整图提交*: 把拆解收成 `ports/` 的可替换端口，Plan 存在目标上，默认装配 `model`，`submit_plan` 多步骤一次受理，`delegate_task` 只投影隐式视图。
   - 为什么：拆解方式此前写死在受理路径里，换「子 agent 先出 plan」或「工具感知规划」都要改 livesched；设计见 [0012](../decisions/0012-planner-port.md) 与 [orchestrator.md](orchestrator.md)。
   - 判据：`delegate_task` 路径行为与今天一致；换 `replan` 实现不改 `livesched/`；一张多步骤 plan 能原子受理。
+  - 对应 [roadmap.md「livesched 会话调度内核 / 编排器演进」](roadmap.md#编排器演进)。
+
+- [x] *文本模型异步规划与目标大纲*: 默认由后台文本模型经中立 `LlmPort` 出 Plan，单步与多步由规划器决定，实时模型只调用 `delegate_goal`，失败退化为单步；客户端用 `goal.updated` 看目标与大纲。
+  - 为什么：实时模型出 Plan 把 token 成本与首句延迟绑在对话回路上；规划只存在网关里，用户看不到目标被拆成了什么。设计见 [0013](../decisions/0013-async-text-planner.md) 与 [orchestrator.md](orchestrator.md)。
+  - 判据：`delegate_goal` 立即受理并进入 `planning`；规划中能看到目标与「正在规划」，规划成功后按依赖列出全部步骤；超时、失败或未配置文本模型时退化为单步任务，用户不必重说。
   - 对应 [roadmap.md「livesched 会话调度内核 / 编排器演进」](roadmap.md#编排器演进)。
 
 - [ ] *`Voice` 接口 + 第二个 Voice 适配器*: 先让网关只依赖 `ports/voice.mbt`，再接 OpenAI/Gemini 验证 provider 可替换。

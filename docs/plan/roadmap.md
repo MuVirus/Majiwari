@@ -31,7 +31,7 @@
 
 ### 模型侧
 
-这一组把上游模型收成按能力划分的接口：`Asr`、`Tts`、`Vision`、`Voice`、`Decision`。接口只在 `ports/`，模型客户端只在各能力的适配器模块（`realtime/`、`asr/`、`tts/`、`vision/`、`decision/`），`backend/` 只放执行侧的 harness，`cmd/` 只做装配；命名规则与取舍见 [0006](../decisions/0006-model-interface-layers.md)。原 `Llm` 接口规划随 LLM backend 移除，见 [0009](../decisions/0009-remove-llm-backend.md)。按云端优先接入。
+这一组把上游模型收成按能力划分的接口：`Asr`、`Tts`、`Vision`、`Voice`、`Decision`。接口只在 `ports/`，模型客户端只在各能力的适配器模块（`realtime/`、`asr/`、`tts/`、`vision/`、`decision/`），`backend/` 只放执行侧的 harness，`cmd/` 只做装配；命名规则与取舍见 [0006](../decisions/0006-model-interface-layers.md)。原 `Llm` 接口规划随 LLM backend 移除，见 [0009](../decisions/0009-remove-llm-backend.md)；文本模型作为规划能力重新引入，只服务拆解、不进 backend，端口只描述 OpenAI 兼容的 chat completions，厂商和端点由部署配置决定，见 [0013](../decisions/0013-async-text-planner.md)。按云端优先接入。
 
 #### 语音能力
 
@@ -132,8 +132,15 @@
 
 - [ ] *主编排 agent*: 一个目标拆成有依赖的多个任务，按依赖门控、向下游注入上游结果，执行中客户端与语音都能查询状态；按需交给多个子 agent 的路由仍未实现，目标设计见 [orchestrator.md](orchestrator.md)。
   - [x] *规划者端口与整图提交*: 把拆解收成可替换端口，Plan 存在目标上，默认装配 `model`，`submit_plan` 多步骤一次受理；设计见 [0012](../decisions/0012-planner-port.md)。
-  - 为什么：依赖图、门控、注入、状态暴露与规划者端口都已落地；剩余缺口是「按需交给多个子 agent」——一会话一个子进程的约束未放开，`target` 只是预留形状。
+  - [x] *规划可见与目标大纲*: 新增 `goal.updated` 与能力 `realtime.plan-graph`，客户端按大纲显示规划中、已规划、执行中的步骤与依赖；设计见 [0013](../decisions/0013-async-text-planner.md) 与 [orchestrator.md](orchestrator.md)。
+    - 判据：规划中能看到目标与「正在规划」；规划成功后按依赖列出全部步骤；执行中步骤状态随事件更新；未声明能力的客户端回到 `v0.8.0` 行为且不断连。
+    - 为什么：规划只存在网关里时，用户无法判断目标被拆成了什么，只能再问一遍。
+  - [x] *文本模型异步规划*: 默认由后台文本模型经中立 `LlmPort` 产出 Plan，单步与多步由规划器决定，实时模型只调用 `delegate_goal`；设计见 [0013](../decisions/0013-async-text-planner.md) 与 [orchestrator.md](orchestrator.md)。
+    - 判据：`delegate_goal` 立即受理并进入 `planning`；简单目标产出单步 Plan、复杂目标产出多步 Plan，实时模型不参与判断；规划成功走整图受理；超时、失败或未配置文本模型时退化为单步任务，用户不必重说。
+    - 为什么：实时模型出 Plan 把 token 成本与首句延迟绑在对话回路上；让实时模型选单步/多步，则等于把拆解换个名字留在回路里。
+  - 为什么：依赖图、门控、注入、状态暴露、规划者端口、默认文本模型规划与目标大纲都已落地；剩余缺口只有「按需交给多个子 agent」——一会话一个子进程的约束未放开，`target` 只是预留形状。
   - 判据：一个目标能拆出两个有依赖的任务并正确收尾；状态与上下文有可查询入口；只跑单任务时行为与今天一致。这三条已满足；整体完成还差按任务路由到多个子 agent。
+  - 已知限制：同一会话只有一个后台规划泵，规划串行；后到的目标在 `planning` 排队，等前一个目标规划结束或被取消后才开始。
 
 ## 运行防护
 

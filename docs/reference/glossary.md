@@ -15,8 +15,9 @@
 | 网关（gateway） | 单一北向协议入口：终止客户端会话、按能力协商，把归一化事件路由到可替换的上游（provider 与 backend）。判据是「管边界、不管内容」：不做媒体转码或混流；模型推理与 agent 执行都在上游，网关只做编排 | [../design/](../design/) |
 | 编排框架（orchestration framework） | 产品类别：提供会话、任务、权限、播报的编排骨架与扩展点（ports），以单个网关进程交付，客户端通过协议接入 | [../design/](../design/) |
 | livesched（会话调度器） | 会话内实时任务调度器：管任务生命周期、权限仲裁与播报调度，不碰音频、不跑模型；是「主编排 agent」这个目标角色的当前承载模块，组件不等于角色 | [../design/livesched.md](../design/livesched.md) |
-| 主编排 agent（orchestrator agent） | 目标角色：把一次请求拆成任务、驱动子 agent、跟踪任务状态与进度、仲裁权限并调度播报；推理由实时模型发起，执行落在 backend；当前承载模块是 livesched，规划与路由尚未实现 | [../design/livesched.md](../design/livesched.md) |
-| 规划者（planner） | 把一个目标拆成 Plan 的可替换组件，经 `PlannerPort` 接入；当前实现是实时模型，livesched 只消费 Plan、不作规划 | [0012](../decisions/0012-planner-port.md) |
+| 主编排 agent（orchestrator agent） | 目标角色：把一次请求拆成任务、驱动子 agent、跟踪任务状态与进度、仲裁权限并调度播报；推理由实时模型发起，执行落在 backend；当前承载模块是 livesched，规划经端口接入，路由尚未实现 | [../design/livesched.md](../design/livesched.md) |
+| 规划者（planner） | 把一个目标拆成 Plan 的可替换组件，经 `PlannerPort` 接入；目标态由后台文本模型承担，单步还是多步也由它决定 | [0012](../decisions/0012-planner-port.md) |
+| 文本模型（text model） | 请求-响应式的聊天模型，经厂商中立的 `LlmPort` 接入，只描述 OpenAI 兼容的 chat completions；在后台把目标拆成 Plan，不参与实时对话回路，端点和厂商由部署配置决定 | [0013](../decisions/0013-async-text-planner.md) |
 | 子 agent（sub-agent） | 被委派执行任务的上游 agent：会话选定的 ACP agent；任务在其上执行，上下文不跨会话共享 | [../design/backend.md](../design/backend.md) |
 | `protocol/` | 事件类型与 JSON 编解码所在包，不含 IO，必须能编译到 native 和 wasm | [../design/](../design/) |
 | `ports/`（接口定义包） | 只放接口（trait）的包：规定网关能向上游要求什么，具体实现放在各适配器里 | [../design/](../design/) |
@@ -48,9 +49,10 @@
 | ACP | Agent Client Protocol：编辑器与编码 agent 之间的 JSON-RPC 协议；Majiwari 扮演 client | [../design/acp.md](../design/acp.md) |
 | opencode | 一个 ACP agent CLI；`opencode acp` 是默认的 ACP agent 命令 | [../design/acp.md](../design/acp.md) |
 | agent profile | 一份描述 ACP agent 如何启动的数据：command、args、可选默认 model、子进程 env 与映射为进度的 `session_info_update._meta` 键；由配置覆盖 | [../design/acp.md](../design/acp.md) |
-| `none` | 纯语音 backend：不注册 `delegate_task`，只要对话 | [../contract/](../contract/) |
-| `delegate_task` | 网关注册给实时模型的工具；模型用它把用户口述的任务交给 backend | [../design/](../design/) |
-| `get_agent_task_status` / `cancel_agent_task` | 网关注册给实时模型的另外两个工具：语音查询任务、语音取消任务 | [../contract/](../contract/) |
+| `none` | 纯语音 backend：不注册任何后台任务工具，只要对话 | [../contract/](../contract/) |
+| `delegate_goal` | 网关注册给实时模型的默认交办工具；参数只有目标描述，拆成几步交给规划器决定 | [orchestrator.md](../plan/orchestrator.md) |
+| `delegate_task` | 内部单步受理路径，接受一条 instruction 与可选依赖；默认不注册给实时模型，供测试与单步退化复用 | [orchestrator.md](../plan/orchestrator.md) |
+| `get_agent_task_status` / `cancel_agent_task` | 网关注册给实时模型的另外两个工具：语音查询目标、大纲与任务，语音取消目标或任务 | [../contract/](../contract/) |
 | 工作目录（workspace） | ACP agent 读写文件、执行命令的目录；每个会话一个，握手时选定 | [../design/backend.md](../design/backend.md) |
 | 预热（warmup） | 会话建立后立刻在后台启动 agent 进程并完成 `initialize`，省掉第一个任务的冷启动 | [../design/backend.md](../design/backend.md) |
 
@@ -58,9 +60,11 @@
 
 | 术语 | 意思 | 更多 |
 | --- | --- | --- |
-| 后台任务（task） | `delegate_task` 受理的异步工作；状态 `queued` → `running` → 终态 | [../contract/](../contract/) |
+| 后台任务（task） | 目标经 Plan 投影出的异步工作；单步退化与测试走内部 `delegate_task`；状态 `queued` → `running` → 终态 | [../contract/](../contract/) |
 | 目标（goal） | 一次交办要达成的结果，`goal_id` 是它的标识；会话内的 Plan 与任务都挂在它下面，只作分组，不承载路由或优先级 | [../plan/orchestrator.md](../plan/orchestrator.md) |
 | 计划（Plan） | 一个目标下的步骤图：`PlanStep` 的有序集合，步骤间用 `depends_on` 表达先后；按 revision 管理，任务用 `plan_step_id` 回指节点 | [0012](../decisions/0012-planner-port.md) |
+| 目标大纲（outline） | `goal.updated` 里的目标级全量视图：目标状态加该目标下所有步骤的 `stepId`、instruction 摘要、状态、`taskId` 与 `dependsOn`；客户端按它渲染层级，`planVersion = 0` 表示单步退化或隐式投影 | [0013](../decisions/0013-async-text-planner.md) |
+| 规划中（planning） | 目标状态：已受理但 Plan 未就绪，此时还没有任务，实时回路不等待；声明 `realtime.plan-graph` 的客户端经 `goal.updated` 看到它 | [orchestrator.md](../plan/orchestrator.md) |
 | `tool_runner` | 真正执行任务的独立协程；默认最多 2 个并发执行，不阻塞 provider 读取 | [../design/workflows.md](../design/workflows.md) |
 | `send_background_result` | 任务完成后把结果注入一个新的实时语音轮次的内部函数 | [../design/workflows.md](../design/workflows.md) |
 | 播报（announcement） | 任务结果或周期进展作为新的语音轮次注入对话；经播报队列串行发出，排队中的多条合并成一条 | [../design/workflows.md](../design/workflows.md) |

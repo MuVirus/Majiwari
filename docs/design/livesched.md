@@ -36,11 +36,12 @@ livesched 管的是调度状态：任务记录表（`TaskRecord`，按受理顺�
 
 ## 接收 Plan：端口、投影与整图提交
 
-规划不归 livesched，但它接收一张 Plan 并把它投影成任务。Plan 的跨边界类型与 `PlannerPort` 在 `ports/planner.mbt`；`planner/` 模块提供 `model` 实现，只负责 `submit_plan` 的归一化与失败重规划。规划不在受理路径上等待：`delegate_task` 直接登记任务并投影出隐式视图，`submit_plan` 只做同步归一化与校验，显式 revision 只来自它。
+规划不归 livesched，但它接收一张 Plan 并把它投影成任务。Plan 的跨边界类型与 `PlannerPort` 在 `ports/planner.mbt`；`planner/` 模块提供默认的 `TextPlanner`，只负责把目标拼成提示词、解析回复，并复用 `normalize_plan` 做形状校验。`submit_plan` 与 `normalize_plan` 只是库/测试可选的受理路径，不随二进制发布：`cmd/main` 只装配 `TextPlanner`，不提供 normalizer，网关因此不注册 `submit_plan`。规划不在受理路径上等待：`delegate_task` 直接登记任务并投影出隐式视图，`submit_plan` 只做同步归一化与校验，显式 revision 只来自它。
 
 - **单步交办**：`delegate_task` 的受理只登记目标与一条任务，不产生 plan revision；`TaskRecord` 的 `plan_step_id` 取任务 id，`goal_id` 与 `depends_on` 仍是门控的唯一依据。事件形状、时序、播报与取消不变。
 - **整图提交**：`submit_plan` 是模型工具，不是北向能力。网关把参数收成 `Plan` 后先过规划者的形状校验，再交给 `Scheduler::validate_plan`：重复 `step_id` 或 `task_id`、空 instruction、指向本次提交之外或未知的依赖、环、与已有任务 id 冲突、超出准入名额都整单拒绝，不留任务记录，也不消耗 task id。全部通过后一次登记并只放行根步骤（无依赖进 `queued`，其余停在 `blocked`）。
-- **回指与 revision**：目标记录保存 `goal_id`、描述和 `submit_plan` 的 plan revision 列表；只有整图提交与它受理的修订版追加 revision，当前 revision 指向正在执行的版本。`delegate_task` 只登记任务；同一目标由多次交办拼成时，`current_plan` 从现有任务投影出单步/多步视图（revision 记为 0），不写进历史，`plan_revision_count` 也只计显式提交。终止的任务经 `plan_step_id` 回指节点，`plan_step_id` 不进入 `task.updated`、`status_json` 或能力列表。Plan 只存在于会话状态，随会话结束丢弃，不跨重连恢复。
+- **回指与 revision**：目标记录保存 `goal_id`、描述和 `submit_plan` 的 plan revision 列表；只有整图提交与它受理的修订版追加 revision，当前 revision 指向正在执行的版本。`delegate_task` 只登记任务；同一目标由多次交办拼成时，`current_plan` 从现有任务投影出单步/多步视图（revision 记为 0），不写进历史，`plan_revision_count` 也只计显式提交。终止的任务经 `plan_step_id` 回指节点；`plan_step_id` 随 `task.updated` 发给客户端，也出现在 `status_json` 的步骤里。Plan 只存在于会话状态，随会话结束丢弃，不跨重连恢复。
+- **目标大纲可见**：目标从受理起就是北向对象。`Scheduler::emit_goal_updated` 在目标状态或任一步骤变化时构造一份全量 `goal.updated`（`goalId`、`state`、`text`、`planVersion`、`steps[]`），并按目标记录上一次发送的签名去重，避免整图提交时每个步骤各发一遍。`planning` 的 `steps` 为空；`planned`/`running` 携带全部步骤的 `stepId`、`taskId`、`instruction` 摘要、`status` 与 `dependsOn`，层级由客户端按依赖推导。只有协商了 `realtime.plan-graph` 的会话才构造与发送：`Scheduler::new` 的 `expose_goals` 为假时整条路径不执行，旧客户端的事件流与时序保持 `v0.8.0`。终态由任务聚合：任一 `cancelled` → `cancelled`，否则任一 `failed` → `failed`，否则 `completed`；规划中取消目标会发一次 `cancelled`，迟到的 Plan 被规划泵丢弃。网关对 `goal.updated` 用非阻塞投递：下行队列满时把该目标最新一份快照存进待发槽，writer 每取走一条就补发，因此终态快照不会因背压丢失，provider 读循环也不会被阻塞。
 - **失败重规划**：一个目标的所有任务都到终态且至少一个失败（或由失败级联取消）、且目标没有被用户取消过时，livesched 向 gateway 报内部信号（`GoalStalled`），gateway 拿目标、当前 revision（没有显式 revision 时是任务投影）与全部 `StepStatus` 调 `planner.replan`。用户主动取消（`cancel_agent_task`，含其下游级联）会在目标记录上置位 user-stop 标记：即使同一目标还有更早的失败任务，也不再报信号，避免重规划复活用户取消的工作。第一版 `model` 的 `replan` 返回 `None`，目标照旧以失败收场；返回 `Some(plan)` 时按同一套校验受理修订版，revision 必须为正且严格大于当前值，已 completed 的步骤跳过并保留为依赖，failed/cancelled 的步骤不能复用或被新步骤依赖，否则整单拒绝。
 
 
@@ -48,7 +49,7 @@ livesched 管的是调度状态：任务记录表（`TaskRecord`，按受理顺�
 
 ## 它对 gateway 暴露什么
 
-gateway 通过一组动作调用 livesched：每个动作都有明确的调用方和目的，接口只复用现有类型，不新增 wire 类型。
+gateway 通过一组动作调用 livesched：每个动作都有明确的调用方和目的，接口只复用现有类型；新增的北向视图只有 `goal.updated` 这一个快照。
 
 | 动作 | 谁调用 | 为什么 |
 | --- | --- | --- |
@@ -60,6 +61,7 @@ gateway 通过一组动作调用 livesched：每个动作都有明确的调用�
 | `await_permission` | 权限流程 | 等待权限决定，超时按拒绝处理 |
 | `next_announcement` | `announcer` | 取下一个待注入语音对话的播报文本 |
 | `status_json` / `cancel_json` | 语音查询与取消工具 | 读同一张任务表，构造工具结果 |
+| `emit_goal_updated` | gateway 受理、提交、退化和取消路径 | 发一份目标与大纲的全量快照；`expose_goals=false` 时直接返回 |
 
 全程使用 core async，不引入 `moonbitlang/async`。签名草图与读法见[附录：接口草图](#附录接口草图)。
 
@@ -123,4 +125,4 @@ import {
 "MuVirus/livesched@0.1.1",
 ```
 
-本次没有 wire 变化，按 [根 AGENTS.md](../../AGENTS.md) 的 0.x 协议规则只做 patch 级版本处理，契约表与能力 ID 不动；根架构表增加 livesched 一行，owns 写「会话内实时任务调度」，may depend on 写 `MuVirus/protocol` 与 `MuVirus/ports`。
+livesched 拆分本身没有 wire 变化，按 [根 AGENTS.md](../../AGENTS.md) 的 0.x 协议规则只做 patch 级版本处理；根架构表增加 livesched 一行，owns 写「会话内实时任务调度」，may depend on 写 `MuVirus/protocol` 与 `MuVirus/ports`。目标大纲可见是后续的 `0.9.0` minor 变更：新增 `goal.updated`、能力 `realtime.plan-graph` 与 `task.updated.planStepId`，契约表与锁定测试同步更新。

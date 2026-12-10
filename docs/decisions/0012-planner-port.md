@@ -2,7 +2,8 @@
 
 - 状态：生效｜影响：../plan/orchestrator.md、../reference/glossary.md、../../ports/
 - 日期：2026-12-07
-- 相关：[orchestrator.md](../plan/orchestrator.md)、[0002-ports-package.md](0002-ports-package.md)
+- 相关：[orchestrator.md](../plan/orchestrator.md)、[0002-ports-package.md](0002-ports-package.md)、[0013-async-text-planner.md](0013-async-text-planner.md)
+- 后续：默认规划与 wire 可见性由 [0013](0013-async-text-planner.md) 取代——默认实现改为后台文本模型，目标大纲经 `goal.updated` 对客户端可见；本决定其余部分继续有效。
 
 ## 背景
 

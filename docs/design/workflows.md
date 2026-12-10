@@ -52,7 +52,7 @@ backend.warmup/run  会话建立即预热 backend；run 托管 backend 内部循
 
 ## 工作流二：任务派发
 
-客户端不能直接派任务：用户说出任务，实时模型调用网关注册的 `delegate_task`，模型带一句自包含的 `instruction`，还可以带可选的 `goal_id` 与 `depends_on` 声明目标归属和前置任务。受理时校验未知前置、跨目标依赖和环；带 `depends_on` 的任务必须有非空 `goal_id`，没有目标的任务不能声明依赖。默认装配 `model` 规划者时还会注册 `submit_plan`：模型一次提交目标描述与多步骤图，网关收成 `Plan`，先做形状校验，再由 livesched 对临时投影跑同一套依赖校验；任一非法整单拒绝，不注册任务、不发受理回执，也不消耗 task id。
+客户端不能直接派任务：用户说出目标，实时模型调用默认工具 `delegate_goal`，只带一句目标描述。网关立即回执并把目标登记为 `planning`，后台规划泵经文本模型产出一张 Plan，再交给与 `submit_plan` 相同的整图校验与提交路径；实时回路从不等待规划。`delegate_task` 不再是模型工具，只作内部受理路径供测试与单步退化复用；`submit_plan` 与 normalizer 只在库/测试装配里出现，不随二进制发布。
 
 ```text
 实时模型           provider_pump          任务队列(4)      tool_runner ×2        backend
@@ -66,10 +66,12 @@ backend.warmup/run  会话建立即预热 backend；run 托管 backend 内部循
   │                  │                       │                │ ◀──事件流─────────│
 ```
 
-- `provider_pump` 受理后立刻回执，模型马上说一句「正在处理」；真正的执行在 `tool_runner` 协程里进行，语音环完全不等待。带前置的任务停在 `blocked`，回执因此说「等待前置」，模型不会把等待中的任务说成正在处理。
-- `delegate_task` 直接登记目标与一条任务，不生成 plan revision，也不等待规划模型：任务带 `plan_step_id`，`goal_id` 与 `depends_on` 不变，事件形状与时序与旧的单任务路径逐字一致。同一目标多次交办时，`current_plan` 从任务投影出完整视图供重规划读取。
-- `submit_plan` 是整图受理：根步骤（无依赖）进 `queued`，其余停在 `blocked`，不占 runner；根步骤超过准入名额时整单拒绝，不做部分受理。步骤 id 由作者给出，任务 id 由服务端分配，任务经 `plan_step_id` 回指节点；Plan 与 revision 只留在会话状态里，不上 wire。受理回执按投影区分：全部根步骤才说「开始执行」，含等待前置的步骤时说「部分步骤在等待前置」。
-- 目标记录在首次受理时创建；只有 `submit_plan`（含其修订版）追加 plan revision，当前 revision 指向正在执行的版本。没有显式 revision 的目标由现有任务投影出单步/多步视图，投影不写进历史；所有步骤到终态后 Plan 仍保留，供状态查询和后续重规划读取。
+- `provider_pump` 受理后立刻回执，模型马上说一句「目标已受理，正在规划」或「将直接执行」；真正的规划在 `plan_pump` 协程里进行，语音环完全不等待。带前置的步骤要等 Plan 入表后才出现，模型不会把规划中的目标说成正在处理。
+- `delegate_goal` 先发 `goal.updated(planning, steps=[])`，再让后台规划；规划成功时提交整图并发 `planned` 的全量大纲，失败、超时、未配置文本模型或非法图时退化为单步任务，发一份 `planVersion = 0` 的一步大纲。退化后连准入名额都没有时目标标为 `failed`，并按失败任务的播报路径说明原因。
+- `delegate_task` 只登记目标与一条任务，不产生 plan revision，也不等待规划模型：任务带 `plan_step_id`，`goal_id` 与 `depends_on` 不变。它不注册给实时模型，事件形状与时序与旧的单任务路径一致；内部测试与单步退化直接复用它。
+- `submit_plan` 是整图受理：根步骤（无依赖）进 `queued`，其余停在 `blocked`，不占 runner；根步骤超过准入名额时整单拒绝，不做部分受理。步骤 id 由作者给出，任务 id 由服务端分配，任务经 `plan_step_id` 回指节点；Plan revision 只留在会话状态里，大纲经 `goal.updated` 上 wire。受理回执按投影区分：全部根步骤才说「开始执行」，含等待前置的步骤时说「部分步骤在等待前置」。
+- 目标记录在首次受理时创建；只有显式 Plan（`submit_plan` 或后台规划结果，含其修订版）追加 revision，当前 revision 指向正在执行的版本。`delegate_task` 与单步退化不产生 revision；没有显式 revision 的目标由现有任务投影出单步/多步视图，投影不写进历史；所有步骤到终态后 Plan 仍保留，供状态查询和后续重规划读取。
+- `goal.updated` 是目标级全量快照，只有协商了 `realtime.plan-graph` 的客户端会收到。它带 `goalId`、`state`、`text`、`planVersion` 与全量 `steps[]`（每步 `stepId`、`taskId`、`instruction` 摘要、`status`、`dependsOn`）；客户端按 `goalId` 整份替换，层级由依赖推导。`task.updated` 的 `planStepId` 把任务正文挂回节点。未声明能力的旧客户端行为回到 `v0.8.0`，规划期间只有语音回执。下行有界队列满时，网关按 `goalId` 暂存该目标最新一份快照，writer 腾出空位后补发；终态快照不会因背压丢失，provider 读循环也不被阻塞。
 - 任务队列容量就是排队上限（默认 4，配置键见 [../reference/configuration.md](../reference/configuration.md)）：满了直接回错误结果，模型向用户解释，不阻塞实时连接。等待前置的任务也占用同一准入名额，但不进入 runner 队列。
 - 运行中的任务与语音完全解耦：用户照样说话、打断、派新任务；被打断的只是语音回复，任务照常执行。
 - 带 `depends_on` 的任务先停在 `blocked`：不占 runner、不进入待运行队列。前置全部 `completed` 后提升为 `queued`；任一前置 `failed` 或 `cancelled` 时，它的直接与间接下游从 `blocked` 直接 `cancelled`，不再执行。已经 `running` 的兄弟分支不回滚，按自己的终态收尾。门控只按依赖决定放行，不按串行牺牲并发。
@@ -87,8 +89,9 @@ cancelled ◀──────────────────────�
 ```
 
 - 状态存在 `TaskRecord` 表里。生命周期转换（`blocked`/`queued`/`running` 开始/终态）立刻发 `task.updated`；运行中的增量只标脏，由 `progress_flusher` 每秒合并成至多一条——客户端不能假设每个后端增量对应一条事件。
-- `task.updated` 同时携带目标归属、前置列表、仍未完成的前置（`blockedBy`）和终态结果引用（`resultRef`），客户端与 `status_json` 从同一张表读出同一份状态。
-- `get_agent_task_status` 读同一张表：查指定或最近任务，`list_all` 返回最近 20 条；每条任务带 `goalId`、每条前置的 `state` 与 `satisfied`、`blockedBy` 和 `resultRef`。用户语音问「刚才那个任务怎么样了」时，模型拿到的是真实状态而不是猜测。
+- 目标视图存在同一张表的目标记录里。每次步骤状态变化，livesched 重算目标状态并发一份全量 `goal.updated`：`planning` 时 `steps` 为空，`planned`/`running` 带完整大纲，全部步骤到终态后聚合为 `cancelled`（任一取消）、`failed`（否则任一失败）或 `completed`。整图提交会为每个步骤发 `task.updated`，目标快照按签名去重，只发一次。
+- `task.updated` 同时携带目标归属、前置列表、仍未完成的前置（`blockedBy`）、终态结果引用（`resultRef`）和回指大纲的 `planStepId`，客户端与 `status_json` 从同一张表读出同一份状态。
+- `get_agent_task_status` 读同一张表：查指定或最近任务，`list_all` 返回最近 20 条；每条任务带 `goalId`、每条前置的 `state` 与 `satisfied`、`blockedBy` 和 `resultRef`。指定目标 id 或在规划中尚无任务时，返回目标状态与大纲（`planVersion`、每步 `taskId`/状态）。用户语音问「拆成几步」「到哪一步了」时，模型拿到的是与客户端同一份状态。
 - `cancel_agent_task` 先把任务标记为 `cancelled`，再调 `backend.cancel`：状态表拒绝 `cancelled` 之后的任何更新，所以完成或失败永远竞争不过取消，不会出现迟到的结果播报。`all = true` 覆盖运行中、排队中和等待前置的任务；排队中的任务到达 runner 时被直接跳过，等待前置的任务从 `blocked` 直接改为 `cancelled`，其下游同样级联取消。取消同时置位目标级 user-stop 标记：该目标即使还有一个更早的失败任务，也不再报 `GoalStalled`，避免重规划复活用户取消的工作。被取消任务的未回答权限请求按拒绝结算（`permission.resolved` 的 `source = "cancelled"`），`permission_lock` 立即释放，下一个任务的权限提示不必等 60 秒超时；取消发生在等待锁期间时，拿到锁后先发现任务已取消，不再弹出过期对话框。
 - 失败收尾后 livesched 检查目标：所有任务都到终态且至少一个失败（或由失败级联取消）、且目标没有被用户取消过时，向 gateway 发内部 `GoalStalled` 信号。`goal_stall_pump` 拿目标、当前 revision（没有显式 revision 时是任务投影）与全部 `StepStatus` 调 `planner.replan`；第一版 `model` 的 `replan` 返回 `None`，目标以失败收场，行为与今天一致。返回修订版时按整图提交同一套校验受理，revision 必须为正且严格大于当前值，已 completed 的步骤不重跑并保留为依赖；failed/cancelled 的步骤不能复用或被新步骤依赖，否则整单拒绝。
 - 结果播报走播报队列：`announcer` 逐条取出，排队期间的多条合并成一条注入；`send_background_result` 等当前 response 结束（至多等 20 秒）后，以普通 message 加专用 instructions 注入，并带 `tool_choice = "none"`，防止播报本身又触发一轮工具调用。为什么分两条注入路径，见 [realtime.md](realtime.md)。

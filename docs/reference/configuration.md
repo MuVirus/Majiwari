@@ -23,7 +23,7 @@
 
 ## 键参考
 
-除 `DASHSCOPE_API_KEY` 外所有键都有默认值，不配置也能对话。
+除 `DASHSCOPE_API_KEY` 外所有键都有默认值，不配置也能对话。`LLM_*` 是可选键，缺失只关闭后台规划，不阻止启动。
 
 ### DashScope 与实时模型
 
@@ -35,7 +35,19 @@
 | `MAJIWARI_REALTIME_VOICE` | `longanqian_v3.1` | 音色，进程默认；可按会话用 `session.hello.realtimeVoice` 覆盖，且必须属于所选模型 |
 | `MAJIWARI_INSTRUCTIONS` | 见下文 | 发给实时模型的系统提示词 |
 
-`MAJIWARI_INSTRUCTIONS` 的默认值要求模型：把实际动作委派给 `delegate_task` 而不是假装完成；受理时先简短口头确认；用 `get_agent_task_status` 回答进度追问、用 `cancel_agent_task` 响应停止请求。覆盖它时会失去这些行为，自定义提示词需要自己重申。
+`MAJIWARI_INSTRUCTIONS` 的默认值要求模型：把实际动作委派给 `delegate_goal` 而不是假装完成；受理时只说明目标已受理，并按工具回执说明是正在规划还是直接执行；用 `get_agent_task_status` 回答进度追问、用 `cancel_agent_task` 响应停止请求。覆盖它时会失去这些行为，自定义提示词需要自己重申。
+
+### 文本模型（后台规划）
+
+目标受理后由后台文本模型产出依赖图。适配器只面向 OpenAI 兼容的 chat completions，三个键都不绑定厂商，也没有内置默认地址：
+
+| 键 | 默认值 | 含义 |
+| --- | --- | --- |
+| `LLM_BASE_URL` | 空 | 端点根地址，例如 `https://openrouter.ai/api/v1`；适配器在其后追加 `/chat/completions`。示例不是默认值 |
+| `LLM_MODEL` | 空 | 规划使用的模型 id |
+| `LLM_API_KEY` | 空 | 鉴权 key；空表示端点不需要鉴权，不发送 `Authorization` 头 |
+
+`LLM_BASE_URL` 与 `LLM_MODEL` 同时非空才启用文本规划；缺一即视为未配置，所有目标直接退化为单步任务，网关仍能交办。规划调用超时为 10 秒，超时、非 2xx、坏 JSON 或非法图同样退化为单步，用户不必重说。
 
 ### 网关
 
@@ -79,6 +91,7 @@ ACP 会话的生命周期、权限请求和目录校验见 [../design/acp.md](..
 | ACP 工作目录 | `MAJIWARI_ACP_CWD` | `session.hello.workspace` |
 | API key | `DASHSCOPE_API_KEY` | 无 |
 | 上游地址 | `MAJIWARI_REALTIME_ENDPOINT` | 无 |
+| 文本规划 | `LLM_BASE_URL` / `LLM_MODEL` / `LLM_API_KEY` | 无 |
 | ACP 命令与参数 | `MAJIWARI_ACP_COMMAND` / `MAJIWARI_ACP_MODE` | 无 |
 | 提示词与任务上限 | `MAJIWARI_INSTRUCTIONS` / `MAJIWARI_MAX_TASKS` / `MAJIWARI_TASK_MAX_RUNNING` | 无 |
 
