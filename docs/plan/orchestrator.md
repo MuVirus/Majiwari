@@ -257,13 +257,13 @@ ACP（见[术语表](../reference/glossary.md)）子任务之间互不可见，�
 
 目标级的 `goal.updated` 与 `realtime.plan-graph` 已在 `v0.9.0` 落地，旧客户端继续只收 `task.updated`，规划期间只保留语音回执；见 [0013](../decisions/0013-async-text-planner.md) 与 [contract](../contract/README.md)。
 
-## 路由延后，Decision 属上层
+## 路由由网关门面承担，Decision 属上层
 
-编排本身只到目标、依赖、门控与结果注入，规划经端口外置；路由与 Decision 不进这一层。
+编排本身只到目标、依赖、门控与结果注入，规划经端口外置；路由属于网关，Decision 不进这一层。
 
-按任务路由的多子 agent 仍是延后项，`target` 字段尚未实现。今天一个会话只有一个 agent 子进程（见 [backend.md](../design/backend.md) 的「一个会话一个子进程」），所有任务都落到会话选定的那个 backend；要按任务换 agent，必须先放开「一会话一个子进程」的约束，那是另一层设计，落地时再补字段和校验。
+按任务路由的多子 agent 已经落地（见 [backend.md](../design/backend.md) 的「按任务路由」）：`PlanStep`、`TaskRecord` 与 `TaskJob` 带可选 `target`，`submit_plan` 步骤可指定 agent profile id；网关受理时把 `task_id → target` 登记到 `RoutingBackend`，由门面按 task id、request id 把 `submit` / `next_event` / `cancel` / `respond_permission` 送到对应进程。默认目标仍是会话原有的单后端，行为不变；未知 profile 或超过 `MAJIWARI_MAX_BACKENDS` 的目标降级到默认后端。livesched 只携带 `target`，不路由、不认识子进程；target 不进北向 wire。
 
-`Decision` 接口（模型侧的高频小判断，见 [roadmap.md](roadmap.md) 的「决策与视觉」）同样不在本期。livesched 将来可以经 `ports/` 消费它，但目标编排不依赖它，也不把「判断该不该放行」交给模型；放行规则只由依赖与并发决定。
+`Decision` 接口（模型侧的高频小判断，见 [roadmap.md](roadmap.md) 的「决策与视觉」）仍不在本期。livesched 将来可以经 `ports/` 消费它，但目标编排不依赖它，也不把「判断该不该放行」交给模型；放行规则只由依赖与并发决定。
 
 ## 落地步骤
 
