@@ -12,30 +12,40 @@
 
 ## orchestration/strategies/supervisor/core.py
 
-Supervisor 策略：主管 agent 与一组 worker 的接线，委派路由。
+这段负责：
+
+1. 主管 agent 与一组 worker 的接线
+2. 委派路由
 
 为什么看它：主管与 worker 分开、worker 跑在隔离的子会话里，形状与本项目的编排目标一致。
 
 ## orchestration/strategies/supervisor/_inject_per_worker.py
 
-给每个 worker 注入一个 `delegate_to_<id>` 工具，是否委派由模型决定。
+给每个 worker 注入一个 `delegate_to_<id>` 工具，是否委派由模型自己决定。
 
 为什么看它：同一问题的另一种解法——本项目按能力路由，roomkit 按 worker 名义各给一个工具。
 
 ## orchestration/_realtime_pipeline.py
 
-实时通道上当前 agent 就是会话的配置：提示词、音色、工具。
+实时通道上，当前 agent 就是会话的配置：
+
+1. 提示词
+2. 音色
+3. 工具（含 handoff 工具本身）
 
 为什么看它：换 agent 换的是配置不是连接，正好对上本项目「工具面归应用层」的边界。
 
 ## voice/interruption.py
 
-打断策略：立即 / 确认 / 语义 / 关闭；backchannel 判定。
+这段负责：
+
+1. 打断策略：立即 / 确认 / 语义 / 关闭
+2. backchannel 判定
 
 为什么看它：打断不是开或关两档，确认与语义两种策略各带一套判定。
 
 ## 三处细节值得抄
 
-- 打断分四档：检测到人声就打断（IMMEDIATE）、等持续说话确认（CONFIRMED）、按语义判断「嗯嗯」是不是插话（SEMANTIC）、或关掉（DISABLED）。
-- backchannel 与打断分开：一句「嗯嗯」可能只是附和，不该打断播报，所以判定器单独存在。
-- 换 agent 不重连：handoff 之后重配的是会话配置（系统提示词、音色、工具，含 handoff 工具本身），通道和其它房间原样不动。
+1. 打断分四档：检测到人声就打断（IMMEDIATE）、等持续说话确认（CONFIRMED）、按语义判断「嗯嗯」是不是插话（SEMANTIC）、或关掉（DISABLED）。
+2. backchannel 与打断分开：一句「嗯嗯」可能只是附和，不该打断播报，所以判定器单独存在。
+3. 换 agent 不重连：handoff 之后重配的是会话配置，通道和其它房间原样不动。
