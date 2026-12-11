@@ -30,14 +30,15 @@ Majiwari 是 clean-room 的 MoonBit 重实现：下面列出的项目只作设�
 
 细节：[笔记](notes/livekit-agents.md)
 
-## [roomkit](https://github.com/roomkit-live/roomkit)
+## [pipecat](https://github.com/pipecat-ai/pipecat)
 
-1. 编排侧：Supervisor 委派路由
-2. 按 worker 分开的工具面
-3. 实时会话重配
-4. 语音侧：打断策略与 backchannel 判定
+1. 帧模型：一切都是帧，帧带来源与时间戳
+2. 管线：帧处理器串成链，帧分上下游两个方向
+3. 打断：打断是帧，与转写、音频同流而下
+4. 前端模型加后端模型：delegate 工具交活，后端输出带标记流回
+5. 工作总线：worker 之间的发布订阅与生命周期消息
 
-细节：[笔记](notes/roomkit.md)
+细节：[笔记](notes/pipecat.md)
 
 ## [moonfig](https://github.com/MuVirus/moonfig)
 
