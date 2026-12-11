@@ -19,6 +19,32 @@ pub let llm_code_transport : String
 
 // Types and methods
 #derive(Eq, @debug.Debug)
+pub(all) enum AsrEvent {
+  Transcript(AsrTranscript)
+  Failed(code~ : String, message~ : String, retryable~ : Bool)
+}
+pub fn AsrEvent::equal(Self, Self) -> Bool
+pub fn AsrEvent::not_equal(Self, Self) -> Bool
+pub fn AsrEvent::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) struct AsrTranscript {
+  text : String
+  is_final : Bool
+  start_ms : Int32?
+  end_ms : Int32?
+  confidence : Int32?
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct AudioFormat {
+  sample_rate : Int32
+  channels : Int32
+  encoding : String
+  chunk_duration_ms : Int32?
+}
+
+#derive(Eq, @debug.Debug)
 pub(all) enum BackendEvent {
   TextDelta(task_id~ : String, text~ : String)
   TextDone(task_id~ : String, text~ : String)
@@ -70,6 +96,30 @@ pub(all) enum LlmRole {
   Assistant
 }
 pub fn LlmRole::to_token(Self) -> String
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Modality {
+  Voice
+  Text
+  Image
+  Video
+  Sign
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct ModelCapability {
+  modality : Modality
+  streaming : Streaming
+  interim_results : Bool
+  vad_owner : VadOwner
+  vad_preset : String?
+  timestamps : TimestampGranularity
+  tools : Bool
+  interruptible : Bool
+  input_format : AudioFormat?
+  output_format : AudioFormat?
+}
+pub fn ModelCapability::supports_live_pipeline(Self) -> Bool
 
 #derive(Eq, @debug.Debug)
 pub(all) enum PermissionDecision {
@@ -126,9 +176,84 @@ pub(all) struct StepStatus {
   text : String
 }
 
+#derive(Eq, @debug.Debug)
+pub(all) struct Streaming {
+  enabled : Bool
+  incremental : Bool
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum TaskTool {
+  DelegateGoal
+  DelegateTask
+  SubmitPlan
+  QueryTaskStatus
+  CancelTask
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum TimestampGranularity {
+  NoTimestamps
+  Sentence
+  Word
+}
+
+pub(all) enum ToolReceipt {
+  GoalAccepted(goal_id~ : String, planning~ : Bool)
+  TaskAccepted(task_id~ : String, blocked~ : Bool)
+  PlanAccepted(goal_id~ : String, waiting~ : Bool)
+}
+
+pub(all) struct ToolSpec {
+  tool : TaskTool
+  name : String
+  description : String
+  advertised : Bool
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct TtsChunk {
+  data : String
+  format : AudioFormat
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum TtsEvent {
+  Audio(TtsChunk)
+  Completed
+  Failed(code~ : String, message~ : String, retryable~ : Bool)
+}
+pub fn TtsEvent::equal(Self, Self) -> Bool
+pub fn TtsEvent::not_equal(Self, Self) -> Bool
+pub fn TtsEvent::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) enum VadOwner {
+  Server
+  Local
+  NoVad
+}
+pub fn VadOwner::is_upstream(Self) -> Bool
+
 // Type aliases
 
 // Traits
+pub(open) trait ApplicationProfile {
+  fn tools(Self) -> Array[ToolSpec]
+  fn tool_of(Self, String) -> TaskTool? = _
+  fn name_of(Self, TaskTool) -> String = _
+  fn receipt(Self, ToolReceipt) -> String
+  fn instructions(Self, Bool) -> String
+}
+
+pub(open) trait AsrPort {
+  async fn send_audio(Self, String) -> Unit
+  async fn interrupt(Self) -> Unit
+  async fn close(Self) -> Unit
+  async fn next_event(Self) -> AsrEvent?
+  fn capability(Self) -> ModelCapability
+}
+
 pub(open) trait BackendPort {
   async fn warmup(Self) -> Unit
   async fn run(Self) -> Unit
@@ -162,4 +287,13 @@ pub(open) trait RealtimeProvider {
   async fn inject_context(Self, String) -> Unit
   fn input_sample_rate(Self) -> Int32
   fn output_sample_rate(Self) -> Int32
+}
+
+pub(open) trait TtsPort {
+  async fn send_text(Self, String) -> Unit
+  async fn commit(Self) -> Unit
+  async fn interrupt(Self) -> Unit
+  async fn close(Self) -> Unit
+  async fn next_event(Self) -> TtsEvent?
+  fn capability(Self) -> ModelCapability
 }

@@ -4,11 +4,12 @@
 /// The second argument is the tool list the gateway wants registered, or `None`
 /// when no backend is configured or the session model has no tool support.
 /// The next two are the per-session realtime model and voice overrides (`""`
-/// means the process default). The last is the model's tool-support decision:
-/// `cmd/` uses it to choose the instructions, so a tool-less model gets a pure
-/// voice prompt even when an agent backend is configured. `cmd/` supplies the
-/// factory so `gateway/` never imports a provider package.
-pub type ProviderFactory = async (String, Json?, String, String, Bool) -> Result[
+/// means the process default). The last is the system prompt for this
+/// session: the gateway knows whether the model can call tools, and the
+/// application layer owns the wording, so the gateway asks for the prompt and
+/// hands it over. `cmd/` supplies the factory so `gateway/` never imports a
+/// provider package.
+pub type ProviderFactory = async (String, Json?, String, String, String) -> Result[
   &@ports.RealtimeProvider,
   @ports.ProviderFailure,
 ]
@@ -97,6 +98,7 @@ let default_plan_timeout_ms : Int32 = 20000
 pub async fn run_gateway(
   bind : String,
   open_provider : ProviderFactory,
+  profile : &@ports.ApplicationProfile,
   open_backend? : BackendFactory,
   static_root? : String,
   max_sessions~ : Int32 = default_max_sessions,
@@ -123,6 +125,7 @@ pub async fn run_gateway(
       serve(
         server,
         open_provider,
+        profile,
         open_backend=backend,
         static_root=root,
         max_sessions~,
@@ -141,6 +144,7 @@ pub async fn run_gateway(
       serve(
         server,
         open_provider,
+        profile,
         open_backend=backend,
         max_sessions~,
         max_tasks_per_session~,
@@ -158,6 +162,7 @@ pub async fn run_gateway(
       serve(
         server,
         open_provider,
+        profile,
         static_root=root,
         max_sessions~,
         max_tasks_per_session~,
@@ -175,6 +180,7 @@ pub async fn run_gateway(
       serve(
         server,
         open_provider,
+        profile,
         max_sessions~,
         max_tasks_per_session~,
         max_running_tasks~,
@@ -196,6 +202,7 @@ pub async fn run_gateway(
 pub async fn serve(
   server : @http.Server,
   open_provider : ProviderFactory,
+  profile : &@ports.ApplicationProfile,
   open_backend? : BackendFactory,
   static_root? : String,
   max_sessions~ : Int32 = default_max_sessions,
@@ -260,6 +267,7 @@ pub async fn serve(
                 request,
                 conn,
                 open_provider,
+                profile,
                 limiter,
                 max_tasks_per_session,
                 max_running_tasks,
@@ -278,6 +286,7 @@ pub async fn serve(
                 request,
                 conn,
                 open_provider,
+                profile,
                 limiter,
                 max_tasks_per_session,
                 max_running_tasks,
@@ -565,6 +574,7 @@ async fn handle_realtime(
   request : @http.RequestHeader,
   conn : @http.ServerConnection,
   open_provider : ProviderFactory,
+  profile : &@ports.ApplicationProfile,
   limiter : SessionLimiter,
   max_tasks_per_session : Int32,
   max_running_tasks : Int32,
@@ -772,13 +782,17 @@ async fn handle_realtime(
     None => false
   }
   let tools = if has_backend && model_supports_tools {
-    Some(Json::array(task_tools_with_planner(offers_submit_plan)))
+    Some(Json::array(session_tools(profile, has_backend, offers_submit_plan)))
   } else {
     None
   }
   let provider = match
     open_provider(
-      session_id, tools, realtime_model, realtime_voice, model_supports_tools,
+      session_id,
+      tools,
+      realtime_model,
+      realtime_voice,
+      profile.instructions(model_supports_tools),
     ) {
     Ok(provider) => provider
     Err(failure) => {
@@ -810,7 +824,7 @@ async fn handle_realtime(
   )
   bridge(
     ws, provider, session_id, capabilities, max_tasks_per_session, max_running_tasks,
-    progress_flush_ms, progress_announce_ms, plan_timeout_ms, router, planner,
+    progress_flush_ms, progress_announce_ms, plan_timeout_ms, router, planner, profile,
   )
   provider.close()
   match router {
@@ -820,250 +834,247 @@ async fn handle_realtime(
 }
 
 ///|
-/// The single tool the gateway offers the realtime coordinator.
+/// The argument schema of one capability.
 ///
-/// The model is told to hand real work to the backend instead of pretending to
-/// do it. Small talk stays in the realtime model so latency stays low.
-pub fn delegate_task_tool() -> Json {
+/// The schema belongs to the framework: it parses these arguments and rejects
+/// malformed ones. Only the name and the description are product surface, and
+/// both come from the application layer.
+pub fn tool_parameters(tool : @ports.TaskTool) -> Json {
+  match tool {
+    @ports.TaskTool::DelegateGoal => delegate_goal_parameters()
+    @ports.TaskTool::DelegateTask => delegate_task_parameters()
+    @ports.TaskTool::SubmitPlan => submit_plan_parameters()
+    @ports.TaskTool::QueryTaskStatus => task_status_parameters()
+    @ports.TaskTool::CancelTask => cancel_task_parameters()
+  }
+}
+
+///|
+/// One tool as the provider receives it: the framework-owned argument schema
+/// plus the application-owned name and description.
+pub fn tool_json(spec : @ports.ToolSpec) -> Json {
   Json::object({
     "type": Json::string("function"),
     "function": Json::object({
-      "name": Json::string("delegate_task"),
-      "description": Json::string(
-        "Hand a multi-step task to the background agent. Use this when the user asks you to actually do something that needs tools, files, code, or current information. Do not use it for small talk or questions you can answer yourself.",
-      ),
-      "parameters": Json::object({
-        "type": Json::string("object"),
-        "properties": Json::object({
-          "instruction": Json::object({
-            "type": Json::string("string"),
-            "description": Json::string(
-              "A self-contained instruction for the agent. Include all context it needs, because it cannot hear the conversation.",
-            ),
-          }),
-          "goal_id": Json::object({
-            "type": Json::string("string"),
-            "description": Json::string(
-              "Optional goal this task belongs to. Tasks that serve the same user request share one goal id. Omit for a standalone task; required when depends_on is set.",
-            ),
-          }),
-          "depends_on": Json::object({
-            "type": Json::string("array"),
-            "items": Json::object({ "type": Json::string("string") }),
-            "description": Json::string(
-              "Optional task ids this task waits for, all in the same goal. Requires goal_id; a standalone task cannot declare dependencies.",
-            ),
-          }),
-        }),
-        "required": Json::array([Json::string("instruction")]),
-        "additionalProperties": Json::boolean(false),
-      }),
+      "name": Json::string(spec.name),
+      "description": Json::string(spec.description),
+      "parameters": tool_parameters(spec.tool),
     }),
   })
 }
 
 ///|
-/// Ask the coordinator to hand one goal to the background agent.
+/// The tools registered for one session.
+///
+/// The application layer decides which capabilities exist and what the model
+/// calls them. The framework registers only what it can serve in this session:
+/// a capability without a backend cannot run, and `submit_plan` additionally
+/// needs a planner that accepts a whole graph.
+///
+/// Order is stable so provider request snapshots are easy to compare.
+pub fn session_tools(
+  profile : &@ports.ApplicationProfile,
+  backend : Bool,
+  planner : Bool,
+) -> Array[Json] {
+  let tools : Array[Json] = []
+  for spec in profile.tools() {
+    if spec.advertised && servable(spec.tool, backend, planner) {
+      tools.push(tool_json(spec))
+    }
+  }
+  tools
+}
+
+///|
+/// Whether the framework can serve one capability in this session.
+fn servable(tool : @ports.TaskTool, backend : Bool, planner : Bool) -> Bool {
+  match tool {
+    @ports.TaskTool::DelegateGoal
+    | @ports.TaskTool::DelegateTask
+    | @ports.TaskTool::QueryTaskStatus
+    | @ports.TaskTool::CancelTask => backend
+    @ports.TaskTool::SubmitPlan => backend && planner
+  }
+}
+
+///|
+/// The argument schema of the single-task delegation.
+///
+/// The model hands real work to the backend instead of pretending to do it.
+/// Small talk stays in the realtime model so latency stays low.
+fn delegate_task_parameters() -> Json {
+  Json::object({
+    "type": Json::string("object"),
+    "properties": Json::object({
+      "instruction": Json::object({
+        "type": Json::string("string"),
+        "description": Json::string(
+          "A self-contained instruction for the agent. Include all context it needs, because it cannot hear the conversation.",
+        ),
+      }),
+      "goal_id": Json::object({
+        "type": Json::string("string"),
+        "description": Json::string(
+          "Optional goal this task belongs to. Tasks that serve the same user request share one goal id. Omit for a standalone task; required when depends_on is set.",
+        ),
+      }),
+      "depends_on": Json::object({
+        "type": Json::string("array"),
+        "items": Json::object({ "type": Json::string("string") }),
+        "description": Json::string(
+          "Optional task ids this task waits for, all in the same goal. Requires goal_id; a standalone task cannot declare dependencies.",
+        ),
+      }),
+    }),
+    "required": Json::array([Json::string("instruction")]),
+    "additionalProperties": Json::boolean(false),
+  })
+}
+
+///|
+/// The argument schema of the goal delegation.
 ///
 /// The model decides *what* the user wants, never *how* to split it: there is
 /// no step count, step list or dependency field. The gateway assigns the goal
 /// id and a background planner produces the graph.
-pub fn delegate_goal_tool() -> Json {
+fn delegate_goal_parameters() -> Json {
   Json::object({
-    "type": Json::string("function"),
-    "function": Json::object({
-      "name": Json::string("delegate_goal"),
-      "description": Json::string(
-        "Hand one goal to the background agent. Use this when the user asks you to actually do something that needs tools, files, code, or current information. Pass the user's goal as one self-contained instruction; do not split it into steps or claim it has started. Do not use it for small talk or questions you can answer yourself.",
-      ),
-      "parameters": Json::object({
-        "type": Json::string("object"),
-        "properties": Json::object({
-          "instruction": Json::object({
-            "type": Json::string("string"),
-            "description": Json::string(
-              "The user's goal, in one self-contained instruction. Include all context it needs, because the agent cannot hear the conversation. Planning happens automatically after acceptance.",
-            ),
-          }),
-        }),
-        "required": Json::array([Json::string("instruction")]),
-        "additionalProperties": Json::boolean(false),
+    "type": Json::string("object"),
+    "properties": Json::object({
+      "instruction": Json::object({
+        "type": Json::string("string"),
+        "description": Json::string(
+          "The user's goal, in one self-contained instruction. Include all context it needs, because the agent cannot hear the conversation. Planning happens automatically after acceptance.",
+        ),
       }),
     }),
+    "required": Json::array([Json::string("instruction")]),
+    "additionalProperties": Json::boolean(false),
   })
 }
 
 ///|
-/// Ask the coordinator to report the latest state of a delegated task.
-pub fn get_agent_task_status_tool() -> Json {
+/// The argument schema of the status lookup.
+fn task_status_parameters() -> Json {
   Json::object({
-    "type": Json::string("function"),
-    "function": Json::object({
-      "name": Json::string("get_agent_task_status"),
-      "description": Json::string(
-        "Look up the latest state of work previously accepted by delegate_goal. Use this when the user asks how it is going, how many steps it has, or what the result was. Omit both ids to read the most recent active goal, so a newer goal is not hidden behind an older task.",
-      ),
-      "parameters": Json::object({
-        "type": Json::string("object"),
-        "properties": Json::object({
-          "goal_id": Json::object({
-            "type": Json::string("string"),
-            "description": Json::string(
-              "A goal id returned by delegate_goal or an earlier status result. Reads the goal, its plan version, and its steps.",
-            ),
-          }),
-          "task_id": Json::object({
-            "type": Json::string("string"),
-            "description": Json::string(
-              "A task id returned by delegate_goal or an earlier status result. Omit to read the most recent active goal or task.",
-            ),
-          }),
-          "list_all": Json::object({
-            "type": Json::string("boolean"),
-            "description": Json::string(
-              "Set true to list the recent tasks in this session instead of one task.",
-            ),
-          }),
-        }),
-        "required": Json::array([]),
-        "additionalProperties": Json::boolean(false),
+    "type": Json::string("object"),
+    "properties": Json::object({
+      "goal_id": Json::object({
+        "type": Json::string("string"),
+        "description": Json::string(
+          "A goal id returned by the goal delegation or an earlier status result. Reads the goal, its plan version, and its steps.",
+        ),
+      }),
+      "task_id": Json::object({
+        "type": Json::string("string"),
+        "description": Json::string(
+          "A task id returned by the goal delegation or an earlier status result. Omit to read the most recent active goal or task.",
+        ),
+      }),
+      "list_all": Json::object({
+        "type": Json::string("boolean"),
+        "description": Json::string(
+          "Set true to list the recent tasks in this session instead of one task.",
+        ),
       }),
     }),
+    "required": Json::array([]),
+    "additionalProperties": Json::boolean(false),
   })
 }
 
 ///|
-/// Ask the coordinator to cancel one task or all work in this session.
-pub fn cancel_agent_task_tool() -> Json {
+/// The argument schema of the cancellation.
+fn cancel_task_parameters() -> Json {
   Json::object({
-    "type": Json::string("function"),
-    "function": Json::object({
-      "name": Json::string("cancel_agent_task"),
-      "description": Json::string(
-        "Cancel work previously accepted by delegate_goal. Use this when the user explicitly asks to stop or abandon it. Omit task_id to cancel the most recent unfinished task; set all=true to cancel every queued and running task in this session. The agent is asked to stop and a snapshot of the last known state is archived immediately; no wrap-up is awaited and later artifacts are not written. Cancellation is never spoken as a result; use get_agent_task_status to read what was left behind. Set force=true to mark the stop as forced and seal the snapshot at once. It does not kill the agent process or close the session backend: the same session can still accept and run new tasks. Residue is reported as unknown.",
-      ),
-      "parameters": Json::object({
-        "type": Json::string("object"),
-        "properties": Json::object({
-          "task_id": Json::object({
-            "type": Json::string("string"),
-            "description": Json::string(
-              "The task to cancel. Omit to cancel the most recent unfinished task.",
-            ),
-          }),
-          "all": Json::object({
-            "type": Json::string("boolean"),
-            "description": Json::string(
-              "Set true to cancel every running and queued task in this session.",
-            ),
-          }),
-          "force": Json::object({
-            "type": Json::string("boolean"),
-            "description": Json::string(
-              "Set true to seal the scene immediately while still asking the agent to stop. The session backend is not destroyed and the process is not killed; later tasks in this session remain executable. No wrap-up is awaited and any leftover artifacts are reported as unknown.",
-            ),
-          }),
-        }),
-        "required": Json::array([]),
-        "additionalProperties": Json::boolean(false),
+    "type": Json::string("object"),
+    "properties": Json::object({
+      "task_id": Json::object({
+        "type": Json::string("string"),
+        "description": Json::string(
+          "The task to cancel. Omit to cancel the most recent unfinished task.",
+        ),
+      }),
+      "all": Json::object({
+        "type": Json::string("boolean"),
+        "description": Json::string(
+          "Set true to cancel every running and queued task in this session.",
+        ),
+      }),
+      "force": Json::object({
+        "type": Json::string("boolean"),
+        "description": Json::string(
+          "Set true to seal the scene immediately while still asking the agent to stop. The session backend is not destroyed and the process is not killed; later tasks in this session remain executable. No wrap-up is awaited and any leftover artifacts are reported as unknown.",
+        ),
       }),
     }),
+    "required": Json::array([]),
+    "additionalProperties": Json::boolean(false),
   })
 }
 
 ///|
-/// Ask the coordinator to submit a whole dependency graph at once.
+/// The argument schema of a whole dependency graph.
 ///
-/// Only registered under the model planner: `single` never decomposes, and the
-/// tool is a model tool, not a northbound capability.
-pub fn submit_plan_tool() -> Json {
+/// `target` is a model-tool parameter, not a northbound capability: it is
+/// optional in the schema and the tool reader keeps it for the gateway to
+/// validate against the agent catalog.
+fn submit_plan_parameters() -> Json {
   Json::object({
-    "type": Json::string("function"),
-    "function": Json::object({
-      "name": Json::string("submit_plan"),
-      "description": Json::string(
-        "Submit one goal as a graph of steps in a single call. Use this instead of multiple delegate_task calls when the work has dependencies: steps without depends_on start immediately, and a step starts only after every step it lists has completed. Every step must carry a self-contained instruction.",
-      ),
-      "parameters": Json::object({
-        "type": Json::string("object"),
-        "properties": Json::object({
-          "instruction": Json::object({
-            "type": Json::string("string"),
-            "description": Json::string(
-              "The user's goal, in one self-contained sentence. The plan is a decomposition of this goal.",
-            ),
-          }),
-          "steps": Json::object({
-            "type": Json::string("array"),
-            "description": Json::string(
-              "The steps of the plan. At least one step is required. Two steps with no shared dependency run concurrently; a step that lists dependencies waits for all of them.",
-            ),
-            "items": Json::object({
-              "type": Json::string("object"),
-              "properties": Json::object({
-                "step_id": Json::object({
-                  "type": Json::string("string"),
-                  "description": Json::string(
-                    "A stable id for this step inside this plan. Task results point back to it; ids must be unique.",
-                  ),
-                }),
-                "instruction": Json::object({
-                  "type": Json::string("string"),
-                  "description": Json::string(
-                    "A self-contained instruction for this step. Include all context it needs, because the agent cannot hear the conversation.",
-                  ),
-                }),
-                "depends_on": Json::object({
-                  "type": Json::string("array"),
-                  "items": Json::object({ "type": Json::string("string") }),
-                  "description": Json::string(
-                    "Step ids of this plan that must finish before this step starts. Empty or omitted means the step can start immediately.",
-                  ),
-                }),
-                "target": Json::object({
-                  "type": Json::string("string"),
-                  "description": Json::string(
-                    "Optional agent profile id to run this step on, for example opencode or codebuddy. Omit for the session's default agent. Unknown ids fall back to the default agent.",
-                  ),
-                }),
-              }),
-              "required": Json::array([
-                Json::string("step_id"),
-                Json::string("instruction"),
-              ]),
-              "additionalProperties": Json::boolean(false),
+    "type": Json::string("object"),
+    "properties": Json::object({
+      "instruction": Json::object({
+        "type": Json::string("string"),
+        "description": Json::string(
+          "The user's goal, in one self-contained sentence. The plan is a decomposition of this goal.",
+        ),
+      }),
+      "steps": Json::object({
+        "type": Json::string("array"),
+        "description": Json::string(
+          "The steps of the plan. At least one step is required. Two steps with no shared dependency run concurrently; a step that lists dependencies waits for all of them.",
+        ),
+        "items": Json::object({
+          "type": Json::string("object"),
+          "properties": Json::object({
+            "step_id": Json::object({
+              "type": Json::string("string"),
+              "description": Json::string(
+                "A stable id for this step inside this plan. Task results point back to it; ids must be unique.",
+              ),
+            }),
+            "instruction": Json::object({
+              "type": Json::string("string"),
+              "description": Json::string(
+                "A self-contained instruction for this step. Include all context it needs, because the agent cannot hear the conversation.",
+              ),
+            }),
+            "depends_on": Json::object({
+              "type": Json::string("array"),
+              "items": Json::object({ "type": Json::string("string") }),
+              "description": Json::string(
+                "Step ids of this plan that must finish before this step starts. Empty or omitted means the step can start immediately.",
+              ),
+            }),
+            "target": Json::object({
+              "type": Json::string("string"),
+              "description": Json::string(
+                "Optional agent profile id to run this step on, for example opencode or codebuddy. Omit for the session's default agent. Unknown ids fall back to the default agent.",
+              ),
             }),
           }),
+          "required": Json::array([
+            Json::string("step_id"),
+            Json::string("instruction"),
+          ]),
+          "additionalProperties": Json::boolean(false),
         }),
-        "required": Json::array([
-          Json::string("instruction"),
-          Json::string("steps"),
-        ]),
-        "additionalProperties": Json::boolean(false),
       }),
     }),
+    "required": Json::array([Json::string("instruction"), Json::string("steps")]),
+    "additionalProperties": Json::boolean(false),
   })
-}
-
-///|
-/// Every tool offered when an agent backend is configured. Order is stable so
-/// provider request snapshots are easy to compare.
-///
-/// `delegate_task` is deliberately absent: it stays an internal acceptance
-/// path for tests and the single-step fallback, never a realtime-model tool.
-pub fn task_tools() -> Array[Json] {
-  [delegate_goal_tool(), get_agent_task_status_tool(), cancel_agent_task_tool()]
-}
-
-///|
-/// The tool list for one session. `submit_plan` is appended only when the
-/// selected planner accepts a whole graph.
-pub fn task_tools_with_planner(include_submit_plan : Bool) -> Array[Json] {
-  let tools = task_tools()
-  if include_submit_plan {
-    tools.push(submit_plan_tool())
-  }
-  tools
 }
 
 ///|
@@ -1128,6 +1139,9 @@ priv struct SessionFlow {
   plan_graph : Bool
   /// Injected planner pair. The gateway never imports an implementation.
   planner : Planner
+  /// The injected application layer: which tools exist, what they are called,
+  /// and how their results read. The gateway never imports an implementation.
+  profile : &@ports.ApplicationProfile
   /// Concrete routing facade. The scheduler only sees its `BackendPort`
   /// side; the gateway uses this handle to register task targets at
   /// acceptance, before a runner can dequeue the job.
@@ -1386,6 +1400,7 @@ async fn bridge(
   plan_timeout_ms : Int32,
   router : RoutingBackend?,
   planner : Planner,
+  profile : &@ports.ApplicationProfile,
 ) -> Unit {
   let outbound : @aqueue.Queue[@protocol.ServerEvent?] = @aqueue.Queue(
     kind=Blocking(outbound_capacity),
@@ -1422,6 +1437,7 @@ async fn bridge(
     task_graph: capabilities.contains(@protocol.capability_task_graph),
     plan_graph: capabilities.contains(@protocol.capability_plan_graph),
     planner,
+    profile,
     router,
     plan_jobs: @aqueue.Queue(kind=Unbounded),
     task_seq: Ref(0),
@@ -1974,15 +1990,31 @@ async fn provider_pump(
         }
         flow.outbound.put(Some(event))
       }
-      Some(@ports.RealtimeEvent::ToolCall(call_id~, name~, arguments~)) =>
-        match name {
-          "delegate_goal" => {
+      Some(@ports.RealtimeEvent::ToolCall(call_id~, name~, arguments~)) => {
+        // The application layer owns the tool names; the framework routes by
+        // capability. A name the application does not offer stays unknown.
+        let tool = match flow.profile.tool_of(name) {
+          Some(tool) => tool
+          None => {
+            provider.send_tool_result(
+              call_id,
+              tool_error("unknown tool: " + name),
+              true,
+            )
+            continue
+          }
+        }
+        match tool {
+          @ports.TaskTool::DelegateGoal => {
             let instruction = match tool_instruction(arguments) {
               Some(text) => text
               None => {
                 provider.send_tool_result(
                   call_id,
-                  tool_error("delegate_goal requires a non-empty goal"),
+                  tool_error(
+                    flow.profile.name_of(@ports.TaskTool::DelegateGoal) +
+                    " requires a non-empty goal",
+                  ),
                   true,
                 )
                 continue
@@ -2019,19 +2051,26 @@ async fn provider_pump(
                 flow.plan_jobs.put(Some(@ports.Goal::{ goal_id, instruction, }))
                 provider.send_tool_result(
                   call_id,
-                  tool_goal_accepted(goal_id, flow.planner.plan is Some(_)),
+                  tool_goal_accepted(
+                    flow.profile,
+                    goal_id,
+                    flow.planner.plan is Some(_),
+                  ),
                   true,
                 )
               }
             }
           }
-          "delegate_task" => {
+          @ports.TaskTool::DelegateTask => {
             let instruction = match tool_instruction(arguments) {
               Some(text) => text
               None => {
                 provider.send_tool_result(
                   call_id,
-                  tool_error("delegate_task requires a non-empty instruction"),
+                  tool_error(
+                    flow.profile.name_of(@ports.TaskTool::DelegateTask) +
+                    " requires a non-empty instruction",
+                  ),
                   true,
                 )
                 continue
@@ -2042,7 +2081,11 @@ async fn provider_pump(
               Err(message) => {
                 provider.send_tool_result(
                   call_id,
-                  tool_error("delegate_task rejected: " + message),
+                  tool_error(
+                    flow.profile.name_of(@ports.TaskTool::DelegateTask) +
+                    " rejected: " +
+                    message,
+                  ),
                   true,
                 )
                 continue
@@ -2053,7 +2096,11 @@ async fn provider_pump(
               Err(message) => {
                 provider.send_tool_result(
                   call_id,
-                  tool_error("delegate_task rejected: " + message),
+                  tool_error(
+                    flow.profile.name_of(@ports.TaskTool::DelegateTask) +
+                    " rejected: " +
+                    message,
+                  ),
                   true,
                 )
                 continue
@@ -2069,7 +2116,9 @@ async fn provider_pump(
                 tool_error(
                   "goal " +
                   goal_id +
-                  " already has a submitted plan; use submit_plan to add steps",
+                  " already has a submitted plan; use " +
+                  flow.profile.name_of(@ports.TaskTool::SubmitPlan) +
+                  " to add steps",
                 ),
                 true,
               )
@@ -2097,7 +2146,11 @@ async fn provider_pump(
                   Err(message) =>
                     provider.send_tool_result(
                       call_id,
-                      tool_error("delegate_task rejected: " + message),
+                      tool_error(
+                        flow.profile.name_of(@ports.TaskTool::DelegateTask) +
+                        " rejected: " +
+                        message,
+                      ),
                       true,
                     )
                   Ok(_) => {
@@ -2111,11 +2164,17 @@ async fn provider_pump(
                       if prerequisite_error == "" {
                         match flow.sched.store.task_status(dep) {
                           Some("failed") =>
-                            prerequisite_error = "delegate_task rejected: prerequisite " +
+                            prerequisite_error = flow.profile.name_of(
+                                @ports.TaskTool::DelegateTask,
+                              ) +
+                              " rejected: prerequisite " +
                               dep +
                               " failed"
                           Some("cancelled") =>
-                            prerequisite_error = "delegate_task rejected: prerequisite " +
+                            prerequisite_error = flow.profile.name_of(
+                                @ports.TaskTool::DelegateTask,
+                              ) +
+                              " rejected: prerequisite " +
                               dep +
                               " cancelled"
                           _ => ()
@@ -2171,7 +2230,7 @@ async fn provider_pump(
                         )
                         provider.send_tool_result(
                           call_id,
-                          tool_accepted(task_id, blocked),
+                          tool_accepted(flow.profile, task_id, blocked),
                           true,
                         )
                       } else {
@@ -2189,7 +2248,7 @@ async fn provider_pump(
               }
             }
           }
-          "submit_plan" =>
+          @ports.TaskTool::SubmitPlan =>
             match backend {
               None =>
                 provider.send_tool_result(
@@ -2205,7 +2264,10 @@ async fn provider_pump(
                     provider.send_tool_result(
                       call_id,
                       tool_error(
-                        "submit_plan is not available in this deployment; use delegate_task for a single step",
+                        flow.profile.name_of(@ports.TaskTool::SubmitPlan) +
+                        " is not available in this deployment; use " +
+                        flow.profile.name_of(@ports.TaskTool::DelegateTask) +
+                        " for a single step",
                       ),
                       true,
                     )
@@ -2216,7 +2278,11 @@ async fn provider_pump(
                       Err(message) =>
                         provider.send_tool_result(
                           call_id,
-                          tool_error("submit_plan rejected: " + message),
+                          tool_error(
+                            flow.profile.name_of(@ports.TaskTool::SubmitPlan) +
+                            " rejected: " +
+                            message,
+                          ),
                           true,
                         )
                       Ok((instruction, raw)) =>
@@ -2224,7 +2290,13 @@ async fn provider_pump(
                           Err(message) =>
                             provider.send_tool_result(
                               call_id,
-                              tool_error("submit_plan rejected: " + message),
+                              tool_error(
+                                flow.profile.name_of(
+                                  @ports.TaskTool::SubmitPlan,
+                                ) +
+                                " rejected: " +
+                                message,
+                              ),
                               true,
                             )
                           Ok(plan) => {
@@ -2240,7 +2312,13 @@ async fn provider_pump(
                               Err(message) =>
                                 provider.send_tool_result(
                                   call_id,
-                                  tool_error("submit_plan rejected: " + message),
+                                  tool_error(
+                                    flow.profile.name_of(
+                                      @ports.TaskTool::SubmitPlan,
+                                    ) +
+                                    " rejected: " +
+                                    message,
+                                  ),
                                   true,
                                 )
                               Ok(projected) => {
@@ -2260,7 +2338,11 @@ async fn provider_pump(
                                   Ok(_) => {
                                     provider.send_tool_result(
                                       call_id,
-                                      tool_plan_accepted(goal_id, projected),
+                                      tool_plan_accepted(
+                                        flow.profile,
+                                        goal_id,
+                                        projected,
+                                      ),
                                       true,
                                     )
                                     // Same plan-ready note the background
@@ -2280,7 +2362,11 @@ async fn provider_pump(
                                     provider.send_tool_result(
                                       call_id,
                                       tool_error(
-                                        "submit_plan rejected: " + message,
+                                        flow.profile.name_of(
+                                          @ports.TaskTool::SubmitPlan,
+                                        ) +
+                                        " rejected: " +
+                                        message,
                                       ),
                                       true,
                                     )
@@ -2293,13 +2379,13 @@ async fn provider_pump(
                   }
                 }
             }
-          "get_agent_task_status" =>
+          @ports.TaskTool::QueryTaskStatus =>
             provider.send_tool_result(
               call_id,
               flow.sched.store.status_json(arguments),
               true,
             )
-          "cancel_agent_task" =>
+          @ports.TaskTool::CancelTask =>
             provider.send_tool_result(
               call_id,
               flow.sched.cancel_json(
@@ -2309,13 +2395,8 @@ async fn provider_pump(
               ),
               true,
             )
-          _ =>
-            provider.send_tool_result(
-              call_id,
-              tool_error("unknown tool: " + name),
-              true,
-            )
         }
+      }
       None => {
         if !client_closing.val {
           flow.outbound.put(
@@ -2434,13 +2515,15 @@ fn tool_submit_plan(
 }
 
 ///|
-/// Acceptance receipt for `submit_plan`: the model learns which task id each
+/// Acceptance receipt for a whole plan: the model learns which task id each
 /// step id became.
 ///
 /// A step with prerequisites is parked in `blocked`, so the receipt must not
 /// tell the model that every step is already running; only a plan whose
-/// non-skipped steps all lack dependencies starts at once.
+/// non-skipped steps all lack dependencies starts at once. The sentence itself
+/// belongs to the application layer.
 fn tool_plan_accepted(
+  profile : &@ports.ApplicationProfile,
   goal_id : String,
   projected : Array[@livesched.ProjectedTask],
 ) -> String {
@@ -2457,11 +2540,9 @@ fn tool_plan_accepted(
       }),
     )
   }
-  let message = if waiting {
-    "计划已受理，部分步骤在等待前置，其余任务开始执行。请用一句简短自然的口语告诉用户任务已受理、部分步骤在等待前置，不要声称已经完成，也不要为同一目标再次调用 submit_plan。"
-  } else {
-    "计划已受理并开始执行。请用一句简短自然的口语告诉用户你正在处理，不要声称已经完成，也不要为同一目标再次调用 submit_plan。"
-  }
+  let message = profile.receipt(
+    @ports.ToolReceipt::PlanAccepted(goal_id~, waiting~),
+  )
   Json::object({
     "status": Json::string("accepted"),
     "goal_id": Json::string(goal_id),
@@ -2484,12 +2565,14 @@ fn tool_error(message : String) -> String {
 /// which the session's single pump runs one goal at a time; without one it is
 /// degraded to a single task as soon as the pump sees it. Neither case lets
 /// the model claim work has already started.
-fn tool_goal_accepted(goal_id : String, planning : Bool) -> String {
-  let message = if planning {
-    "目标已受理，规划将在后台进行。请用一句简短自然的口语告诉用户目标已受理、正在规划，不要声称任务已经开始，也不要为同一目标再次调用 delegate_goal。"
-  } else {
-    "目标已受理，将直接执行。请用一句简短自然的口语告诉用户目标已受理，不要声称任务已经开始，也不要为同一目标再次调用 delegate_goal。"
-  }
+fn tool_goal_accepted(
+  profile : &@ports.ApplicationProfile,
+  goal_id : String,
+  planning : Bool,
+) -> String {
+  let message = profile.receipt(
+    @ports.ToolReceipt::GoalAccepted(goal_id~, planning~),
+  )
   Json::object({
     "status": Json::string("accepted"),
     "goal_id": Json::string(goal_id),
@@ -2504,12 +2587,14 @@ fn tool_goal_accepted(goal_id : String, planning : Bool) -> String {
 /// a short natural confirmation rather than a claim that the task finished. A
 /// task with prerequisites is not running yet: the receipt says it waits for
 /// them instead of telling the model to claim it is processing.
-fn tool_accepted(task_id : String, blocked : Bool) -> String {
-  let message = if blocked {
-    "任务已受理，等待前置完成后开始执行。请用一句简短自然的口语告诉用户任务已受理、正在等待前置任务，不要声称已经开始处理，也不要为同一请求再次调用 delegate_task。"
-  } else {
-    "任务已受理并在后台执行。请用一句简短自然的口语告诉用户你正在处理，不要声称已经完成，也不要为同一请求再次调用 delegate_task。"
-  }
+fn tool_accepted(
+  profile : &@ports.ApplicationProfile,
+  task_id : String,
+  blocked : Bool,
+) -> String {
+  let message = profile.receipt(
+    @ports.ToolReceipt::TaskAccepted(task_id~, blocked~),
+  )
   Json::object({
     "status": Json::string("accepted"),
     "task_id": Json::string(task_id),

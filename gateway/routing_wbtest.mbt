@@ -277,6 +277,7 @@ async test "target stays out of northbound task events" {
   let outbound : @aqueue.Queue[@protocol.ServerEvent?] = @aqueue.Queue(
     kind=Blocking(4),
   )
+  let profile = TestProfile::new()
   let flow : SessionFlow = {
     outbound,
     session_id: "s-1",
@@ -284,6 +285,7 @@ async test "target stays out of northbound task events" {
     task_graph: false,
     plan_graph: false,
     planner: Planner::single(),
+    profile: profile as &@ports.ApplicationProfile,
     router: None,
     plan_jobs: @aqueue.Queue(kind=Unbounded),
     task_seq: Ref(0),
@@ -311,7 +313,7 @@ async test "target stays out of northbound task events" {
     _ => panic()
   }
   assert_false(json.contains("target"))
-  let schema = submit_plan_tool().stringify()
+  let schema = tool_parameters(@ports.TaskTool::SubmitPlan).stringify()
   assert_true(schema.contains("target"))
 }
 

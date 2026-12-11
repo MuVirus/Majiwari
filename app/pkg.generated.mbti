@@ -1,0 +1,22 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "MuVirus/app"
+
+import {
+  "MuVirus/ports",
+}
+
+// Values
+pub fn standard_tools() -> Array[@ports.ToolSpec]
+
+// Errors
+
+// Types and methods
+pub struct StandardProfile {
+  instructions_override : String
+}
+pub fn StandardProfile::new(instructions_override? : String) -> Self
+pub impl @ports.ApplicationProfile for StandardProfile
+
+// Type aliases
+
+// Traits

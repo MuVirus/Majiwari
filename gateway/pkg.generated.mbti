@@ -10,8 +10,6 @@ import {
 }
 
 // Values
-pub fn cancel_agent_task_tool() -> @json.Json
-
 pub let default_max_backends : Int32
 
 pub let default_max_running_tasks : Int32
@@ -24,15 +22,9 @@ pub let default_progress_announce_ms : Int32
 
 pub let default_progress_flush_ms : Int32
 
-pub fn delegate_goal_tool() -> @json.Json
-
-pub fn delegate_task_tool() -> @json.Json
-
 pub async fn filesystem_roots() -> Array[FilesystemEntry]
 
 pub let fs_entry_limit : Int32
-
-pub fn get_agent_task_status_tool() -> @json.Json
 
 pub fn health_json(limiter? : SessionLimiter, selections? : SelectionCatalog) -> String
 
@@ -56,15 +48,15 @@ pub async fn resolve_directory(String) -> Result[String, String]
 
 pub async fn roots_payload(String, Bool) -> @json.Json
 
-pub async fn run_gateway(String, async (String, @json.Json?, String, String, Bool) -> Result[&@ports.RealtimeProvider, @ports.ProviderFailure], open_backend? : (String, String, String, String, String) -> Result[&@ports.BackendPort, @ports.ProviderFailure], static_root? : String, max_sessions? : Int32, max_tasks_per_session? : Int32, max_running_tasks? : Int32, progress_flush_ms? : Int32, progress_announce_ms? : Int32, auth_token? : String, workspaces? : Workspaces, backends? : BackendCatalog, selections? : SelectionCatalog, max_backends? : Int32, planner? : Planner) -> Unit
+pub async fn run_gateway(String, async (String, @json.Json?, String, String, String) -> Result[&@ports.RealtimeProvider, @ports.ProviderFailure], &@ports.ApplicationProfile, open_backend? : (String, String, String, String, String) -> Result[&@ports.BackendPort, @ports.ProviderFailure], static_root? : String, max_sessions? : Int32, max_tasks_per_session? : Int32, max_running_tasks? : Int32, progress_flush_ms? : Int32, progress_announce_ms? : Int32, auth_token? : String, workspaces? : Workspaces, backends? : BackendCatalog, selections? : SelectionCatalog, max_backends? : Int32, planner? : Planner) -> Unit
 
-pub async fn serve(@http.Server, async (String, @json.Json?, String, String, Bool) -> Result[&@ports.RealtimeProvider, @ports.ProviderFailure], open_backend? : (String, String, String, String, String) -> Result[&@ports.BackendPort, @ports.ProviderFailure], static_root? : String, max_sessions? : Int32, max_tasks_per_session? : Int32, max_running_tasks? : Int32, progress_flush_ms? : Int32, progress_announce_ms? : Int32, plan_timeout_ms? : Int32, auth_token? : String, workspaces? : Workspaces, backends? : BackendCatalog, selections? : SelectionCatalog, max_backends? : Int32, planner? : Planner) -> Unit
+pub async fn serve(@http.Server, async (String, @json.Json?, String, String, String) -> Result[&@ports.RealtimeProvider, @ports.ProviderFailure], &@ports.ApplicationProfile, open_backend? : (String, String, String, String, String) -> Result[&@ports.BackendPort, @ports.ProviderFailure], static_root? : String, max_sessions? : Int32, max_tasks_per_session? : Int32, max_running_tasks? : Int32, progress_flush_ms? : Int32, progress_announce_ms? : Int32, plan_timeout_ms? : Int32, auth_token? : String, workspaces? : Workspaces, backends? : BackendCatalog, selections? : SelectionCatalog, max_backends? : Int32, planner? : Planner) -> Unit
 
-pub fn submit_plan_tool() -> @json.Json
+pub fn session_tools(&@ports.ApplicationProfile, Bool, Bool) -> Array[@json.Json]
 
-pub fn task_tools() -> Array[@json.Json]
+pub fn tool_json(@ports.ToolSpec) -> @json.Json
 
-pub fn task_tools_with_planner(Bool) -> Array[@json.Json]
+pub fn tool_parameters(@ports.TaskTool) -> @json.Json
 
 // Errors
 
@@ -223,7 +215,7 @@ pub type PlanFactory = async (@ports.Goal) -> Result[@ports.Plan, String]
 
 pub type PlanNormalizer = (@ports.Plan) -> Result[@ports.Plan, String]
 
-pub type ProviderFactory = async (String, @json.Json?, String, String, Bool) -> Result[&@ports.RealtimeProvider, @ports.ProviderFailure]
+pub type ProviderFactory = async (String, @json.Json?, String, String, String) -> Result[&@ports.RealtimeProvider, @ports.ProviderFailure]
 
 pub type ReplanFactory = async (@ports.Goal, @ports.Plan, Array[@ports.StepStatus]) -> Result[@ports.Plan?, String]
 

@@ -40,29 +40,6 @@ test "an unknown backend id is rejected" {
 }
 
 ///|
-test "a tool-less default keeps pure voice instructions" {
-  let voice = select_instructions(default_instructions, false)
-  assert_eq(voice, voice_only_instructions)
-  assert_false(voice.contains("delegate_goal"))
-  assert_false(voice.contains("submit_plan"))
-  assert_false(voice.contains("cancel_agent_task"))
-  assert_false(voice.contains("get_agent_task_status"))
-  assert_false(voice.to_lower().contains("tool"))
-  assert_false(voice.to_lower().contains("delegation"))
-  assert_eq(
-    select_instructions(default_instructions, true),
-    default_instructions,
-  )
-}
-
-///|
-test "both instruction variants follow the user's language" {
-  let language_rule = "Always reply in the same language the user is speaking."
-  assert_true(default_instructions.contains(language_rule))
-  assert_true(voice_only_instructions.contains(language_rule))
-}
-
-///|
 test "the catalogue advertises only tool-capable models" {
   let catalog = selection_catalog(
     "qwen-audio-3.1-realtime-flash", "longanqian_v3.1",

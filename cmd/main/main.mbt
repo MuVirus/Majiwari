@@ -123,27 +123,6 @@ async fn agent_catalog(
 }
 
 ///|
-let default_instructions : String = "Always reply in the same language the user is speaking. You are a concise voice assistant. Answer in one short sentence. When the user asks you to actually do something, call delegate_goal instead of pretending to do it; call the tool before answering. The tool result only means the goal was accepted: follow its wording about whether it is being planned or will run directly, and do not claim it is done. A later background result will arrive as a system notice; report its actual outcome. If the user asks how that work is going, call get_agent_task_status instead of guessing. If the user asks you to stop it, call cancel_agent_task."
-
-///|
-/// Prompt for a model without tool support. It never mentions a tool or a
-/// delegation: those words alone make a tool-less model read `<tool_call>`
-/// aloud or claim it accepted work it cannot start.
-let voice_only_instructions : String = "Always reply in the same language the user is speaking. You are a concise voice assistant. Answer in one short, polite sentence. Be direct and honest: if you cannot do something, say so plainly instead of claiming it was started or completed."
-
-///|
-/// Pick the session instructions from the gateway's model gating decision.
-/// Backend selection never changes this: a tool-less model is a voice-only
-/// session even when an agent backend is configured.
-fn select_instructions(configured : String, supports_tools : Bool) -> String {
-  if supports_tools {
-    configured
-  } else {
-    voice_only_instructions
-  }
-}
-
-///|
 /// Client-facing model catalogue. Only tool-capable profiles are advertised;
 /// the process default is published separately with its `supportsTools` flag
 /// so an explicitly configured tool-less model stays usable in pure voice mode.
@@ -308,8 +287,10 @@ async fn main {
     None => @gateway.default_max_backends
   }
   let auth_token = loaded.get_or("MAJIWARI_AUTH_TOKEN", "")
-  let instructions = loaded.get_or(
-    "MAJIWARI_INSTRUCTIONS", default_instructions,
+  // The application layer owns the persona, the tool surface and every
+  // wording. The gateway only decides when a session may call a tool.
+  let profile = @app.StandardProfile::new(
+    instructions_override=loaded.get_or("MAJIWARI_INSTRUCTIONS", ""),
   )
   let static_root = loaded.get_or("MAJIWARI_WEB_ROOT", "web/dist")
   let web_exists = @fs.exists(static_root) catch { _ => false }
@@ -436,12 +417,11 @@ async fn main {
     tools,
     model,
     voice,
-    supports_tools,
+    session_instructions,
   ) {
     // Only model and voice are per-session: key and endpoint stay
-    // process-wide. Instructions follow the gateway's tool-support decision
-    // for this session, not the backend. Empty overrides keep process defaults.
-    let session_instructions = select_instructions(instructions, supports_tools)
+    // process-wide. The prompt is decided by the gateway from the model's tool
+    // support and worded by the application layer, so it arrives ready to use.
     let session_config = @realtime.ProviderConfig::{
       api_key: config.api_key,
       model: if model != "" {
@@ -545,6 +525,7 @@ async fn main {
   @gateway.run_gateway(
     bind,
     open_provider,
+    profile as &@ports.ApplicationProfile,
     open_backend~,
     static_root~,
     max_sessions~,

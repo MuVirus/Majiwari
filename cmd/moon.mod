@@ -15,6 +15,7 @@ supported_targets = "native"
 description = "Executables and wiring"
 
 import {
+  "MuVirus/app@0.1.1",
   "MuVirus/backend@0.1.1",
   "MuVirus/config@0.1.1",
   "MuVirus/gateway@0.1.1",

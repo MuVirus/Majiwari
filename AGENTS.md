@@ -54,6 +54,7 @@ compile error, not a convention.
 | `MuVirus/client` (`client/`) | Portable client core: northbound event view, outbound envelopes, `ClientState` reducer, `Transport` trait. Consumed by `web/` and future desktop shells | `MuVirus/protocol` only |
 | `MuVirus/gateway` (`gateway/`) | HTTP/WS server, session lifecycle, event routing | `MuVirus/protocol`, `MuVirus/ports`, `MuVirus/livesched` |
 | `MuVirus/livesched` (`livesched/`) | In-session realtime task scheduling: task lifecycle, permission arbitration, announcement scheduling | `MuVirus/protocol`, `MuVirus/ports` |
+| `MuVirus/app` (`app/`) | Application layer: persona, tool surface, and wording. The only module that decides what a tool is called and how a result reads | `MuVirus/ports` |
 | `MuVirus/planner` (`planner/`) | Planner port implementation: `submit_plan` normalization and `replan` | `MuVirus/protocol`, `MuVirus/ports` |
 | `MuVirus/realtime` (`realtime/`) | Provider adapters (DashScope, OpenAI, Gemini, …) | `MuVirus/protocol`, `MuVirus/ports` |
 | `MuVirus/llm` (`llm/`) | Vendor-neutral OpenAI-compatible chat-completions adapter for the text planner | `MuVirus/ports` + core async HTTP |
@@ -68,6 +69,12 @@ Dependencies point downward. `protocol/` must not import a transport, a
 provider, or a backend. `gateway/` and `realtime/` are siblings: they never
 import each other, only `ports/`. `cmd/` contains wiring only; no business
 logic.
+
+The framework sits below the application layer. `ports/` declares the
+`ApplicationProfile` trait; `app/` implements it; `cmd/` injects the
+implementation. The framework never imports `app/`: a tool's name, its
+description, the wording of an acceptance and the system prompt are product
+surface, and they are decided above the framework, never inside it.
 
 Async: use core `async` by default. `moonbitlang/async` is allowed only inside `acp/` (the ACP client fork) and only when unavoidable; its types and scheduling must not cross that module's boundary, and neither runtime may nest the other's task groups. See [0007](docs/decisions/0007-acp-client-fork.md).
 

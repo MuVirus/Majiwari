@@ -281,9 +281,15 @@ async test "static path with multiple separators" {
   }
   let server = @http.Server(@socket.Addr::parse("127.0.0.1:0"))
   let port = server.local_addr().port
+  let profile = TestProfile::new()
   @async.with_task_group() <| group => {
     group.spawn_bg(no_wait=true) <| () => {
-      serve(server, unused_factory, static_root=root)
+      serve(
+        server,
+        unused_factory,
+        profile as &@ports.ApplicationProfile,
+        static_root=root,
+      )
     }
     @async.sleep(50)
     let (response, body) = @http.get("http://127.0.0.1:\{port}/")
@@ -294,22 +300,30 @@ async test "static path with multiple separators" {
 }
 
 ///|
-/// The `delegate_task` receipt tells the model whether the task actually
-/// started: a task with prerequisites waits in `blocked` and must not be
-/// announced as already processing.
-test "delegate_task receipt distinguishes a blocked task" {
-  let running = tool_accepted("t-1", false)
-  assert_true(running.contains("后台执行"))
-  assert_false(running.contains("等待前置"))
-  let waiting = tool_accepted("t-2", true)
-  assert_true(waiting.contains("等待前置"))
-  assert_false(waiting.contains("后台执行"))
+/// The receipt envelope belongs to the framework: it carries the
+/// machine-readable state. The sentence the model reads back is the
+/// application layer's, and is locked by `app/profile_test.mbt`.
+test "a task receipt carries the accepted state" {
+  let profile = TestProfile::new()
+  let running = tool_accepted(
+    profile as &@ports.ApplicationProfile,
+    "t-1",
+    false,
+  )
+  let parsed = @json.parse(running) catch { _ => panic() }
+  let root = match parsed {
+    Json::Object(root) => root
+    _ => panic()
+  }
+  assert_eq(root.get("status"), Some(Json::string("accepted")))
+  assert_eq(root.get("task_id"), Some(Json::string("t-1")))
 }
 
 ///|
-/// The `submit_plan` receipt follows the projection: only a plan whose steps
-/// all start at once says it is already executing.
-test "submit_plan receipt distinguishes blocked steps" {
+/// The plan receipt follows the projection: it lists the task id every step
+/// became, so the model can point back at a step.
+test "a plan receipt lists the task id of every step" {
+  let profile = TestProfile::new()
   let root : @livesched.ProjectedTask = {
     task_id: "t-1",
     step_id: "a",
@@ -326,11 +340,35 @@ test "submit_plan receipt distinguishes blocked steps" {
     target: "",
     skip: false,
   }
-  let immediate = tool_plan_accepted("g-1", [root])
-  assert_true(immediate.contains("开始执行"))
-  assert_false(immediate.contains("等待前置"))
-  let waiting = tool_plan_accepted("g-1", [root, join])
-  assert_true(waiting.contains("等待前置"))
+  let immediate = tool_plan_accepted(
+    profile as &@ports.ApplicationProfile,
+    "g-1",
+    [root],
+  )
+  let parsed = @json.parse(immediate) catch { _ => panic() }
+  let object = match parsed {
+    Json::Object(root) => root
+    _ => panic()
+  }
+  assert_eq(object.get("status"), Some(Json::string("accepted")))
+  assert_eq(object.get("goal_id"), Some(Json::string("g-1")))
+  let tasks = match object.get("tasks") {
+    Some(Json::Array(tasks)) => tasks
+    _ => panic()
+  }
+  assert_eq(tasks.length(), 1)
+  let first = match tasks[0] {
+    Json::Object(task) => task
+    _ => panic()
+  }
+  assert_eq(first.get("step_id"), Some(Json::string("a")))
+  assert_eq(first.get("task_id"), Some(Json::string("t-1")))
+  let waiting = tool_plan_accepted(
+    profile as &@ports.ApplicationProfile,
+    "g-1",
+    [root, join],
+  )
+  assert_true(waiting.contains("accepted"))
 }
 
 ///|
@@ -351,48 +389,72 @@ fn tool_name(tool : Json) -> String {
 }
 
 ///|
-/// The default tool set lets the model hand over a goal, never a step graph:
-/// `delegate_task` and `submit_plan` are not offered unless a deployment
-/// explicitly assembles the model planner.
-test "default tool set is delegate_goal, status and cancel" {
-  let names : Array[String] = []
-  for tool in task_tools() {
-    names.push(tool_name(tool))
+/// The application layer decides which capabilities exist and what they are
+/// called; the framework registers only what it can serve in this session.
+test "the session tool list follows the application layer" {
+  let profile = TestProfile::new()
+  let without_planner : Array[String] = []
+  for tool in session_tools(profile as &@ports.ApplicationProfile, true, false) {
+    without_planner.push(tool_name(tool))
   }
-  assert_eq(names, [
+  assert_eq(without_planner, [
     "delegate_goal", "get_agent_task_status", "cancel_agent_task",
   ])
-  let with_model_planner : Array[String] = []
-  for tool in task_tools_with_planner(true) {
-    with_model_planner.push(tool_name(tool))
+  let with_planner : Array[String] = []
+  for tool in session_tools(profile as &@ports.ApplicationProfile, true, true) {
+    with_planner.push(tool_name(tool))
   }
-  assert_eq(with_model_planner, [
+  assert_eq(with_planner, [
     "delegate_goal", "get_agent_task_status", "cancel_agent_task", "submit_plan",
   ])
+  // Without a backend no capability can run, so nothing is registered at all.
+  let without_backend : Array[String] = []
+  for tool in session_tools(profile as &@ports.ApplicationProfile, false, true) {
+    without_backend.push(tool_name(tool))
+  }
+  assert_eq(without_backend, [])
 }
 
 ///|
-test "delegate_goal tool takes only the goal instruction" {
-  let tool = delegate_goal_tool()
-  let parsed = @json.parse(tool.stringify()) catch { _ => panic() }
-  let function = match parsed {
-    Json::Object(root) =>
-      match root.get("function") {
-        Some(Json::Object(function)) => function
-        _ => panic()
-      }
-    _ => panic()
+/// The framework routes by capability, not by a fixed name: an application
+/// layer that renames every tool is registered under the new names.
+test "a renamed tool is registered under its new name" {
+  let profile = TestProfile::new(prefix="x_")
+  let names : Array[String] = []
+  for tool in session_tools(profile as &@ports.ApplicationProfile, true, true) {
+    names.push(tool_name(tool))
   }
-  assert_eq(function.get("name"), Some(Json::string("delegate_goal")))
-  let parameters = match function.get("parameters") {
-    Some(Json::Object(parameters)) => parameters
+  assert_eq(names, [
+    "x_delegate_goal", "x_get_agent_task_status", "x_cancel_agent_task", "x_submit_plan",
+  ])
+  // The name the model calls is mapped back to the same capability, so the
+  // routing does not depend on the name the application layer picked.
+  let injected : &@ports.ApplicationProfile = profile
+    as &@ports.ApplicationProfile
+  assert_eq(
+    injected.tool_of("x_delegate_goal"),
+    Some(@ports.TaskTool::DelegateGoal),
+  )
+  assert_eq(
+    injected.tool_of("x_submit_plan"),
+    Some(@ports.TaskTool::SubmitPlan),
+  )
+  assert_eq(injected.tool_of("delegate_goal"), None)
+}
+
+///|
+test "delegate_goal arguments take only the goal instruction" {
+  let parameters = tool_parameters(@ports.TaskTool::DelegateGoal)
+  let parsed = @json.parse(parameters.stringify()) catch { _ => panic() }
+  let root = match parsed {
+    Json::Object(root) => root
     _ => panic()
   }
   assert_eq(
-    parameters.get("required"),
+    root.get("required"),
     Some(Json::array([Json::string("instruction")])),
   )
-  let properties = match parameters.get("properties") {
+  let properties = match root.get("properties") {
     Some(Json::Object(properties)) => properties
     _ => panic()
   }
@@ -410,6 +472,7 @@ async test "a terminal goal snapshot survives a full outbound queue" {
   let outbound : @aqueue.Queue[@protocol.ServerEvent?] = @aqueue.Queue(
     kind=Blocking(1),
   )
+  let profile = TestProfile::new()
   let flow : SessionFlow = {
     outbound,
     session_id: "s-1",
@@ -417,6 +480,7 @@ async test "a terminal goal snapshot survives a full outbound queue" {
     task_graph: true,
     plan_graph: true,
     planner: Planner::single(),
+    profile: profile as &@ports.ApplicationProfile,
     router: None,
     plan_jobs: @aqueue.Queue(kind=Unbounded),
     task_seq: Ref(0),
@@ -458,6 +522,7 @@ async test "a repeated full-queue goal snapshot replaces the parked one" {
   let outbound : @aqueue.Queue[@protocol.ServerEvent?] = @aqueue.Queue(
     kind=Blocking(1),
   )
+  let profile = TestProfile::new()
   let flow : SessionFlow = {
     outbound,
     session_id: "s-1",
@@ -465,6 +530,7 @@ async test "a repeated full-queue goal snapshot replaces the parked one" {
     task_graph: true,
     plan_graph: true,
     planner: Planner::single(),
+    profile: profile as &@ports.ApplicationProfile,
     router: None,
     plan_jobs: @aqueue.Queue(kind=Unbounded),
     task_seq: Ref(0),
@@ -680,19 +746,11 @@ async test "merged progress counts as one spoken announcement" {
 /// `target` is a model-tool parameter, not a northbound capability: it is
 /// optional in the schema and the tool reader keeps it for the gateway to
 /// validate against the agent catalog.
-test "submit_plan tool exposes an optional target and parses it" {
-  let tool = submit_plan_tool()
-  let parsed = @json.parse(tool.stringify()) catch { _ => panic() }
-  let function = match parsed {
-    Json::Object(root) =>
-      match root.get("function") {
-        Some(Json::Object(f)) => f
-        _ => panic()
-      }
-    _ => panic()
-  }
-  let parameters = match function.get("parameters") {
-    Some(Json::Object(p)) => p
+test "submit_plan arguments expose an optional target and parses it" {
+  let parameters = tool_parameters(@ports.TaskTool::SubmitPlan)
+  let parsed = @json.parse(parameters.stringify()) catch { _ => panic() }
+  let parameters = match parsed {
+    Json::Object(p) => p
     _ => panic()
   }
   let required = match parameters.get("required") {

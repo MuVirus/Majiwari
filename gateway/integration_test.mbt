@@ -1,4 +1,115 @@
 ///|
+/// The application layer used by the integration tests.
+///
+/// The black-box test package cannot see the white-box test profile, so the
+/// standard surface is declared here as well. The names are the ones the
+/// scripted model calls.
+struct SessionProfile {
+  prefix : String
+}
+
+///|
+fn SessionProfile::new(prefix~ : String = "") -> SessionProfile {
+  { prefix, }
+}
+
+///|
+fn session_tool_name(prefix : String, tool : @ports.TaskTool) -> String {
+  let base = match tool {
+    @ports.TaskTool::DelegateGoal => "delegate_goal"
+    @ports.TaskTool::DelegateTask => "delegate_task"
+    @ports.TaskTool::SubmitPlan => "submit_plan"
+    @ports.TaskTool::QueryTaskStatus => "get_agent_task_status"
+    @ports.TaskTool::CancelTask => "cancel_agent_task"
+  }
+  prefix + base
+}
+
+///|
+impl @ports.ApplicationProfile for SessionProfile with fn tools(self) {
+  [
+    {
+      tool: @ports.TaskTool::DelegateGoal,
+      name: session_tool_name(self.prefix, @ports.TaskTool::DelegateGoal),
+      description: "Hand one goal to the background agent.",
+      advertised: true,
+    },
+    {
+      tool: @ports.TaskTool::DelegateTask,
+      name: session_tool_name(self.prefix, @ports.TaskTool::DelegateTask),
+      description: "Hand one task to the background agent.",
+      advertised: false,
+    },
+    {
+      tool: @ports.TaskTool::QueryTaskStatus,
+      name: session_tool_name(self.prefix, @ports.TaskTool::QueryTaskStatus),
+      description: "Read the state of accepted work.",
+      advertised: true,
+    },
+    {
+      tool: @ports.TaskTool::CancelTask,
+      name: session_tool_name(self.prefix, @ports.TaskTool::CancelTask),
+      description: "Stop accepted work.",
+      advertised: true,
+    },
+    {
+      tool: @ports.TaskTool::SubmitPlan,
+      name: session_tool_name(self.prefix, @ports.TaskTool::SubmitPlan),
+      description: "Submit a whole dependency graph.",
+      advertised: true,
+    },
+  ]
+}
+
+///|
+/// The receipt sentence marks which variant the gateway built, so the test can
+/// check that the gateway picks the right one. The wording itself belongs to
+/// the application layer.
+impl @ports.ApplicationProfile for SessionProfile with fn receipt(
+  _self,
+  receipt,
+) {
+  match receipt {
+    @ports.ToolReceipt::GoalAccepted(goal_id~, planning~) => {
+      let _ = goal_id
+      if planning {
+        "goal accepted and planning"
+      } else {
+        "goal accepted and running directly"
+      }
+    }
+    @ports.ToolReceipt::TaskAccepted(task_id~, blocked~) => {
+      let _ = task_id
+      if blocked {
+        "task accepted and blocked"
+      } else {
+        "task accepted and running"
+      }
+    }
+    @ports.ToolReceipt::PlanAccepted(goal_id~, waiting~) => {
+      let _ = goal_id
+      if waiting {
+        "plan accepted and waiting"
+      } else {
+        "plan accepted and running"
+      }
+    }
+  }
+}
+
+///|
+impl @ports.ApplicationProfile for SessionProfile with fn instructions(
+  _self,
+  supports_tools,
+) {
+  if supports_tools {
+    "test profile: tools available"
+  } else {
+    "test profile: voice only"
+  }
+}
+
+///|
 /// A scripted provider used by gateway integration tests.
 ///
 /// It records what the gateway sent upstream and replays a fixed event
@@ -16,8 +127,10 @@ struct FakeProvider {
   /// Overrides passed by the gateway at session start.
   mut model : String
   mut voice : String
-  /// Gateway's tool-support decision for this session.
-  mut supports_tools : Bool
+  /// The system prompt the gateway handed over for this session. The
+  /// application layer owns the wording, so the gateway only picks between a
+  /// tool-capable prompt and a voice-only one.
+  mut instructions : String
   events : @aqueue.Queue[@ports.RealtimeEvent?]
 }
 
@@ -33,7 +146,7 @@ fn FakeProvider::new() -> FakeProvider {
     tools: None,
     model: "",
     voice: "",
-    supports_tools: true,
+    instructions: "",
     events: @aqueue.Queue(kind=Blocking(16)),
   }
 }
@@ -130,11 +243,11 @@ pub impl @ports.RealtimeProvider for FakeProvider with fn output_sample_rate(
 
 ///|
 fn fake_factory(provider : FakeProvider) -> @gateway.ProviderFactory {
-  fn(_session_id, tools, model, voice, supports_tools) {
+  fn(_session_id, tools, model, voice, instructions) {
     provider.tools = tools
     provider.model = model
     provider.voice = voice
-    provider.supports_tools = supports_tools
+    provider.instructions = instructions
     Ok(provider as &@ports.RealtimeProvider)
   }
 }
@@ -656,11 +769,13 @@ async fn with_gateway_backend(
   }
   @async.with_task_group() <| group => {
     group.spawn_bg(no_wait=true) <| () => {
+      let profile = SessionProfile::new()
       match backend {
         Some(backend) =>
           @gateway.serve(
             server,
             fake_factory(provider),
+            profile as &@ports.ApplicationProfile,
             open_backend=fake_backend_factory(backend),
             backends=test_backends("acp"),
             progress_flush_ms=flush,
@@ -674,6 +789,7 @@ async fn with_gateway_backend(
           @gateway.serve(
             server,
             fake_factory(provider),
+            profile as &@ports.ApplicationProfile,
             backends=test_backends("acp"),
             progress_flush_ms=flush,
             max_running_tasks=runners,
@@ -950,27 +1066,18 @@ async test "client close is not reported as a provider error" {
 }
 
 ///|
-test "delegate_task tool is well-formed" {
-  let tool = @gateway.delegate_task_tool()
-  let parsed = @json.parse(tool.stringify())
-  let function = match parsed {
-    Json::Object(root) =>
-      match root.get("function") {
-        Some(Json::Object(function)) => function
-        _ => panic()
-      }
-    _ => panic()
-  }
-  assert_eq(function.get("name"), Some(Json::string("delegate_task")))
-  let parameters = match function.get("parameters") {
-    Some(Json::Object(parameters)) => parameters
+test "delegate_task arguments are well-formed" {
+  let parameters = @gateway.tool_parameters(@ports.TaskTool::DelegateTask)
+  let parsed = @json.parse(parameters.stringify())
+  let root = match parsed {
+    Json::Object(root) => root
     _ => panic()
   }
   assert_eq(
-    parameters.get("required"),
+    root.get("required"),
     Some(Json::array([Json::string("instruction")])),
   )
-  let properties = match parameters.get("properties") {
+  let properties = match root.get("properties") {
     Some(Json::Object(properties)) => properties
     _ => panic()
   }
@@ -980,28 +1087,19 @@ test "delegate_task tool is well-formed" {
 }
 
 ///|
-test "submit_plan tool is well-formed" {
-  let tool = @gateway.submit_plan_tool()
-  let parsed = @json.parse(tool.stringify())
-  let function = match parsed {
-    Json::Object(root) =>
-      match root.get("function") {
-        Some(Json::Object(function)) => function
-        _ => panic()
-      }
-    _ => panic()
-  }
-  assert_eq(function.get("name"), Some(Json::string("submit_plan")))
-  let parameters = match function.get("parameters") {
-    Some(Json::Object(parameters)) => parameters
+test "submit_plan arguments are well-formed" {
+  let parameters = @gateway.tool_parameters(@ports.TaskTool::SubmitPlan)
+  let parsed = @json.parse(parameters.stringify())
+  let root = match parsed {
+    Json::Object(root) => root
     _ => panic()
   }
   assert_eq(
-    parameters.get("required"),
+    root.get("required"),
     Some(Json::array([Json::string("instruction"), Json::string("steps")])),
   )
-  assert_eq(parameters.get("additionalProperties"), Some(Json::boolean(false)))
-  let properties = match parameters.get("properties") {
+  assert_eq(root.get("additionalProperties"), Some(Json::boolean(false)))
+  let properties = match root.get("properties") {
     Some(Json::Object(properties)) => properties
     _ => panic()
   }
@@ -1021,6 +1119,40 @@ test "submit_plan tool is well-formed" {
   assert_true(step_properties.contains("step_id"))
   assert_true(step_properties.contains("instruction"))
   assert_true(step_properties.contains("depends_on"))
+}
+
+///|
+/// The name and the description come from the application layer; the argument
+/// schema comes from the framework. The two are joined into one tool.
+test "a tool carries the application name and the framework schema" {
+  let spec : @ports.ToolSpec = {
+    tool: @ports.TaskTool::DelegateGoal,
+    name: "hand_it_over",
+    description: "Hand the goal to the background agent.",
+    advertised: true,
+  }
+  let parsed = @json.parse(@gateway.tool_json(spec).stringify())
+  let function = match parsed {
+    Json::Object(root) =>
+      match root.get("function") {
+        Some(Json::Object(function)) => function
+        _ => panic()
+      }
+    _ => panic()
+  }
+  assert_eq(function.get("name"), Some(Json::string("hand_it_over")))
+  assert_eq(
+    function.get("description"),
+    Some(Json::string("Hand the goal to the background agent.")),
+  )
+  let parameters = match function.get("parameters") {
+    Some(Json::Object(parameters)) => parameters
+    _ => panic()
+  }
+  assert_eq(
+    parameters.get("required"),
+    Some(Json::array([Json::string("instruction")])),
+  )
 }
 
 ///|
@@ -3203,7 +3335,13 @@ async test "auth token accepts the query form" {
   let port = server.local_addr().port
   @async.with_task_group() <| group => {
     group.spawn_bg(no_wait=true) <| () => {
-      @gateway.serve(server, fake_factory(provider), auth_token="secret")
+      let profile = SessionProfile::new()
+      @gateway.serve(
+        server,
+        fake_factory(provider),
+        profile as &@ports.ApplicationProfile,
+        auth_token="secret",
+      )
     }
     @async.sleep(50)
     let ws = @websocket.connect(
@@ -3225,7 +3363,13 @@ async test "session limit rejects a second client" {
   let port = server.local_addr().port
   @async.with_task_group() <| group => {
     group.spawn_bg(no_wait=true) <| () => {
-      @gateway.serve(server, fake_factory(provider), max_sessions=1)
+      let profile = SessionProfile::new()
+      @gateway.serve(
+        server,
+        fake_factory(provider),
+        profile as &@ports.ApplicationProfile,
+        max_sessions=1,
+      )
     }
     @async.sleep(50)
     let first = @websocket.connect("ws://127.0.0.1:\{port}/api/realtime")
@@ -3282,11 +3426,13 @@ async fn with_gateway_custom(
   }
   @async.with_task_group() <| group => {
     group.spawn_bg(no_wait=true) <| () => {
+      let profile = SessionProfile::new()
       match open_backend {
         Some(factory) =>
           @gateway.serve(
             server,
             fake_factory(provider),
+            profile as &@ports.ApplicationProfile,
             workspaces~,
             backends~,
             auth_token~,
@@ -3297,6 +3443,7 @@ async fn with_gateway_custom(
           @gateway.serve(
             server,
             fake_factory(provider),
+            profile as &@ports.ApplicationProfile,
             workspaces~,
             backends~,
             auth_token~,
@@ -3369,9 +3516,11 @@ async test "hello accepts an existing directory and echoes it" {
   let port = server.local_addr().port
   @async.with_task_group() <| group => {
     group.spawn_bg(no_wait=true) <| () => {
+      let profile = SessionProfile::new()
       @gateway.serve(
         server,
         fake_factory(provider),
+        profile as &@ports.ApplicationProfile,
         workspaces~,
         backends=test_backends("acp"),
         open_backend=fn(_session_id, _backend_id, workspace, _agent, _model) {
@@ -3955,7 +4104,7 @@ async test "delegate_goal accepts and plans in the background" {
       @async.sleep(10)
     }
     assert_true(provider.tool_results[0].1.contains("accepted"))
-    assert_true(provider.tool_results[0].1.contains("规划"))
+    assert_true(provider.tool_results[0].1.contains("planning"))
     let goal_id = goal_id_from(provider.tool_results[0].1)
     assert_true(goal_id.has_prefix("g-"))
     for _ in 0..<80 {
@@ -4274,8 +4423,8 @@ async test "delegate_goal degrades to one task without a planner" {
     }
     let goal_id = goal_id_from(provider.tool_results[0].1)
     // Without a planner the receipt must not claim planning started.
-    assert_true(provider.tool_results[0].1.contains("直接执行"))
-    assert_true(!provider.tool_results[0].1.contains("正在规划"))
+    assert_true(provider.tool_results[0].1.contains("running directly"))
+    assert_true(!provider.tool_results[0].1.contains("planning"))
     for _ in 0..<80 {
       if backend.submitted.length() >= 1 {
         break
@@ -4525,7 +4674,7 @@ async test "a failed plan degrades the goal to one task" {
       @async.sleep(10)
     }
     let goal_id = goal_id_from(provider.tool_results[0].1)
-    assert_true(provider.tool_results[0].1.contains("规划将在后台进行"))
+    assert_true(provider.tool_results[0].1.contains("planning"))
     for _ in 0..<80 {
       if backend.submitted.length() >= 1 {
         break
@@ -4894,13 +5043,13 @@ async test "a tool-less session registers no tools and negotiates no task capabi
     },
     selections=catalog,
   )
-  // With no tool registered the model cannot emit a call, and the provider
-  // factory is told the model has no tool support.
+  // With no tool registered the model cannot emit a call, and the session
+  // prompt is the voice-only one.
   match provider.tools {
     None => ()
     Some(_) => fail("a tool-less model must not receive task tools")
   }
-  assert_false(provider.supports_tools)
+  assert_eq(provider.instructions, "test profile: voice only")
   @fs.remove(base, recursive=true, allow_missing=true)
 }
 
@@ -4961,7 +5110,7 @@ async test "a client without model_select keeps the tool-less default gated" {
     selections=catalog,
   )
   // A backend is configured, but the tool-less default registers no tools.
-  assert_false(provider.supports_tools)
+  assert_eq(provider.instructions, "test profile: voice only")
   match provider.tools {
     None => ()
     Some(_) => fail("a tool-less default must not register task tools")
@@ -5024,6 +5173,6 @@ async test "per-session tool-capable model keeps tools and capabilities" {
     None => fail("a tool-capable model must receive the task tools")
     Some(_) => ()
   }
-  assert_true(provider.supports_tools)
+  assert_true(provider.instructions.contains("tools available"))
   @fs.remove(base, recursive=true, allow_missing=true)
 }
