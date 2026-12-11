@@ -8,10 +8,13 @@
 - 配置键：[configuration.md](configuration.md)
 - 实时模型能力：[realtime-models.md](realtime-models.md)
 - 术语表：[glossary.md](glossary.md)
+- 参考实现笔记：[notes/](notes/)
 
 ## 目录用途
 
 这里回答「某个键是什么意思」「某个术语怎么定义」：配置键与默认值、术语的唯一定义、设计来源。术语只在 [glossary.md](glossary.md) 定义一次，配置只在 [configuration.md](configuration.md) 列一次；设计理由链接到 [../architecture/](../architecture/)，承诺链接到 [../contract/](../contract/)。
+
+来源分两层：[sources.md](sources.md) 只登记「参考过什么功能」；读了哪个文件、那段负责什么，写在 [notes/](notes/) 下，每篇一页。
 
 ## 查阅表模板
 

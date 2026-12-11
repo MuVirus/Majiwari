@@ -23,7 +23,8 @@
 | [guides/](guides/) | 完成某个任务的步骤 |
 | [reference/configuration.md](reference/configuration.md) | 配置键、默认值与启动校验 |
 | [reference/realtime-models.md](reference/realtime-models.md) | 各实时模型的 voice、turn detection、tools 与验证状态 |
-| [reference/sources.md](reference/sources.md) | 设计参考了哪些外部项目 |
+| [reference/sources.md](reference/sources.md) | 设计参考了哪些外部项目、参考了哪些功能 |
+| [reference/notes/](reference/notes/) | 参考实现的阅读笔记：看了哪个文件、那段负责什么 |
 | [decisions/](decisions/) | 当时为什么这么定 |
 | [plan/](plan/) | 现在做到哪、下一步是什么 |
 
