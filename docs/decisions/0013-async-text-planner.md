@@ -1,6 +1,6 @@
 # 0013 — 规划默认由文本模型异步产出
 
-- 状态：生效｜影响：../plan/orchestrator.md、../plan/roadmap.md、../plan/next-steps.md、../reference/glossary.md、../reference/configuration.md、../contract/、../design/livesched.md、../design/workflows.md、../../ports/、../../gateway/、../../cmd/
+- 状态：生效｜影响：../plan/orchestrator.md、../plan/roadmap.md、../plan/next-steps.md、../reference/glossary.md、../reference/configuration.md、../contract/、../architecture/scheduling.md、../architecture/session.md、../../ports/、../../gateway/、../../cmd/
 - 日期：2026-12-08
 - 相关：[0012-planner-port.md](0012-planner-port.md)、[0009-remove-llm-backend.md](0009-remove-llm-backend.md)、[0006-model-interface-layers.md](0006-model-interface-layers.md)
 

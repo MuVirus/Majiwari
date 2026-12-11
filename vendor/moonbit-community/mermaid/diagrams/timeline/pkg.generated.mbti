@@ -1,0 +1,40 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "moonbit-community/mermaid/diagrams/timeline"
+
+import {
+  "moonbit-community/mermaid/diagram",
+  "moonbit-community/mermaid/theme",
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub fn draw(Timeline, @diagram.Context) -> Unit raise
+
+pub fn parse(String) -> Timeline raise
+
+pub fn styles(@theme.Theme, String, String) -> String
+
+// Errors
+#derive(Eq, @debug.Debug)
+pub(all) suberror TimelineError {
+  TimelineError(String)
+}
+
+// Types and methods
+pub struct Task {
+  section : String
+  task : String
+  events : Array[String]
+}
+
+pub struct Timeline {
+  mut title : String
+  mut direction : String
+  sections : Array[String]
+  tasks : Array[Task]
+  // private fields
+}
+
+// Type aliases
+
+// Traits

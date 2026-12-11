@@ -335,6 +335,8 @@ ACP agent profile 决定启动哪个 agent、用什么命令与模型。选择�
 - `get_agent_task_status`：查询本会话最近的任务或指定 `taskId` 的状态，也可以列出最近的任务。
 - `cancel_agent_task`：取消指定任务或最近的未完成任务；`all = true` 取消本会话全部运行中、排队中和等待前置的任务。
 
+工具的名字与描述属于应用层，不属于北向契约：标准应用用上表里的名字，换一套名字不改变任何北向事件与能力。网关按能力路由，模型叫哪个名字都落到同一个能力上。由 `gateway/server_wbtest.mbt` 的 “a renamed tool is registered under its new name” 锁定。
+
 它们和 `delegate_task` 一样只在网关与实时模型之间使用，不新增北向事件。用户问“刚才那个任务怎么样了”或“算了别做了”时，模型通过这些工具得到真实状态再回答。取消会让该任务进入 `cancelled` 终态，并且不会产生迟到的结果播报。由 `gateway/integration_test.mbt` 的“cancel all covers running, queued, and blocked tasks”锁定。
 
 `session.interrupt` 只作用于语音：它打断当前回复、清空播放，不影响任何后台任务——排队和运行中的任务都继续执行，结果照常播报。要停止任务，必须显式调用 `cancel_agent_task`。由 `gateway/integration_test.mbt` 的“interrupt does not cancel running tasks” 锁定。
@@ -412,7 +414,7 @@ ACP agent profile 决定启动哪个 agent、用什么命令与模型。选择�
 - 浏览器客户端负责用 WebAudio 重采样；网关不做隐式重采样。
 - 网关必须在 `error.message` 中说明格式不匹配的具体字段，不能只说“invalid audio”。
 - 打断后，服务端必须停止发送旧回复的 `audio.delta`；客户端收到 `session.interrupt` 的确认前可以丢弃本地待播放缓冲。
-- 16 kHz / 24 kHz 常量由 `realtime/dashscope_test.mbt` 锁定；上游 wire 细节见 [../design/dashscope.md](../design/dashscope.md)，不属于本契约。
+- 16 kHz / 24 kHz 常量由 `realtime/dashscope_test.mbt` 锁定；上游 wire 细节见 [../measured/dashscope.md](../measured/dashscope.md)，不属于本契约。
 
 ## 错误码
 

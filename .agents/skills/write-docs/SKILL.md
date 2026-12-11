@@ -20,7 +20,8 @@ copying.
 
 - Root README (`README.md` + `README_ZH.md`): [`references/readme.md`](references/readme.md)
 - Promises in `docs/contract/`: [`references/contract.md`](references/contract.md)
-- Pages in `docs/design/`: [`references/design.md`](references/design.md)
+- Pages in `docs/architecture/`: [`references/architecture.md`](references/architecture.md)
+- Measured upstream facts in `docs/measured/`: [`references/measured.md`](references/measured.md)
 - Guides in `docs/guides/`: [`references/guide.md`](references/guide.md)
 
 References stay English-only; a rule for one page kind belongs in its

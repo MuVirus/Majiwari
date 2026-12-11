@@ -4,10 +4,17 @@
 
 ## 最优先
 
-真实语音已经能交办和播报，但模型读不到 outline、分不清进展与结果；先闭环这一项，后面关于播报成本与上下文的优化才有可验证的入口。
+实时语音模型的 token 成本与 tool-less 限制已成语音入口的主约束；先定实时语音框架（ASR+TTS 实现路径）的方向——这仍是实时语音框架，不是离线批处理——把语音入口迁到便宜的文本模型链路，实时 Voice 路径降为可选。
+
+- [ ] *实时语音框架（ASR+TTS 实现路径）*: 把语音入口从单一实时模型换成 ASR → 文本模型（走 `LlmPort`）→ TTS 的三段流式级联，实时模型不再是默认语音路径；这是实时语音框架的实现路径，不是离线语音处理。
+  - [ ] 定三段的可替换端口与装配方式，文本模型复用已装配的 chat completions 客户端，流式 token / 工具调用参数 / 取消句柄在同一 `LlmPort` 上扩展。
+  - [ ] 对齐语义事件与现有语音行为，验证一条中文语音端到端往返，三段都能流式进、流式出。
+  - 为什么：实时语音模型 token 成本高（用户实测决定改方向），且 tool-less 模型根本跑不了编排；ASR+TTS 把语音入口变成便宜的文本模型链路，同时保持实时性。
+  - 判据：一条中文语音经 ASR → 文本模型（`LlmPort`）→ TTS 回到音频；有 partial 转写、回复边生成边播、打断立即停三段在途并清播放队列、三段延迟可观测；工具调用（`delegate_goal` / 查询 / 取消）、权限、plan 大纲、播报、取消语义与现有行为等价；实时模型不再是默认语音路径。禁止以「等 ASR 最终转写 → 等文本全文 → 再整段合成」的批处理为验收目标。
+  - 这是方向，不是已实现；落地步骤见 [roadmap.md「基建 / 模型侧 / 语音能力」](roadmap.md#语音能力)，目标语音形态见 [orchestrator.md「目标语音形态：实时语音框架（ASR+TTS 实现路径）」](orchestrator.md#目标语音形态实时语音框架asrtts-实现路径)。
 
 - [x] *实时助手跟随用户语言*: 用户中文提问时中文回答，英文提问时英文回答；两种提示词（有工具/纯语音）都覆盖。
-  - 为什么：用户实测用中文说话，实时模型直接用英文回复；根因是 `cmd/main/main.mbt` 的两条默认提示词均为英文且无语言跟随规则，用户配置也未用 `MAJIWARI_INSTRUCTIONS` 覆盖。
+  - 为什么：用户实测用中文说话，实时模型直接用英文回复；根因是应用层的两条默认提示词均为英文且无语言跟随规则，用户配置也未用 `MAJIWARI_INSTRUCTIONS` 覆盖。
   - 判据：中文语音轮次输出中文、英文轮次仍英文；有工具与纯语音两条提示词都含语言规则，纯语音版仍不含 tool/delegation 字样。
 
 - [x] *语音侧规划闭环*: 计划就绪后模型收到通知，追问步骤能读出 1/2/3，状态查询给出当前步与剩余步，进展播报不冒充结果。
@@ -61,7 +68,7 @@
   - 对应 [roadmap.md「基建 / 模型侧 / 语音能力」](roadmap.md#语音能力)。
 
 - [ ] *多 agent ACP profile*: 给更多 agent 补 profile 并逐个验证接入。
-  - 为什么：ACP fork 刚对齐官方规范，profile 机制现成，现在补最便宜；见 [../design/acp.md](../design/acp.md) 与 [0007](../decisions/0007-acp-client-fork.md)。
+  - 为什么：ACP fork 刚对齐官方规范，profile 机制现成，现在补最便宜；见 [../measured/acp.md](../measured/acp.md) 与 [0007](../decisions/0007-acp-client-fork.md)。
   - 判据：新增 agent 只加一份 profile 即可接入，`backend/` 与 `cmd/` 通用逻辑不改。
   - 对应 [roadmap.md「基建 / 执行侧 / 多 agent 适配」](roadmap.md#多-agent-适配)。
 
@@ -69,8 +76,8 @@
 
 这一节只保留下一步文档需要的完成记录，详细理由与判据见 roadmap。
 
-- [x] *拆分 livesched 独立模块*: 把任务生命周期、权限仲裁、播报调度从传输壳里拆出来，做成只依赖 `protocol/` 与 `ports/` 的独立单元，模块名 livesched（`MuVirus/livesched`），设计见 [../design/livesched.md](../design/livesched.md)。
-  - 为什么：多任务依赖、多子 agent 路由、视频和多客户端形态都建在它上面，越晚拆耦合越深；拆分前任务生命周期、权限仲裁、播报泵挤在 `gateway/server.mbt` 共用的 `SessionFlow` 里，见 [../design/workflows.md](../design/workflows.md) 的「会话内的协程」。
+- [x] *拆分 livesched 独立模块*: 把任务生命周期、权限仲裁、播报调度从传输壳里拆出来，做成只依赖 `protocol/` 与 `ports/` 的独立单元，模块名 livesched（`MuVirus/livesched`），设计见 [../architecture/scheduling.md](../architecture/scheduling.md)。
+  - 为什么：多任务依赖、多子 agent 路由、视频和多客户端形态都建在它上面，越晚拆耦合越深；拆分前任务生命周期、权限仲裁、播报泵挤在 `gateway/server.mbt` 共用的 `SessionFlow` 里，见 [../architecture/session.md](../architecture/session.md) 的「会话内的协程」。
   - 判据：任务与权限行为测试不经过真 socket 就能跑。
   - 对应 [roadmap.md「livesched 会话调度内核 / 编排器演进」](roadmap.md#编排器演进)。
 
@@ -93,7 +100,7 @@
   - 为什么：out of scope。
 
 - [ ] *`Vision` 接口 / 图像输入*: 北向事件已预留，暂不接。
-  - 为什么：engine first，且不阻塞上面几项；形态归一的语义通道见 [../design/README.md](../design/README.md)。
+  - 为什么：engine first，且不阻塞上面几项；形态归一的语义通道见 [../architecture/README.md](../architecture/README.md)。
 
 - [x] *启动自检与限额*: 已完成，不再是待办。
   - 为什么：运行防护已全 `[x]`，见 [roadmap.md「运行防护」](roadmap.md#运行防护)。

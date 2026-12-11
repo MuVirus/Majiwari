@@ -1,0 +1,17 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "moonbit-community/mermaid/internal/swimlane/router"
+
+import {
+  "moonbit-community/mermaid/internal/swimlane/model",
+}
+
+// Values
+pub fn route_edges_orthogonal(@model.Layout, String) -> Unit
+
+// Errors
+
+// Types and methods
+
+// Type aliases
+
+// Traits

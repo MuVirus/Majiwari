@@ -1,0 +1,10 @@
+import {
+  "moonbit-community/mermaid/config",
+  "moonbit-community/mermaid/diagrams/flowchart",
+  "moonbit-community/mermaid/diagrams/sequence",
+  "moonbit-community/mermaid/diagrams/state",
+  "moonbitlang/core/env",
+  "moonbitlang/x/fs",
+}
+
+pkgtype(kind: "executable")

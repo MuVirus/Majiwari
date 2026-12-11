@@ -123,7 +123,7 @@ behavior in [docs/guides/](docs/guides/).
   decisions; unanswered requests are denied on timeout.
 
 Details: [docs/guides/client-tasks.md](docs/guides/client-tasks.md) and
-[docs/design/acp.md](docs/design/acp.md).
+[docs/measured/acp.md](docs/measured/acp.md).
 
 ### Smoke tools
 
@@ -168,13 +168,16 @@ Full roadmap: [docs/plan/roadmap.md](docs/plan/roadmap.md).
 | [Docs index](docs/README.md) | Reading paths and doc map |
 | [Getting started](docs/guides/getting-started.md) | From clone to first conversation |
 | [Gateway contract](docs/contract/) | The only promises a client can rely on |
-| [Design](docs/design/) | Why it is built this way |
+| [Architecture](docs/architecture/) | How it is built: layers, one session, scheduling, upstream |
+| [Measured facts](docs/measured/) | What a live upstream connection actually returned |
 | [Glossary](docs/reference/glossary.md) | Every term, in plain words |
 | [Configuration reference](docs/reference/configuration.md) | Every `MAJIWARI_*` key with its default |
 | [Plan](docs/plan/) | Feature roadmap and next steps |
 
 `moonx scripts/check-docs.mbtx` validates links, code fence languages,
 decision status lines, and the README pair; it runs in pre-commit and CI.
+`moon run doccheck` parses every Mermaid diagram in the docs and
+fails on a broken one.
 
 > `docs/` is Chinese-primary. The root README is a bilingual pair:
 > `README.md` (English) and `README_ZH.md` (中文); change both in the same

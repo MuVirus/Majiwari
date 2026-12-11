@@ -40,5 +40,5 @@ Project terms such as `provider` and `backend` stay out of the header — say
 *model* and *agent*, and let Goals name the precise term.
 
 Transport names (WebSocket), internals (ports, adapters, orchestrator), and
-status belong in `docs/design/`, `docs/contract/`, and `docs/plan/` — link to
+status belong in `docs/architecture/`, `docs/contract/`, and `docs/plan/` — link to
 them instead of repeating them in the header.

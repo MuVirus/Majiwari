@@ -1,0 +1,64 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "moonbit-community/mermaid/diagrams/mindmap"
+
+import {
+  "moonbit-community/mermaid/config",
+  "moonbit-community/mermaid/diagram",
+  "moonbit-community/mermaid/internal/rendering",
+  "moonbitlang/core/debug",
+  "moonbitlang/core/json",
+}
+
+// Values
+pub fn draw(MindmapDb, @diagram.Context) -> Unit raise MindmapError
+
+pub fn parse(String, @config.Config) -> MindmapDb raise MindmapError
+
+pub fn styles(@config.Config, String) -> String
+
+// Errors
+#derive(Eq, @debug.Debug)
+pub(all) suberror MindmapError {
+  Invalid(String)
+  Unsupported(String)
+}
+
+// Types and methods
+pub struct MindmapDb {
+  // private fields
+}
+pub fn MindmapDb::dump(Self) -> @json.Json
+pub fn MindmapDb::layout_data(Self) -> (Array[@rendering.Node], Array[@rendering.Edge])
+pub fn MindmapDb::nodes(Self) -> Array[MindmapNode]
+pub fn MindmapDb::root(Self) -> MindmapNode?
+
+pub struct MindmapNode {
+  id : Int32
+  node_id : String
+  level : Int32
+  descr : String
+  type_ : NodeType
+  children : Array[MindmapNode]
+  width : Double
+  padding : Double
+  is_root : Bool
+  mut icon : String?
+  mut class : String?
+  mut section : Int32?
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum NodeType {
+  Default
+  RoundedRect
+  Rect
+  Circle
+  Cloud
+  Bang
+  Hexagon
+}
+pub fn NodeType::number(Self) -> Int32
+
+// Type aliases
+
+// Traits

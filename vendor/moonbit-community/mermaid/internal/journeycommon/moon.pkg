@@ -1,0 +1,15 @@
+import {
+  "moonbit-community/mermaid/internal/dom",
+  "moonbit-community/mermaid/internal/font",
+  "moonbit-community/mermaid/internal/jsregex",
+  "moonbit-community/mermaid/theme",
+  "moonbitlang/core/double",
+  "moonbitlang/core/string",
+}
+
+warnings = "-implicit_impl_as_method"
+
+import {
+  "moonbit-community/mermaid/internal/font",
+  "moonbit-community/mermaid/theme",
+} for "test"

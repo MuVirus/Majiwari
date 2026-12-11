@@ -1,0 +1,56 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "moonbit-community/mermaid/diagrams/eventmodeling"
+
+import {
+  "moonbit-community/mermaid/diagram",
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub fn draw(EventModel, @diagram.Context) -> Unit raise
+
+pub fn parse(String) -> EventModel raise
+
+// Errors
+#derive(Eq, @debug.Debug)
+pub(all) suberror Invalid {
+  Invalid(String)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) suberror Unsupported {
+  Unsupported(String)
+}
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) enum EntityType {
+  Ui
+  Processor
+  ReadModel
+  Command
+  Event
+}
+
+pub struct EventModel {
+  frames : Array[Frame]
+  data_entities : Array[(String, String)]
+  acc_title : String
+  acc_description : String
+  entities : Bool
+}
+
+#derive(@debug.Debug)
+pub struct Frame {
+  reset : Bool
+  name : String
+  entity_type : EntityType
+  entity_identifier : String
+  source_frames : Array[String]
+  data_reference : String?
+  data_inline : String?
+}
+
+// Type aliases
+
+// Traits

@@ -1,0 +1,32 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "moonbit-community/mermaid/internal/preprocess"
+
+import {
+  "moonbitlang/core/debug",
+  "moonbitlang/core/json",
+}
+
+// Values
+pub fn detect_type(String) -> String raise UnknownDiagramError
+
+pub fn encode_entities(String) -> String
+
+pub fn preprocess(String) -> Diagram raise
+
+// Errors
+#derive(Eq, @debug.Debug)
+pub(all) suberror UnknownDiagramError {
+  UnknownDiagramError(String)
+}
+
+// Types and methods
+pub struct Diagram {
+  code : String
+  with_comments : String
+  title : String?
+  config : @json.Json
+}
+
+// Type aliases
+
+// Traits

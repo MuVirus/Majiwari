@@ -1,8 +1,8 @@
 # ADR 0001：Native-first，浏览器做音频前端
 
-- 状态：生效｜影响：../design/、../reference/configuration.md
+- 状态：生效｜影响：../architecture/、../reference/configuration.md
 - 日期：2026-11-05
-- 相关：[design/](../design/)
+- 相关：[design/](../architecture/)
 
 ## 背景
 

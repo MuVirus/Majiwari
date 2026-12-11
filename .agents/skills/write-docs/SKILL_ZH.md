@@ -17,7 +17,8 @@ description: 写或更新 docs/ 或根 README，包括承诺的行为发生改�
 
 - 根 README（`README.md` + `README_ZH.md`）：[`references/readme.md`](references/readme.md)
 - `docs/contract/` 的承诺：[`references/contract.md`](references/contract.md)
-- `docs/design/` 的页面：[`references/design.md`](references/design.md)
+- `docs/architecture/` 的架构页：[`references/architecture.md`](references/architecture.md)
+- `docs/measured/` 的实测页：[`references/measured.md`](references/measured.md)
 - `docs/guides/` 的指南：[`references/guide.md`](references/guide.md)
 
 references 保持英文；只针对一类页面的规则写进对应的 reference，不进本文件。

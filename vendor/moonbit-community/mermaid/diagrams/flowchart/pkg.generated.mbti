@@ -1,0 +1,158 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "moonbit-community/mermaid/diagrams/flowchart"
+
+import {
+  "moonbit-community/mermaid/config",
+  "moonbit-community/mermaid/diagram",
+  "moonbit-community/mermaid/internal/jison",
+  "moonbit-community/mermaid/internal/rendering",
+  "moonbit-community/mermaid/theme",
+  "moonbitlang/core/debug",
+  "moonbitlang/core/json",
+}
+
+// Values
+pub fn arrow_types(String?) -> (String, String)
+
+pub fn draw(FlowDb, @diagram.Context, diagram_type? : String) -> Unit raise @rendering.LayoutError
+
+pub fn edge_id(String, String, counter~ : Int32, id? : String) -> String
+
+pub fn fade(String, Double) -> String
+
+pub fn ids_of(@json.Json) -> Array[String]
+
+pub fn insert_title(String, @diagram.Context, css_class? : String, section? : String) -> Unit
+
+pub fn is_color_theme(String, @json.Json) -> Bool
+
+pub fn link_positions(@json.Json) -> Array[Int32?]
+
+pub fn metadata_string(Map[String, @json.Json], String) -> String?
+
+pub fn palette_color(@json.Json, Int32) -> String
+
+pub fn parse(String, @config.Config) -> FlowDb raise
+
+pub fn parse_metadata(String) -> @json.Json raise
+
+pub fn sanitize_label_type(String?) -> String
+
+pub fn statement_field(@json.Json, String) -> Array[String]
+
+pub fn string_of(@json.Json) -> String
+
+pub fn strings(Array[String]) -> @json.Json
+
+pub fn styles(@theme.Theme, String, String) -> String
+
+pub fn text_object(@json.Json) -> (String, String)?
+
+pub fn truthy(@json.Json?) -> Bool
+
+pub fn unquote(String) -> String
+
+// Errors
+#derive(Eq, @debug.Debug)
+pub(all) suberror FlowError {
+  FlowError(String)
+}
+
+// Types and methods
+pub struct Edge {
+  start : String
+  end : String
+  mut id : String
+  mut is_user_defined_id : Bool
+  mut kind : String?
+  mut text : String
+  mut label_type : String
+  mut stroke : String?
+  mut length : Int32?
+  mut style : Array[String]?
+  mut interpolate : String?
+  classes : Array[String]
+  mut animate : @json.Json?
+  mut animation : String?
+}
+pub fn Edge::animate_is_true(Self) -> Bool
+pub fn Edge::animate_truthy(Self) -> Bool
+
+pub struct FlowDb {
+  vertices : Map[String, Vertex]
+  edges : Array[Edge]
+  classes : Map[String, StyleClass]
+  sub_graphs : Array[SubGraph]
+  sub_graph_lookup : Map[String, SubGraph]
+  tooltips : Map[String, String]
+  mut acc_title : String
+  mut acc_description : String
+  mut title : String
+  // private fields
+}
+pub fn FlowDb::add_class(Self, String, Array[String]) -> Unit
+pub fn FlowDb::add_link(Self, Array[String], Array[String], @json.Json) -> Unit raise
+pub fn FlowDb::annotate_edge(Self, String, Map[String, @json.Json]?) -> Bool
+pub fn FlowDb::annotate_sub_graph(Self, String, Map[String, @json.Json]?) -> Bool
+pub fn FlowDb::compiled_styles(Self, Array[String]) -> Array[String]
+pub fn FlowDb::count_vertex(Self) -> Unit
+pub fn FlowDb::declare_vertex(Self, String, text? : (String, String), shape? : String, style? : Array[String], dom_prefix? : String) -> Vertex
+pub fn FlowDb::default_interpolate(Self) -> String?
+pub fn FlowDb::default_style(Self) -> Array[String]?
+pub fn FlowDb::direction(Self) -> String?
+pub fn FlowDb::dump(Self) -> @json.Json
+pub fn FlowDb::is_sub_graph(Self, String) -> Bool
+pub fn FlowDb::lexer_hook(Self, Int32, @jison.Lexer) -> @jison.HookResult
+pub fn FlowDb::new(@config.Config) -> Self
+pub fn FlowDb::sanitize_text(Self, String) -> String
+pub fn FlowDb::set_class(Self, String, String) -> Unit
+pub fn FlowDb::set_click_event(Self, String) -> Unit
+pub fn FlowDb::set_direction(Self, String) -> Unit
+pub fn FlowDb::set_link(Self, String, String, String?) -> Unit
+pub fn FlowDb::set_title(Self, String) -> Unit
+pub fn FlowDb::set_tooltip(Self, String, String) -> Unit
+pub fn FlowDb::unsupported(Self) -> String?
+pub fn FlowDb::update_link(Self, Array[Int32?], Array[String]) -> Unit raise
+pub fn FlowDb::update_link_interpolate(Self, Array[Int32?], String) -> Unit raise FlowError
+pub fn FlowDb::vertex_counter(Self) -> Int32
+
+pub struct StyleClass {
+  id : String
+  styles : Array[String]
+  text_styles : Array[String]
+}
+
+pub(all) struct SubGraph {
+  id : String
+  nodes : Array[String]
+  mut title : String
+  classes : Array[String]
+  mut dir : String?
+  label_type : String
+  metadata : Map[String, @json.Json]
+}
+
+pub(all) struct Vertex {
+  id : String
+  dom_id : String
+  mut text : String?
+  mut label_type : String
+  mut shape : String?
+  styles : Array[String]
+  classes : Array[String]
+  mut link : String?
+  mut link_target : String?
+  mut have_callback : Bool
+  mut icon : String?
+  mut form : String?
+  mut pos : String?
+  mut img : String?
+  mut constraint : String?
+  mut asset_width : Double?
+  mut asset_height : Double?
+}
+pub fn Vertex::new(String, String) -> Self
+
+// Type aliases
+
+// Traits

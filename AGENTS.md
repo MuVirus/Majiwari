@@ -50,7 +50,7 @@ compile error, not a convention.
 | Module (directory) | Owns | May depend on |
 | --- | --- | --- |
 | `MuVirus/protocol` (`protocol/`) | Wire types, JSON codec, version and capability constants | core only |
-| `MuVirus/ports` (`ports/`) | Traits that connect `gateway/` to providers and backends | `MuVirus/protocol` |
+| `MuVirus/ports` (`ports/`) | Traits that connect `gateway/` to providers and backends, and the `ApplicationProfile` seam between the framework and the application layer | `MuVirus/protocol` |
 | `MuVirus/client` (`client/`) | Portable client core: northbound event view, outbound envelopes, `ClientState` reducer, `Transport` trait. Consumed by `web/` and future desktop shells | `MuVirus/protocol` only |
 | `MuVirus/gateway` (`gateway/`) | HTTP/WS server, session lifecycle, event routing | `MuVirus/protocol`, `MuVirus/ports`, `MuVirus/livesched` |
 | `MuVirus/livesched` (`livesched/`) | In-session realtime task scheduling: task lifecycle, permission arbitration, announcement scheduling | `MuVirus/protocol`, `MuVirus/ports` |
@@ -64,6 +64,8 @@ compile error, not a convention.
 | `MuVirus/config` (`config/`) | Config directory discovery, dotenv parsing, limit parsing | core only |
 | `MuVirus/web` (`web/`) | Browser client compiled from MoonBit to generated JS | `moonbit-community/rabbita` |
 | `MuVirus/cmd` (`cmd/`) | Executables and wiring | anything above |
+| `MuVirus/doccheck` (`doccheck/`) | Documentation checks that need the MoonBit toolchain: Mermaid diagram parsing | `moonbit-community/mermaid` (vendored), `moonbitlang/x` |
+| `moonbit-community/mermaid` (`vendor/moonbit-community/mermaid/`) | Vendored Mermaid port; a build dependency of `doccheck`, not a Majiwari layer | core + `moonbitlang/x`, `moonbit-community/yaml`, `moonbit-community/elk`, `moonbitlang/async` |
 
 Dependencies point downward. `protocol/` must not import a transport, a
 provider, or a backend. `gateway/` and `realtime/` are siblings: they never
@@ -119,6 +121,7 @@ moon fmt                       # format
 moon info                      # refresh .mbti interfaces
 moon run cmd/main              # run the gateway (cmd module)
 moonx scripts/check-docs.mbtx  # docs checks (links, fences, decisions, README pair)
+moon run doccheck              # mermaid diagram syntax check (MoonBit, vendored parser)
 ```
 
 The browser client is built separately; its JS is generated, never authored:
@@ -146,6 +149,8 @@ A change is done only when all of these hold:
   updates the affected docs and states it with a `Doc impact:` line in the
   commit body.
 - `moonx scripts/check-docs.mbtx` passes.
+- `moon run doccheck` passes when a page adds or changes a
+  diagram.
 - No new dependency without a pinned version and a one-line reason in the PR
   or an ADR under `docs/decisions/`.
 - No secrets, tokens, or real user audio in the diff.
@@ -158,13 +163,24 @@ A change is done only when all of these hold:
 - Docs layout: `docs/` root holds only the entry pair — `README.md` (human
   map) and `AGENTS.md` (agent rules). Everything else lives in a
   subdirectory: `docs/contract/` (northbound promises — the single index),
-  `docs/design/` (why the system is built this way and the verified wire
-  behavior: overview, realtime, backend, dashscope, acp), `docs/guides/`
-  (steps for one task), `docs/reference/` (look-up tables: configuration keys
-  and `glossary.md` — the only place a term is defined), `docs/decisions/`
-  (why it was decided), `docs/plan/` (what is next). No registration index
-  files; `moonx scripts/check-docs.mbtx` guards against dead links, untagged
-  code fences, broken decision status lines, and README-pair drift.
+  `docs/architecture/` (how the system is built: layers, session, scheduling,
+  upstream), `docs/measured/` (verified upstream wire facts: dashscope, acp),
+  `docs/guides/` (steps for one task), `docs/reference/` (look-up tables:
+  configuration keys and `glossary.md` — the only place a term is defined),
+  `docs/decisions/` (why it was decided), `docs/plan/` (what is next). No
+  registration index files; `moonx scripts/check-docs.mbtx` guards against dead
+  links, untagged code fences, broken decision status lines, and README-pair
+  drift.
+- `docs/architecture/` holds architecture only — no concrete interfaces, field
+  lists or endpoint shapes. `docs/measured/` holds what a live connection
+  actually returned, and is where the next adapter looks before writing code.
+- Read `docs/architecture/` before changing any module: it is the map of who
+  calls whom and where each boundary sits. A change that cannot be placed in
+  that map is a change in the wrong layer.
+- Architecture diagrams are Mermaid in ` ```mermaid ` fences (`flowchart`,
+  `sequenceDiagram`, `stateDiagram-v2`), never hand-drawn ASCII: GitHub
+  renders them, and `moon run doccheck` parses them. Quote every
+  node label; write no escaped quotes inside one.
 - One fact has one authoritative page; restate nothing, link instead. A new
   term is registered in `docs/reference/glossary.md` before it is used.
 - Docs describe current behavior. Intentions belong in `docs/plan/`.

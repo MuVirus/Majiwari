@@ -109,4 +109,4 @@
 
 ## 落地顺序
 
-顺序固定为端口 → 适配器 → 分段编排器 → 打断 → 等价行为测试；每一步的判据与清单见 [roadmap.md「基建 / 模型侧 / 语音能力」](../plan/roadmap.md#语音能力)，目标形态见 [orchestrator.md「目标语音形态：实时语音框架（ASR+TTS 实现路径）」](../plan/orchestrator.md)。
+顺序固定为端口 → 适配器 → 分段编排器 → 打断 → 等价行为测试；每一步的判据与清单见 [roadmap.md「基建 / 模型侧 / 语音能力」](../plan/roadmap.md#语音能力)，目标形态见 [orchestrator.md「目标语音形态：实时语音框架（ASR+TTS 实现路径）」](../plan/orchestrator.md#目标语音形态实时语音框架asrtts-实现路径)。

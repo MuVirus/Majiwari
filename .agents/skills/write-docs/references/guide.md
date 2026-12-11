@@ -1,7 +1,7 @@
 # Task guides
 
 `docs/guides/` serves "I want to accomplish X". Rationale links to
-`docs/design/`; promises and event tables link to `docs/contract/`.
+`docs/architecture/`; promises and event tables link to `docs/contract/`.
 
 This template is optional — a suggested shape, not an enforced rule. Use it
 when it fits the task; deviate when it does not.
@@ -12,7 +12,7 @@ when it fits the task; deviate when it does not.
   1. **适用场景**: when to use it, when not to.
   2. **前置条件**: dependencies, environment, docs to read first.
   3. **完成标准**: what the reader can observe when done. If you cannot write
-     this, it is not a task — it belongs in `docs/design/`.
+     this, it is not a task — it belongs in `docs/architecture/`.
   4. **步骤**: numbered steps; code snippets are sketches, real commands and
      paths only. Nanny-level bar: every step states what it does, the exact
      command, and the expected result (成功标志) — a reader must be able to

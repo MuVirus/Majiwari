@@ -4,7 +4,7 @@
 
 延伸阅读：
 
-- wire 行为：[../design/acp.md](../design/acp.md)
+- wire 行为：[../measured/acp.md](../measured/acp.md)
 - 配置：[../reference/configuration.md](../reference/configuration.md)
 - 客户端：[client-tasks.md](client-tasks.md)
 
@@ -38,7 +38,7 @@ opencode --version
 
 成功标志：打印出版本号（建议不低于 `2.2.5`，这是本项目验证过的版本）。
 
-Windows 说明：npm 会生成 `%APPDATA%\npm\opencode.cmd` 垫片，网关能识别并经 `cmd /c` 启动，不需要手工处理（细节见 [../design/acp.md](../design/acp.md) 的「命令解析」）。不想装进 `PATH` 时，也可以把 `MAJIWARI_ACP_COMMAND` 直接指到可执行文件，例如 `%APPDATA%\npm\node_modules\@opencode\cli\bin\opencode.exe`。其他安装方式（curl / brew）见 opencode 官方文档。
+Windows 说明：npm 会生成 `%APPDATA%\npm\opencode.cmd` 垫片，网关能识别并经 `cmd /c` 启动，不需要手工处理（细节见 [../measured/acp.md](../measured/acp.md) 的「命令解析」）。不想装进 `PATH` 时，也可以把 `MAJIWARI_ACP_COMMAND` 直接指到可执行文件，例如 `%APPDATA%\npm\node_modules\@opencode\cli\bin\opencode.exe`。其他安装方式（curl / brew）见 opencode 官方文档。
 
 ### 2. 配置 opencode 自己的模型
 
@@ -115,4 +115,4 @@ MAJIWARI_ACP_MODEL=<model-id>
 ## 下一步
 
 - 自己的客户端接入任务与权限：[client-tasks.md](client-tasks.md)
-- ACP 的消息序列、事件映射、权限翻译与已知限制：[../design/acp.md](../design/acp.md)
+- ACP 的消息序列、事件映射、权限翻译与已知限制：[../measured/acp.md](../measured/acp.md)

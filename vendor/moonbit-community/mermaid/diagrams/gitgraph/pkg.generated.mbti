@@ -1,0 +1,65 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "moonbit-community/mermaid/diagrams/gitgraph"
+
+import {
+  "moonbit-community/mermaid/config",
+  "moonbit-community/mermaid/diagram",
+  "moonbitlang/core/debug",
+  "moonbitlang/core/json",
+}
+
+// Values
+pub fn draw(GitGraph, @diagram.Context) -> Unit raise
+
+pub fn parse(String, @config.Config) -> GitGraph raise
+
+pub fn styles(@config.Config, String) -> String
+
+// Errors
+#derive(Eq, @debug.Debug)
+pub(all) suberror GitError {
+  GitError(String)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) suberror Unsupported {
+  Unsupported(String)
+}
+
+// Types and methods
+pub struct Commit {
+  id : String
+  message : String
+  seq : Int32
+  kind : CommitType
+  tags : Array[String]
+  parents : Array[String]
+  branch : String
+  custom_type : CommitType?
+  custom_id : Bool
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum CommitType {
+  Normal
+  Reverse
+  Highlight
+  Merge
+  CherryPick
+}
+
+pub struct GitGraph {
+  commits : Map[String, Commit]
+  mut direction : String
+  mut title : String
+  mut acc_title : String
+  mut acc_description : String
+  // private fields
+}
+pub fn GitGraph::branch_names(Self) -> Array[String]
+pub fn GitGraph::dump(Self) -> @json.Json
+pub fn GitGraph::set_title(Self, String) -> Unit raise Unsupported
+
+// Type aliases
+
+// Traits

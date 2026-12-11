@@ -1,0 +1,43 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "moonbit-community/mermaid/diagrams/journey"
+
+import {
+  "moonbit-community/mermaid/diagram",
+  "moonbit-community/mermaid/theme",
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub fn draw(Journey, @diagram.Context) -> Unit raise
+
+pub fn parse(String) -> Journey raise
+
+pub fn styles(@theme.Theme) -> String
+
+// Errors
+#derive(Eq, @debug.Debug)
+pub(all) suberror JourneyError {
+  JourneyError(String)
+}
+
+// Types and methods
+pub struct Journey {
+  mut title : String
+  mut acc_title : String
+  mut acc_description : String
+  tasks : Array[Task]
+  // private fields
+}
+pub fn Journey::actors(Self) -> Array[String]
+pub fn Journey::set_title(Self, String) -> Unit
+
+pub struct Task {
+  section : String
+  task : String
+  score : Double
+  people : Array[String]
+}
+
+// Type aliases
+
+// Traits

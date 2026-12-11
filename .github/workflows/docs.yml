@@ -8,6 +8,9 @@ on:
       - "README_ZH.md"
       - "AGENTS.md"
       - "scripts/check-docs.mbtx"
+      - "doccheck/**"
+      - "vendor/**"
+      - "moon.work"
       - ".github/workflows/docs.yml"
   pull_request:
     paths:
@@ -16,6 +19,9 @@ on:
       - "README_ZH.md"
       - "AGENTS.md"
       - "scripts/check-docs.mbtx"
+      - "doccheck/**"
+      - "vendor/**"
+      - "moon.work"
       - ".github/workflows/docs.yml"
   workflow_dispatch:
 
@@ -37,6 +43,10 @@ jobs:
         run: |
           moon version --all
           moon update
+          moon work sync
 
       - name: Check docs
         run: moonx scripts/check-docs.mbtx
+
+      - name: Check mermaid diagrams
+        run: moon run doccheck

@@ -1,0 +1,85 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "moonbit-community/mermaid/internal/dom"
+
+import {
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub fn css_dimension(String) -> (Double, String)?
+
+pub fn css_number_text(Double) -> String
+
+pub fn is_allowed_uri(String) -> Bool
+
+pub fn is_clobbering_name(String) -> Bool
+
+pub fn is_safe_for_xml(String) -> Bool
+
+pub fn number(Double) -> String
+
+pub fn path_length(String) -> Double
+
+pub fn placeholders_to_references(String) -> String
+
+pub fn sanitize_fragment(String) -> String raise SanitizeError
+
+pub fn sanitized_text(String) -> String
+
+pub fn serialize_declarations(String) -> String
+
+pub fn settle_references(String) -> String
+
+// Errors
+#derive(Eq, @debug.Debug)
+pub(all) suberror SanitizeError {
+  Unmodelled(String)
+}
+
+// Types and methods
+pub struct Element {
+  tag : String
+  // private fields
+}
+pub fn Element::append(Self, String) -> Self
+pub fn Element::append_child(Self, Self) -> Unit
+pub fn Element::attr(Self, String, String) -> Self
+pub fn Element::attr_number(Self, String, Double) -> Self
+pub fn Element::bbox(Self) -> Rect
+pub fn Element::child_elements(Self) -> Array[Self]
+pub fn Element::children(Self) -> ArrayView[Node]
+pub fn Element::clone_deep(Self) -> Self
+pub fn Element::descendants(Self, Array[String]) -> Array[Self]
+pub fn Element::find_by_id(Self, String) -> Self?
+pub fn Element::get_attr(Self, String) -> String?
+pub fn Element::insert_before(Self, Self, Self) -> Unit
+pub fn Element::insert_first(Self, String) -> Self
+pub fn Element::length_attr(Self, String) -> Double?
+pub fn Element::new(String) -> Self
+pub fn Element::parent(Self) -> Self?
+pub fn Element::remove(Self) -> Unit
+pub fn Element::remove_attr(Self, String) -> Self
+pub fn Element::set_inner_html(Self, String, context? : String) -> Unit
+pub fn Element::set_text_box(Self, Rect) -> Unit
+pub fn Element::style(Self, String, String) -> Self
+pub fn Element::take_first_text(Self) -> String?
+pub fn Element::text(Self, String) -> Self
+pub fn Element::text_content(Self) -> String
+pub fn Element::to_html(Self) -> String
+
+pub(all) enum Node {
+  Element(Element)
+  Text(String)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Rect {
+  x : Double
+  y : Double
+  width : Double
+  height : Double
+}
+
+// Type aliases
+
+// Traits

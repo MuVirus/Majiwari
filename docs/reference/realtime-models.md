@@ -5,7 +5,7 @@
 延伸阅读：
 
 - 判定代码与锁定测试：[dashscope.mbt](../../realtime/dashscope.mbt)、[dashscope_test.mbt](../../realtime/dashscope_test.mbt)
-- wire 事实与实测背景：[../design/dashscope.md](../design/dashscope.md)
+- wire 事实与实测背景：[../measured/dashscope.md](../measured/dashscope.md)
 - 未来工作：[../plan/roadmap.md](../plan/roadmap.md#语音)
 
 ## 三种状态
@@ -59,7 +59,7 @@
 
 `MAJIWARI_REALTIME_MODEL` 选中 3.1 flash 一类 tool-less 模型时，网关不再静默退化，而是进入纯语音模式：
 
-- **网关装配层就不注册工具**：不向 provider 传 `delegate_goal`、`get_agent_task_status`、`cancel_agent_task`、`submit_plan` 等工具，提示词换成不交办、不提工具的纯语音版本。backend 是否配置不影响这一步：即使 `backend=acp`，会话也只有语音对话。provider 的 `session.update` 丢弃 `tools` 仍是最后一道防线，不是门控的唯一实现。
+- **网关装配层就不注册工具**：不向 provider 传 `delegate_goal`、`get_agent_task_status`、`cancel_agent_task`、`submit_plan` 等工具，提示词换成不交办、不提工具的纯语音版本（提示词由应用层给出，见 [0015](../decisions/0015-framework-application-layer.md)）。backend 是否配置不影响这一步：即使 `backend=acp`，会话也只有语音对话。provider 的 `session.update` 丢弃 `tools` 仍是最后一道防线，不是门控的唯一实现。
 - **握手能力按会话实际模型过滤**：tool-less 会话不协商 `realtime.task`、`realtime.task-graph`、`realtime.plan-graph`、`realtime.permission`，因此收不到任务、目标与权限事件，UI 不会出现空转的计划与任务区。支持工具的模型可由 `session.hello.realtimeModel` 选中；tool-less 模型只能作为进程默认进入纯语音模式，不出现在可选目录，也无从经 hello 选中。
 - **健康接口可判断**：`GET /api/health` 的 `realtimeModels[]` 每项带 `supportsTools`，默认目录只收录支持工具的模型；显式配置的 tool-less 默认模型不在可选列表里，只在 `realtimeDefault.supportsTools = false` 标明，启动时日志也会打印纯语音模式。
 
@@ -74,6 +74,6 @@
 
 ## 判定位置
 
-`realtime/dashscope.mbt` 的 `resolve_model_profile` 是模型能力的唯一判定处，`session_update` 只按 profile 决定是否附带 `tools`。`cmd/` 用同一份 profile 构建健康目录、选择提示词并标注默认模型的 `supportsTools`；`gateway/` 从该目录按会话模型决定工具注册与握手能力。三条路径共用同一 profile，不会出现「provider 丢弃了工具但网关还在广告能力」的漂移。
+`realtime/dashscope.mbt` 的 `resolve_model_profile` 是模型能力的唯一判定处，`session_update` 只按 profile 决定是否附带 `tools`。`cmd/` 用同一份 profile 构建健康目录并标注默认模型的 `supportsTools`；`gateway/` 从该目录按会话模型决定工具注册与握手能力，并按这个判定向应用层要本次会话的提示词。三条路径共用同一 profile，不会出现「provider 丢弃了工具但网关还在广告能力」的漂移。
 
 tool-less 模型退化为纯语音模式已落地，见 [../plan/roadmap.md](../plan/roadmap.md#语音) 的「实时模型能力门控」。

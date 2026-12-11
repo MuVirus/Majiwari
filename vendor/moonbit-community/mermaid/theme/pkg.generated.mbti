@@ -1,0 +1,32 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "moonbit-community/mermaid/theme"
+
+import {
+  "moonbit-community/mermaid/internal/color",
+  "moonbitlang/core/json",
+}
+
+// Values
+pub fn is_theme_name(String) -> Bool
+
+pub let theme_names : Array[String]
+
+// Errors
+
+// Types and methods
+pub struct Theme {
+  // private fields
+}
+pub fn Theme::flag(Self, String) -> Bool
+pub fn Theme::from_variables(Map[String, @json.Json]) -> Self
+pub fn Theme::get(Self, String) -> @json.Json
+pub fn Theme::names(Self) -> Array[String]
+pub fn Theme::nested(Self, String, String) -> @json.Json
+pub fn Theme::new(String, overrides? : Map[String, @json.Json]) -> Self? raise @color.ColorError
+pub fn Theme::number(Self, String) -> Double?
+pub fn Theme::text(Self, String) -> String
+pub impl @json.ToJson for Theme
+
+// Type aliases
+
+// Traits

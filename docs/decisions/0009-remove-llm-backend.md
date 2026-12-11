@@ -1,6 +1,6 @@
 # 0009 — 移除 LLM backend，实验期版本策略
 
-- 状态：生效｜影响：../../AGENTS.md、../../backend/、../../cmd/main/、../../protocol/、../AGENTS.md、../contract/、../design/backend.md、../reference/configuration.md、../plan/roadmap.md、../README.md、../../README.md
+- 状态：生效｜影响：../../AGENTS.md、../../backend/、../../cmd/main/、../../protocol/、../AGENTS.md、../contract/、../architecture/upstream.md、../reference/configuration.md、../plan/roadmap.md、../README.md、../../README.md
 - 日期：2026-12-03
 - 取代：[0006-model-interface-layers.md](0006-model-interface-layers.md) 中关于 `Llm` 接口、新建 `llm/` 模块与 `backend/llm.mbt` harness 的部分；0006 的其余内容不变
 

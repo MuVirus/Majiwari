@@ -1,0 +1,15 @@
+import {
+  "moonbitlang/core/double",
+  "moonbitlang/core/string",
+  "moonbit-community/mermaid/config",
+  "moonbit-community/mermaid/diagram",
+  "moonbit-community/mermaid/internal/color",
+  "moonbit-community/mermaid/internal/d3",
+  "moonbit-community/mermaid/internal/dom",
+  "moonbit-community/mermaid/internal/jison",
+  "moonbit-community/mermaid/internal/jsregex",
+  "moonbit-community/mermaid/internal/rendering",
+  "moonbit-community/mermaid/theme",
+}
+
+warnings = "-implicit_impl_as_method"

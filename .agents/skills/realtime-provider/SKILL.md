@@ -10,7 +10,7 @@ events map to normalized events.
 
 ## 1. Read the boundary first
 
-- `docs/design/` — why provider details stop at the adapter.
+- `docs/architecture/` — why provider details stop at the adapter.
 - `docs/contract/` — normalized server events you may emit.
 - The reference implementation for the target provider: the reference
   project's `server/src/voice/providers/` directory (see
@@ -65,7 +65,7 @@ it.
 - Keepalive: record ping/pong or heartbeat requirements and timeouts.
 - Auth: read from config/env; never log the key or full URL with query token.
 
-Write the verified facts to `docs/design/<provider>.md` once a live
+Write the verified facts to `docs/measured/<provider>.md` once a live
 connection succeeds. That page is the reference for the next adapter.
 
 ## 5. Error mapping
@@ -94,6 +94,6 @@ and a human-readable message without secrets.
 - [ ] Provider JSON never escapes `realtime/`.
 - [ ] New provider has a capability entry if it enables new behavior.
 - [ ] `docs/contract/` unchanged unless the normalized surface changed.
-- [ ] `docs/design/<provider>.md` records the verified wire facts.
+- [ ] `docs/measured/<provider>.md` records the verified wire facts.
 - [ ] Adapter closes the upstream connection on client disconnect.
 - [ ] `moon check --target native` and `moon test --target native` pass.

@@ -1,0 +1,32 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "moonbit-community/mermaid/diagrams/kanban"
+
+import {
+  "moonbit-community/mermaid/config",
+  "moonbit-community/mermaid/diagram",
+  "moonbit-community/mermaid/theme",
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub fn draw(KanbanDb, @diagram.Context) -> Unit raise
+
+pub fn parse(String, @config.Config) -> KanbanDb raise
+
+pub fn styles(@theme.Theme) -> String raise KanbanError
+
+// Errors
+#derive(Eq, @debug.Debug)
+pub(all) suberror KanbanError {
+  Invalid(String)
+  Unsupported(String)
+}
+
+// Types and methods
+pub struct KanbanDb {
+  // private fields
+}
+
+// Type aliases
+
+// Traits

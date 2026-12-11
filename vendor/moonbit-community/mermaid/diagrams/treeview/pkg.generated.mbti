@@ -1,0 +1,49 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "moonbit-community/mermaid/diagrams/treeview"
+
+import {
+  "moonbit-community/mermaid/diagram",
+  "moonbit-community/mermaid/theme",
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub fn draw(TreeView, @diagram.Context) -> Unit raise
+
+pub fn parse(String) -> TreeView raise
+
+pub fn styles(@theme.Theme) -> String
+
+// Errors
+#derive(Eq, @debug.Debug)
+pub(all) suberror TreeViewError {
+  TreeViewError(String)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) suberror Unsupported {
+  Unsupported(String)
+}
+
+// Types and methods
+pub struct Node {
+  id : Int32
+  level : Int32
+  name : String
+  directory : Bool
+  icon : String?
+  css_class : String?
+  description : String?
+  children : Array[Node]
+}
+
+pub struct TreeView {
+  root : Node
+  mut acc_title : String
+  mut acc_description : String
+  // private fields
+}
+
+// Type aliases
+
+// Traits

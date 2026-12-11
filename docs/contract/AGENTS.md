@@ -9,7 +9,7 @@
 
 ## 目录用途
 
-这里回答「客户端能依赖什么」：版本与能力协商、端点与握手、事件形状、错误码，以及明确不在契约内的内容。内部包名、上游原始 JSON、日志格式都不写在这里；配置键去 [../reference/configuration.md](../reference/configuration.md)，设计理由去 [../design/](../design/)。
+这里回答「客户端能依赖什么」：版本与能力协商、端点与握手、事件形状、错误码，以及明确不在契约内的内容。内部包名、上游原始 JSON、日志格式都不写在这里；配置键去 [../reference/configuration.md](../reference/configuration.md)，设计理由去 [../architecture/](../architecture/)。
 
 ## 承诺页模板
 

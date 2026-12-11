@@ -1,0 +1,37 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "moonbit-community/mermaid/diagrams/sequence"
+
+import {
+  "moonbit-community/mermaid/config",
+  "moonbit-community/mermaid/diagram",
+  "moonbit-community/mermaid/theme",
+  "moonbitlang/core/debug",
+  "moonbitlang/core/json",
+}
+
+// Values
+pub fn draw(SequenceDb, @diagram.Context) -> Unit raise SequenceError
+
+pub fn parse(String, @config.Config) -> SequenceDb raise
+
+pub fn styles(@theme.Theme, String) -> String
+
+// Errors
+#derive(Eq, @debug.Debug)
+pub(all) suberror SequenceError {
+  SequenceError(String)
+}
+
+// Types and methods
+pub struct SequenceDb {
+  mut title : String
+  mut acc_title : String
+  mut acc_description : String
+  // private fields
+}
+pub fn SequenceDb::dump(Self) -> @json.Json
+pub fn SequenceDb::set_title(Self, String) -> Unit
+
+// Type aliases
+
+// Traits

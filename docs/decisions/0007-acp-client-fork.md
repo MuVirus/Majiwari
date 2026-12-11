@@ -1,6 +1,6 @@
 # 0007 — ACP 客户端：fork colmugx/acp，按 agent 用 profile 扩展
 
-- 状态：生效｜影响：../../backend/、../../acp/、../design/acp.md
+- 状态：生效｜影响：../../backend/、../../acp/、../measured/acp.md
 - 日期：2026-12-03
 - 参考：colmugx/acp 0.3.0（Apache-2.0）、moonbitstack/moonacp 0.2.2（Apache-2.0）、ACP 协议版本 1，以及 Zed 的 agent 配置模型（一个客户端，agent 由 command / args / env 描述）
 

@@ -1,0 +1,39 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "moonbit-community/mermaid/diagrams/c4"
+
+import {
+  "moonbit-community/mermaid/config",
+  "moonbit-community/mermaid/diagram",
+  "moonbitlang/core/debug",
+  "moonbitlang/core/json",
+}
+
+// Values
+pub fn draw(C4Db, @diagram.Context) -> Unit raise
+
+pub fn parse(String, @config.Config) -> C4Db raise
+
+pub fn styles(@config.Config) -> String raise Unsupported
+
+// Errors
+#derive(Eq, @debug.Debug)
+pub(all) suberror C4Error {
+  C4Error(String)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) suberror Unsupported {
+  Unsupported(String)
+}
+
+// Types and methods
+pub struct C4Db {
+  mut title : String
+  mut acc_description : String
+  // private fields
+}
+pub fn C4Db::dump(Self) -> @json.Json
+
+// Type aliases
+
+// Traits

@@ -1,0 +1,35 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "moonbit-community/mermaid/diagrams/usecase"
+
+import {
+  "moonbit-community/mermaid/config",
+  "moonbit-community/mermaid/diagram",
+  "moonbitlang/core/debug",
+  "moonbitlang/core/json",
+}
+
+// Values
+pub fn draw(UsecaseDb, @diagram.Context) -> Unit raise UsecaseError
+
+pub fn parse(String, @config.Config) -> UsecaseDb raise UsecaseError
+
+pub fn styles(@config.Config) -> String
+
+// Errors
+#derive(Eq, @debug.Debug)
+pub(all) suberror UsecaseError {
+  Invalid(String)
+  Unsupported(String)
+}
+
+// Types and methods
+pub struct UsecaseDb {
+  mut acc_title : String
+  mut acc_description : String
+  // private fields
+}
+pub fn UsecaseDb::dump(Self) -> @json.Json raise UsecaseError
+
+// Type aliases
+
+// Traits

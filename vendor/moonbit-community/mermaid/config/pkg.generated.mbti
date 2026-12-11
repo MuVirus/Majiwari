@@ -1,0 +1,42 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "moonbit-community/mermaid/config"
+
+import {
+  "moonbit-community/mermaid/theme",
+  "moonbitlang/core/debug",
+  "moonbitlang/core/json",
+}
+
+// Values
+pub fn assign_with_depth(@json.Json, @json.Json, depth? : Int32) -> @json.Json
+
+pub fn diagram_config_key(String) -> String
+
+pub fn evaluate(@json.Json) -> Bool
+
+pub fn sanitize_css(String) -> String
+
+pub fn sanitize_directive(@json.Json) -> @json.Json
+
+// Errors
+#derive(Eq, @debug.Debug)
+pub(all) suberror ConfigError {
+  InvalidColor(String)
+}
+
+// Types and methods
+pub struct Config {
+  // private fields
+}
+pub fn Config::flag(Self, String) -> Bool
+pub fn Config::get(Self, String) -> @json.Json
+pub fn Config::new(site? : @json.Json, directive? : @json.Json, diagram_type? : String) -> Self raise ConfigError
+pub fn Config::number(Self, String) -> Double?
+pub fn Config::text(Self, String) -> String?
+pub fn Config::theme(Self) -> @theme.Theme
+pub fn Config::user_defined(Self, String) -> @json.Json
+pub impl @json.ToJson for Config
+
+// Type aliases
+
+// Traits

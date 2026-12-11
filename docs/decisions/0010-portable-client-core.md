@@ -1,6 +1,6 @@
 # 0010 — 可移植客户端核心：一个协议实现，两个外壳
 
-- 状态：生效｜影响：../../AGENTS.md、../../client/、../../protocol/、../../web/、../design/architecture.md
+- 状态：生效｜影响：../../AGENTS.md、../../client/、../../protocol/、../../web/、../architecture/layers.md
 - 日期：2026-12-03
 - 相关：[0005-rabbita-web-client.md](0005-rabbita-web-client.md)、[0001-native-first.md](0001-native-first.md)
 

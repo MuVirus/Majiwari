@@ -1,0 +1,32 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "moonbit-community/mermaid/internal/swimlane"
+
+import {
+  "moonbit-community/mermaid/internal/swimlane/layering",
+  "moonbit-community/mermaid/internal/swimlane/model",
+  "moonbitlang/core/debug",
+  "moonbitlang/core/json",
+}
+
+// Values
+pub fn layout_capture(@json.Json, after_step? : (String, @model.Layout) -> Unit) -> @model.Layout raise @layering.LayeringError
+
+pub fn layout_direction(@model.Layout) -> String
+
+pub fn post_process(@model.Layout, String, after_step? : (String) -> Unit) -> Unit
+
+pub fn run_core(@model.Layout, after_step? : (String) -> Unit) -> String raise @layering.LayeringError
+
+pub fn run_step(@model.Layout, String, String) -> Unit raise UnknownStep
+
+// Errors
+#derive(@debug.Debug)
+pub(all) suberror UnknownStep {
+  UnknownStep(String)
+}
+
+// Types and methods
+
+// Type aliases
+
+// Traits

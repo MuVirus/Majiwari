@@ -1,6 +1,6 @@
 # Roadmap
 
-**写法**：`[x]` 已实现、`[ ]` 未实现；每项写清「为什么是它」和做完的判据，判据不满足就不算完成，不设日期。条目怎么归章见 [README.md](README.md)（当前为基建、交互形态、livesched 会话调度内核、运行防护四章）；打包分发、日志形态、桌面壳这类外围事项有真实使用需求再进这张表。术语见 [../reference/glossary.md](../reference/glossary.md)。
+**写法**：`[x]` 已实现、`[ ]` 未实现；每项写清「为什么是它」和做完的判据，判据不满足就不算完成，不设日期。条目怎么归章见 [README.md](README.md)（当前为基建、框架与应用分层、交互形态、livesched 会话调度内核、运行防护五章）；打包分发、日志形态、桌面壳这类外围事项有真实使用需求再进这张表。术语见 [../reference/glossary.md](../reference/glossary.md)。
 
 **目标**：实时交互 agent 网关：交互形态（文本与实时语音已通；图像、音视频流与手语识别在下面）在北向各有能力 ID，进入会话调度器 livesched 前归一成同一套语义事件；livesched 是这个内核的模块名，按主编排 agent 的目标角色设计——接收目标、拆成任务、驱动子 agent、跟踪状态与上下文、仲裁权限。一个网关同时承载多个会话，每会话绑定一个上游，来源与播放端由客户端决定。
 
@@ -10,14 +10,14 @@
 
 ### 执行侧
 
-这一组是 agent 的执行侧：与模型侧的能力接口不同，这里管的是任务如何交给子 agent 执行，而不是模型能力本身。`BackendPort` 是任务执行适配器：把上游决策转成对子 agent 的调用，职责覆盖 submit / cancel / tool / permission / next_event；定义在 [ports/backend.mbt](../../ports/backend.mbt)，术语见 [../reference/glossary.md](../reference/glossary.md)。接入细节见 [../design/backend.md](../design/backend.md) 与 [../design/acp.md](../design/acp.md)。
+这一组是 agent 的执行侧：与模型侧的能力接口不同，这里管的是任务如何交给子 agent 执行，而不是模型能力本身。`BackendPort` 是任务执行适配器：把上游决策转成对子 agent 的调用，职责覆盖 submit / cancel / tool / permission / next_event；定义在 [ports/backend.mbt](../../ports/backend.mbt)，术语见 [../reference/glossary.md](../reference/glossary.md)。接入细节见 [../architecture/upstream.md](../architecture/upstream.md) 与 [../measured/acp.md](../measured/acp.md)。
 
 #### 执行通路
 
 这一组是接通的 ACP 执行通路：由 ACP 启动子 agent，并按会话选定后端或降级。
 
-- [x] *ACP 执行器*: 通过 ACP 启动子 agent 执行真实任务，agent 工作目录按会话指定（cwd），内置 profile 与接入方式见 [../design/acp.md](../design/acp.md)。
-- [x] *后端选择与降级*: 未设置默认后端时选 `acp`，没有可用 agent 时降级为 `none`（语音-only），见 [../design/backend.md](../design/backend.md)。
+- [x] *ACP 执行器*: 通过 ACP 启动子 agent 执行真实任务，agent 工作目录按会话指定（cwd），内置 profile 与接入方式见 [../measured/acp.md](../measured/acp.md)。
+- [x] *后端选择与降级*: 未设置默认后端时选 `acp`，没有可用 agent 时降级为 `none`（语音-only），见 [../architecture/upstream.md](../architecture/upstream.md)。
 
 #### 多 agent 适配
 
@@ -35,12 +35,17 @@
 
 #### 语音能力
 
-这一组收口模型侧的语音能力：ASR/TTS 分段管线与实时 Voice 接口。
+这一组收口模型侧的语音能力：实时语音框架（ASR/TTS 实现路径）与实时 Voice 接口；前者仍是实时语音框架，三段流式级联，不是离线批处理。
 
-- [ ] *`Asr` 与 `Tts` 接口*: 云端 ASR/TTS 适配器，打通「ASR → 文本生成 → TTS」分段管线。
-  - [ ] `ports/asr.mbt` / `ports/tts.mbt` 定义接口
-  - [ ] 新建 `asr/` / `tts/` 适配器模块
-  - 判据：一条音频经 ASR 转写、文本生成、TTS 合成回音频。
+- [ ] *实时语音框架（ASR+TTS 实现路径）*: 把语音入口换成 ASR → 文本模型（`LlmPort`）→ TTS 的三段流式级联，实时模型不再是默认语音路径；这是实时语音框架的实现路径，不是离线语音处理。
+  - [x] `ports/asr.mbt` / `ports/tts.mbt` 定义接口: ASR 覆盖流式识别、时间戳与置信度，区分是否有 partial / 增量输出；TTS 约定合成输出的采样率与编码格式。已落地：`ports/capability.mbt` 声明能力域（模态、流式与增量、VAD 归属、时间戳粒度、中间转写、工具、是否可打断、输入输出音频格式），`ports/asr.mbt` 与 `ports/tts.mbt` 定义 `AsrPort` 与 `TtsPort`，型号与厂商名不进端口。能力域的取值见 [0014](../decisions/0014-segmented-asr-tts-voice.md)。
+  - [ ] `asr/` / `tts/` 适配器: 先接云端，沿用厂商中立风格；端点、key 与 model 由配置决定，模块名与常量不写死厂商。端口行为测试放这里：`ports` 只有 trait 里的 `async fn` 声明、没有具体 async 函数，MoonBit 不给这个包链异步运行时，`async test` 在 `ports/` 不可用。
+  - [ ] 分段编排器: 音频入 → ASR 局部/最终转写（partial 逐行替换）→ 文本模型（复用 `LlmPort` 与已装配的 chat completions 客户端，流式 token 边到边交给 TTS）→ TTS 音频出、按分句播放；对齐现有 `ServerEvent` 与工具的语义事件，不改北向 wire。
+  - [ ] 语音行为等价: VAD/端点检测、barge-in 打断（停 ASR 在途、取消文本在途、停 TTS 在播并清队列）、工具调用与结果、计划就绪注入、progress/result 播报、取消不播报、终态补发、双转写去重逐项对齐现有行为。
+  - 判据：一条中文语音经 ASR → 文本模型 → TTS 回到音频；有 partial 转写、回复边生成边播、打断硬要求立即生效、三段延迟（ASR 尾点 + 文本首 token + TTS 首帧）可观测；等价清单每一项与现有行为一致；实时模型不再是默认语音路径。禁止以「等 ASR 最终转写 → 等文本全文 → 再整段合成」的批处理为验收目标。
+  - 为什么：实时语音模型 token 成本高且 tool-less 模型跑不了编排；音频只按 ASR/TTS 计费、思考走便宜文本模型，成本随轮次增长更慢，实时性目标不变。文本侧上下文可裁剪或摘要，但摘要仍是未完成项，见 [next-steps.md「播报成本与上下文治理」](next-steps.md#其次)。
+  - 已知缺口：谁做 VAD（已定：第一版用 ASR 服务端 VAD，本地 VAD 只留能力声明）；流式 ASR 与文本模型的首字延迟如何叠加；TTS 分句与播放排队（官方有 `server_commit` 与 `commit` 两种模式，归属待定）；打断时如何取消 ASR / 文本 / TTS 三段在途请求并丢弃迟到转写（上游协议没有「取消在途」事件，断开重连还是本地丢弃待定）；是否保留 Voice 接口作为可选路径。
+  - 对应 [next-steps.md「实时语音框架（ASR+TTS 实现路径）」](next-steps.md#最优先) 与 [orchestrator.md「目标语音形态：实时语音框架（ASR+TTS 实现路径）」](orchestrator.md#目标语音形态实时语音框架asrtts-实现路径)。
 
 - [ ] *`Voice` 接口*: 把实时语音收成一个能力接口，现在叫 `RealtimeProvider`，需要迁移。
   - [ ] `ports/voice.mbt` 定义 `Voice`
@@ -67,15 +72,32 @@
   - [ ] 新建 `vision/` 适配器
   - 判据：客户端发送图像后模型能看见并回应。
 
+## 框架与应用分层
+
+这一组回答框架层与应用层的分界：机制留在框架，产品面留在应用层。接缝是 `ports/` 里的 `ApplicationProfile`，实现住在 `app/`，由 `cmd/` 注入；决定见 [0015](../decisions/0015-framework-application-layer.md)，进程里的位置见 [../architecture/layers.md](../architecture/layers.md)。
+
+- [x] *工具面、回执与人设上移*: 工具名、工具描述、受理回执措辞与系统提示词从框架层上移到应用层；网关按能力路由，不再按工具名分支。
+  - [x] `ports/profile.mbt` 定义 `ApplicationProfile`：工具表、按名字找能力、回执措辞、系统提示词
+  - [x] `app/` 模块给出标准应用：默认人设、五项能力、受理措辞
+  - [x] 网关按 `TaskTool` 路由；参数 schema 仍归框架，工具名与描述归应用
+  - [x] `cmd/` 装配并注入；`MAJIWARI_INSTRUCTIONS` 变成应用层的提示词覆盖项，只覆盖工具可用会话
+  - 判据：换一套工具名或改一句回执措辞不动框架代码；框架层不 import 应用层；北向 wire、能力协商与既有事件形状不变。均已满足，见 `app/profile_test.mbt` 与 `gateway/server_wbtest.mbt`。
+  - 为什么：工具名、措辞与人设都是产品面，藏在机制里等于把框架写死成一个应用。
+- [ ] *播报措辞上移*: livesched 里的结果播报、进展播报、计划就绪提示与任务状态口播改成带类型的公告，措辞由应用层给。
+  - [ ] `Announcement` 从自由文本改成带类型的公告
+  - [ ] 措辞端口放在 `ports/`，由 `app/` 实现
+  - 判据：改一句播报措辞不动 livesched 的调度逻辑；progress / result / plan 三类的语义差别由类型保证，不再靠文案约定。
+  - 为什么：与工具面同源的问题。progress 与 result 现在靠文案里的「这是进展，不是完成」区分，换一次措辞就可能把进展说成结果。
+
 ## 交互形态
 
-用户以何种模态进入同一会话，形态归一为语义事件：文本、实时语音、图像、音视频流与手语共用同一套会话与事件模型，livesched 不区分一句话来自哪种形态，见 [../design/README.md](../design/README.md) 的形态无关条目。每项的 ADR 前置条件与判据写在各自条目的子列表里，语义通道的定义见 [../reference/glossary.md](../reference/glossary.md)。
+用户以何种模态进入同一会话，形态归一为语义事件：文本、实时语音、图像、音视频流与手语共用同一套会话与事件模型，livesched 不区分一句话来自哪种形态，见 [../architecture/README.md](../architecture/README.md) 的形态无关条目。每项的 ADR 前置条件与判据写在各自条目的子列表里，语义通道的定义见 [../reference/glossary.md](../reference/glossary.md)。
 
 ### 语音
 
-这一组是已经跑通的核心链路：把麦克风音频送进上游，再把回复播出来。权威 wire 行为与设计理由分别见 [../design/dashscope.md](../design/dashscope.md) 与 [../design/workflows.md](../design/workflows.md)。第二个 Voice 适配器见[基建·模型侧](#模型侧)，不在这里重复。
+这一组是已经跑通的核心链路：把麦克风音频送进上游，再把回复播出来。权威 wire 行为与设计理由分别见 [../measured/dashscope.md](../measured/dashscope.md) 与 [../architecture/session.md](../architecture/session.md)。第二个 Voice 适配器见[基建·模型侧](#模型侧)，不在这里重复。
 
-- [x] *实时回路*: 16 kHz 上行 / 24 kHz 下行、服务端 VAD 与打断，DashScope Realtime，权威描述见 [../design/dashscope.md](../design/dashscope.md)。
+- [x] *实时回路*: 16 kHz 上行 / 24 kHz 下行、服务端 VAD 与打断，DashScope Realtime，权威描述见 [../measured/dashscope.md](../measured/dashscope.md)。
 - [x] *语音侧规划闭环*: 规划就绪后模型能收到通知，状态查询读出当前步与剩余步，进展播报不冒充结果；缺口与优先级见 [next-steps.md](next-steps.md#最优先)。
   - [x] *计划就绪注入*: 计划从「规划中」转「已规划」时给模型一次可见通知。
   - [x] *状态查询选当前目标*: 无 id 时优先当前活跃目标，返回当前步与剩余步。
@@ -129,21 +151,21 @@
 
 ## livesched 会话调度内核
 
-会话调度器 livesched（`MuVirus/livesched`），术语见 [../reference/glossary.md](../reference/glossary.md) 的 livesched 词条；它是「主编排 agent」这个目标角色的当前承载模块。它负责队列、执行、任务状态与上下文、权限仲裁、播报调度，永不作 agent runtime；模型推理与工具执行留在上游。拆分设计见 [../design/livesched.md](../design/livesched.md)，逐步的流程拆解见 [../design/workflows.md](../design/workflows.md)。
+会话调度器 livesched（`MuVirus/livesched`），术语见 [../reference/glossary.md](../reference/glossary.md) 的 livesched 词条；它是「主编排 agent」这个目标角色的当前承载模块。它负责队列、执行、任务状态与上下文、权限仲裁、播报调度，永不作 agent runtime；模型推理与工具执行留在上游。拆分设计见 [../architecture/scheduling.md](../architecture/scheduling.md)，逐步的流程拆解见 [../architecture/session.md](../architecture/session.md)。
 
 ### 已通能力
 
 这一组是 livesched 已跑通的能力：北向契约、后台任务与权限流。
 
 - [x] *北向契约*: 北向 wire 契约 `v0.8.0` —— 握手、能力协商、任务与权限事件、错误码、重连，全部由测试锁定；按会话选择实时模型、音色与 ACP 模型，`task.updated` 携带目标、依赖与结果引用，见 [../contract/](../contract/)。
-- [x] *后台任务*: `delegate_task` 委派、受理即口头确认、进度合并推送、结果另起一轮播报、语音查询与取消，见 [../design/workflows.md](../design/workflows.md)。
+- [x] *后台任务*: `delegate_task` 委派、受理即口头确认、进度合并推送、结果另起一轮播报、语音查询与取消，见 [../architecture/session.md](../architecture/session.md)。
 - [x] *权限流*: `permission.request` / `permission.resolved`、四种决定、超时按拒绝处理、审计，见 [../contract/](../contract/) 的「权限请求」。
 
 ### 编排器演进
 
 这一组覆盖 livesched 的拆包独立与向主编排 agent 的演进。
 
-- [x] *livesched 独立成模块*: 把任务生命周期、权限仲裁、播报调度拆成只依赖 `protocol/` 与 `ports/` 的独立单元，模块名 `MuVirus/livesched`，传输壳留 `gateway/`，设计见 [../design/livesched.md](../design/livesched.md)。
+- [x] *livesched 独立成模块*: 把任务生命周期、权限仲裁、播报调度拆成只依赖 `protocol/` 与 `ports/` 的独立单元，模块名 `MuVirus/livesched`，传输壳留 `gateway/`，设计见 [../architecture/scheduling.md](../architecture/scheduling.md)。
   - [x] 抽出任务生命周期
   - [x] 抽出权限仲裁
   - [x] 抽出播报与任务事件调度
@@ -158,15 +180,15 @@
   - [x] *文本模型异步规划*: 默认由后台文本模型经中立 `LlmPort` 产出 Plan，单步与多步由规划器决定，实时模型只调用 `delegate_goal`；设计见 [0013](../decisions/0013-async-text-planner.md) 与 [orchestrator.md](orchestrator.md)。
     - 判据：`delegate_goal` 立即受理并进入 `planning`；简单目标产出单步 Plan、复杂目标产出多步 Plan，实时模型不参与判断；规划成功走整图受理；超时、失败或未配置文本模型时退化为单步任务，用户不必重说。
     - 为什么：实时模型出 Plan 把 token 成本与首句延迟绑在对话回路上；让实时模型选单步/多步，则等于把拆解换个名字留在回路里。
-  - [x] *按任务路由到多个子 agent*: `gateway/routing.mbt` 的 `RoutingBackend` 门面按 `task_id` 把后端调用送到目标 agent 的独立子进程；`submit_plan` 步骤与规划器 `PlanStep` 可带可选 `target`，网关受理时登记路由，门控、注入、取消与结果照旧。目标只能是已公布的 agent profile id，未知 id 或超过 `MAJIWARI_MAX_BACKENDS`（默认 4）降级到默认后端；`target` 不进北向 wire。设计见 [../design/backend.md](../design/backend.md) 与 [../design/livesched.md](../design/livesched.md)。
+  - [x] *按任务路由到多个子 agent*: `gateway/routing.mbt` 的 `RoutingBackend` 门面按 `task_id` 把后端调用送到目标 agent 的独立子进程；`submit_plan` 步骤与规划器 `PlanStep` 可带可选 `target`，网关受理时登记路由，门控、注入、取消与结果照旧。目标只能是已公布的 agent profile id，未知 id 或超过 `MAJIWARI_MAX_BACKENDS`（默认 4）降级到默认后端；`target` 不进北向 wire。设计见 [../architecture/upstream.md](../architecture/upstream.md) 与 [../architecture/scheduling.md](../architecture/scheduling.md)。
   - 为什么：依赖图、门控、注入、状态暴露、规划者端口、默认文本模型规划、目标大纲与按任务路由都已落地；`target` 从预留形状变成可用的内部路由字段。
-  - 判据：一个目标能拆出两个有依赖的任务并正确收尾；状态与上下文有可查询入口；只跑单任务时行为与今天一致；两个不同目标落不同子进程且不串事件，关闭时全部回收；`next_event` 抢在后台 `submit` 前也能命中目标后端并结束；两个目标同发 `"p-1"` 时权限分别投到正确进程且都结算；未知/超限/建后端失败/关闭后登记都写带 task id、target、原因的服务端日志；任务终态与答复后即清路由，不等 `close()`。均已满足，见 [../design/backend.md](../design/backend.md) 与 [../design/acp.md](../design/acp.md) 的测试说明。
+  - 判据：一个目标能拆出两个有依赖的任务并正确收尾；状态与上下文有可查询入口；只跑单任务时行为与今天一致；两个不同目标落不同子进程且不串事件，关闭时全部回收；`next_event` 抢在后台 `submit` 前也能命中目标后端并结束；两个目标同发 `"p-1"` 时权限分别投到正确进程且都结算；未知/超限/建后端失败/关闭后登记都写带 task id、target、原因的服务端日志；任务终态与答复后即清路由，不等 `close()`。均已满足，见 [../architecture/upstream.md](../architecture/upstream.md) 与 [../measured/acp.md](../measured/acp.md) 的测试说明。
   - 已知限制：同一会话只有一个后台规划泵，规划串行；后到的目标在 `planning` 排队，等前一个目标规划结束或被取消后才开始。每个会话的额外后端数受 `MAJIWARI_MAX_BACKENDS` 限制。
 
 - [x] *取消保留现场*: graceful = 请求停止后短收尾（由 agent 异步完成，网关不等），forced = 立即封存现场；取消后保留过程与最后结果，并能回答做到哪、留下什么。真正按需 kill 另议，不宣称已杀进程。
   - 判据：取消后状态查询能读出已完成步骤、剩余步骤与残留；graceful 与 forced 在记录上可区分；cancelled 记录在会话内有上限并可随断线清理；取消不产生播报。
   - 为什么：取消先标 `cancelled`，再用空 text/step 覆盖并拒绝后续更新，ACP 只发 `session/cancel` 不杀进程，也没有归档，用户问「做到哪、留下什么」时无现场可读。
-  - 现状：取消保留取消瞬间的 text/step 快照并从 goal/plan 推导摘要写进 `text`（不改 wire）；两种模式都只发 `session/cancel`、封存现场、不等收尾窗口、不接受迟到补写，forced 在摘要标注残留未知且不关闭会话后端，后续任务可执行；内部分辨 `cancel_mode`，状态查询读摘要与已完成/剩余步骤，cancelled 归档按显式上限淘汰且随 `TaskStore` 在断线时清理；规划中、级联与 `all` 取消同样写摘要，取消不播报、只由状态查询读出。实现见 [../design/livesched.md](../design/livesched.md) 与 [../design/workflows.md](../design/workflows.md)。
+  - 现状：取消保留取消瞬间的 text/step 快照并从 goal/plan 推导摘要写进 `text`（不改 wire）；两种模式都只发 `session/cancel`、封存现场、不等收尾窗口、不接受迟到补写，forced 在摘要标注残留未知且不关闭会话后端，后续任务可执行；内部分辨 `cancel_mode`，状态查询读摘要与已完成/剩余步骤，cancelled 归档按显式上限淘汰且随 `TaskStore` 在断线时清理；规划中、级联与 `all` 取消同样写摘要，取消不播报、只由状态查询读出。实现见 [../architecture/scheduling.md](../architecture/scheduling.md) 与 [../architecture/session.md](../architecture/session.md)。
   - 另议：ACP 没有「杀单个 task」的通知，真正按需 kill 子进程或单任务强杀不在本次实现内；`force` 只表示立即封存，不是销毁进程。
 
 ## 运行防护

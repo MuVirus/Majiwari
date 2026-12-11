@@ -1,0 +1,11 @@
+import {
+  "moonbit-community/mermaid/internal/jsregex",
+  "moonbitlang/core/double",
+  "moonbit-community/mermaid/internal/jsmath",
+  "moonbitlang/core/cmp",
+  "moonbitlang/core/string",
+  "moonbit-community/mermaid/internal/dom",
+  "moonbit-community/mermaid/internal/jsdate",
+}
+
+warnings = "-implicit_impl_as_method"

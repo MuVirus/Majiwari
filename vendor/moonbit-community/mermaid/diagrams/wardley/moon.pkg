@@ -1,0 +1,11 @@
+import {
+  "moonbit-community/mermaid/diagram",
+  "moonbit-community/mermaid/internal/dom",
+  "moonbit-community/mermaid/internal/font",
+  "moonbit-community/mermaid/internal/jsmath",
+  "moonbit-community/mermaid/internal/langium",
+  "moonbitlang/core/double",
+  "moonbitlang/core/string",
+}
+
+warnings = "-implicit_impl_as_method"

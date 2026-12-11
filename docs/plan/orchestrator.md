@@ -6,6 +6,16 @@
 
 主 agent 自身要补的是四件事：目标归属、依赖门控、结果注入、状态暴露；规划与调度分开——规划由上游规划者经端口产生，调度由 livesched 执行。这条分工决定后面的字段与状态机，也决定哪些能力不在本期。
 
+## 目标语音形态：实时语音框架（ASR+TTS 实现路径）
+
+目标态下语音入口由 ASR → 文本模型 → TTS 三段流式级联组成，实时语音模型从默认语音路径降为可选；这是实时语音框架的实现路径，不是离线语音处理，实时性目标不变；这是目标形态，不是今天的现状。三段边到边传：ASR 流式出 partial / final 转写 → 文本模型流式出 token 与工具调用 → TTS 流式出音频按分句播放，回复不等全文，任一段都可被同一轮打断取消。
+
+进 livesched 的语义事件不变：ASR 转写与语音转写同级进入，归一成同一套语义事件，livesched 不区分一句话来自麦克风还是文本，也不为语音改调度路径。模型侧把原来的 Voice 一段换成三段流式级联，文本模型复用已有的中立 `LlmPort`（见[文本模型适配](#文本模型适配端口中立端点是配置)），与后台规划共用同一套 chat completions 客户端与配置；落地时在 `LlmPort` 上补流式 token、工具调用参数与取消句柄，不另设对话端口，规划路径不变。
+
+三段各自的可替换端口与适配器、语义事件对齐、成本来源与开放问题见 [roadmap.md「基建 / 模型侧 / 语音能力」](roadmap.md#语音能力) 与 [next-steps.md「实时语音框架（ASR+TTS 实现路径）」](next-steps.md#最优先)，这里不复述落地清单。
+
+判据：一条中文语音有 partial 转写，回复边生成边播，打断立即停 ASR 在途、文本在途与 TTS 在播并清播放队列，三段延迟（ASR 尾点 / 文本首 token / TTS 首帧）可观测；不以「等 ASR 最终转写 → 等文本全文 → 再整段合成」的批处理为验收目标。
+
 ## 规划归属：上游出依赖图，livesched 只校验和执行
 
 规划由上游规划者产生依赖图（DAG，有向无环图），livesched 只校验并执行它，永不作 planner，也不作 agent runtime。
@@ -223,23 +233,30 @@ ticker 的进展与最终结果共用 `send_background_result`，注入时统一
 
 依赖不是串行等待，而是状态机里的一个 `blocked` 前态：前置没到终态，任务不进待运行队列。
 
-```text
-blocked ──前置全部 completed──▶ queued ──有空闲 runner──▶ running ──▶ completed / failed
-   │                              │                         │
-   │ 任一前置 failed 或 cancelled  │ 取消                     │ 取消
-   ▼                              ▼                         ▼
-cancelled ◀───────────────────────┴─────────────────────────┘
+```mermaid
+stateDiagram-v2
+  [*] --> blocked
+  blocked --> queued: 前置全部 completed
+  blocked --> cancelled: 任一前置 failed 或 cancelled
+  queued --> running: 有空闲 runner
+  queued --> cancelled: 取消
+  running --> completed
+  running --> failed
+  running --> cancelled: 取消
+  completed --> [*]
+  failed --> [*]
+  cancelled --> [*]
 ```
 
 前置全部 `completed` 才把任务从 `blocked` 提升为 `queued`；任一前置进入 `failed` 或 `cancelled`，它的所有直接与间接下游从 `blocked` 直接进 `cancelled`，不再执行。已经 `running` 的任务不因兄弟分支失败而回滚，按自己的终态收尾。
 
-门控按并发设计，不按串行设计。当前默认同时运行 2 个任务（`gateway/health.mbt` 的 `default_max_running_tasks`），提升到 `queued` 的任务由空闲的 runner（执行任务的协程）取走，两条互不依赖的分支可以同时 `running`。`blocked` 任务不占 runner，只有转为 `queued` 才进入待运行队列，因此不会提前消耗并发名额；门控只回答「依赖是否满足」，并发上限仍由 runner 数量决定。用户主动取消后的现场保留、graceful 与强制销毁的区分不在门控范围内，见 [roadmap.md](roadmap.md#编排器演进) 的「取消保留现场与销毁队列」；级联取消仍只回答依赖是否还成立。
+门控按并发设计，不按串行设计。当前默认同时运行 2 个任务（`gateway/health.mbt` 的 `default_max_running_tasks`），提升到 `queued` 的任务由空闲的 runner（执行任务的协程）取走，两条互不依赖的分支可以同时 `running`。`blocked` 任务不占 runner，只有转为 `queued` 才进入待运行队列，因此不会提前消耗并发名额；门控只回答「依赖是否满足」，并发上限仍由 runner 数量决定。用户主动取消后的现场保留、graceful 与强制销毁的区分不在门控范围内，见 [roadmap.md](roadmap.md#编排器演进) 的「取消保留现场」；级联取消仍只回答依赖是否还成立。
 
 ## 结果注入：下游起跑前写入上游结论
 
 ACP（见[术语表](../reference/glossary.md)）子任务之间互不可见，上游结果必须由 livesched 在下游起跑前显式写进它的 instruction。
 
-一个任务一个 ACP session，会话历史不跨任务共享（见 [backend.md](../design/backend.md) 与术语表「子 agent」词条）。即使两个任务落在同一个子 agent 进程里，下游也看不到上游说过什么、改过哪些文件；「它应该知道」在 ACP 里不成立。
+一个任务一个 ACP session，会话历史不跨任务共享（见 [backend.md](../architecture/upstream.md) 与术语表「子 agent」词条）。即使两个任务落在同一个子 agent 进程里，下游也看不到上游说过什么、改过哪些文件；「它应该知道」在 ACP 里不成立。
 
 注入发生在 `blocked` 转 `queued` 之后、`submit` 之前，由 livesched 从同一张任务表读取上游 `text` 的结论摘要，并带上 `task:<task_id>` 结果引用，格式化成下游 instruction 的一部分。只注入三类东西：上游任务的 `task_id`、completed 的结论摘要、结果引用 `task:<task_id>`（不是文件产物或改动清单）。不注入流式增量、工具调用细节、权限对话和原始日志——它们不稳定、无界，会把下游 instruction 撑爆；也不注入其他并行分支的结果，避免任务之间形成隐式耦合。
 
@@ -261,7 +278,7 @@ ACP（见[术语表](../reference/glossary.md)）子任务之间互不可见，�
 
 编排本身只到目标、依赖、门控与结果注入，规划经端口外置；路由属于网关，Decision 不进这一层。
 
-按任务路由的多子 agent 已经落地（见 [backend.md](../design/backend.md) 的「按任务路由」）：`PlanStep`、`TaskRecord` 与 `TaskJob` 带可选 `target`，`submit_plan` 步骤可指定 agent profile id；网关受理时把 `task_id → target` 登记到 `RoutingBackend`，由门面按 task id、request id 把 `submit` / `next_event` / `cancel` / `respond_permission` 送到对应进程。默认目标仍是会话原有的单后端，行为不变；未知 profile 或超过 `MAJIWARI_MAX_BACKENDS` 的目标降级到默认后端。livesched 只携带 `target`，不路由、不认识子进程；target 不进北向 wire。
+按任务路由的多子 agent 已经落地（见 [backend.md](../architecture/upstream.md) 的「按任务路由」）：`PlanStep`、`TaskRecord` 与 `TaskJob` 带可选 `target`，`submit_plan` 步骤可指定 agent profile id；网关受理时把 `task_id → target` 登记到 `RoutingBackend`，由门面按 task id、request id 把 `submit` / `next_event` / `cancel` / `respond_permission` 送到对应进程。默认目标仍是会话原有的单后端，行为不变；未知 profile 或超过 `MAJIWARI_MAX_BACKENDS` 的目标降级到默认后端。livesched 只携带 `target`，不路由、不认识子进程；target 不进北向 wire。
 
 `Decision` 接口（模型侧的高频小判断，见 [roadmap.md](roadmap.md) 的「决策与视觉」）仍不在本期。livesched 将来可以经 `ports/` 消费它，但目标编排不依赖它，也不把「判断该不该放行」交给模型；放行规则只由依赖与并发决定。
 

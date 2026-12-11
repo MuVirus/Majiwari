@@ -1,0 +1,6 @@
+import {
+  "moonbit-community/mermaid/diagram",
+  "moonbit-community/mermaid/internal/langium",
+}
+
+warnings = "-implicit_impl_as_method"

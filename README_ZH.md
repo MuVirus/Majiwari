@@ -101,7 +101,7 @@ moon run cmd/main --target native
 - agent 的批准请求出现在权限面板，四种决定；超时未回答按拒绝处理。
 
 细节见 [docs/guides/client-tasks.md](docs/guides/client-tasks.md) 与
-[docs/design/acp.md](docs/design/acp.md)。
+[docs/measured/acp.md](docs/measured/acp.md)。
 
 ### 冒烟工具
 
@@ -145,13 +145,15 @@ moon run cmd/dashscope-smoke --target native
 | [文档索引](docs/README.md) | 阅读路径与文档地图 |
 | [跑起来](docs/guides/getting-started.md) | 从克隆仓库到完成一次对话 |
 | [网关契约](docs/contract/) | 客户端唯一可以依赖的承诺 |
-| [设计](docs/design/) | 为什么这样建 |
+| [架构](docs/architecture/) | 怎么搭的：分层、一个会话、调度、上游接入 |
+| [实测事实](docs/measured/) | 真实连上去收到的东西 |
 | [术语表](docs/reference/glossary.md) | 每个术语的人话定义 |
 | [配置查阅表](docs/reference/configuration.md) | 每个 `MAJIWARI_*` 键与默认值 |
 | [计划](docs/plan/) | 功能路线图与下一步 |
 
 `moonx scripts/check-docs.mbtx` 校验链接、代码块语言、决策状态行与根 README
 配对，pre-commit 和 CI 都会运行。
+`moon run doccheck` 解析文档里每一张 Mermaid 图，图写坏了就报错。
 
 > `docs/` 中文优先。根 README 是中英对照对：`README.md`（英文，权威版本）
 > 与 `README_ZH.md`（中文）；两边在同一次改动里同步修改。

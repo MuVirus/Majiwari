@@ -6,6 +6,7 @@ members = [
   "./client",
   "./cmd",
   "./config",
+  "./doccheck",
   "./gateway",
   "./livesched",
   "./llm",
@@ -13,5 +14,6 @@ members = [
   "./ports",
   "./protocol",
   "./realtime",
+  "./vendor/moonbit-community/mermaid",
   "./web",
 ]

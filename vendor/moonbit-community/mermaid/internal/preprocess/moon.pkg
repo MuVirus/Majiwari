@@ -1,0 +1,8 @@
+import {
+  "moonbit-community/mermaid/config",
+  "moonbit-community/mermaid/internal/jsregex",
+  "moonbit-community/yaml",
+  "moonbitlang/core/json",
+}
+
+warnings = "-implicit_impl_as_method"

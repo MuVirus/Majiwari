@@ -1,6 +1,6 @@
 # 0002 — `ports/` 作为 gateway 与 provider 之间的接缝
 
-状态：生效｜影响：../design/、../contract/
+状态：生效｜影响：../architecture/、../contract/
 
 ## 背景
 

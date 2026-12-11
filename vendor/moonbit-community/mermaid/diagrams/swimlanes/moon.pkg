@@ -1,0 +1,6 @@
+import {
+  "moonbit-community/mermaid/theme",
+  "moonbit-community/mermaid/diagrams/flowchart",
+}
+
+warnings = "-implicit_impl_as_method"

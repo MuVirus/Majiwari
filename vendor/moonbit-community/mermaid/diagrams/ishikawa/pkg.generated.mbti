@@ -1,0 +1,36 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "moonbit-community/mermaid/diagrams/ishikawa"
+
+import {
+  "moonbit-community/mermaid/diagram",
+  "moonbit-community/mermaid/theme",
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub fn draw(Ishikawa, @diagram.Context) -> Unit raise Unsupported
+
+pub fn parse(String) -> Ishikawa raise
+
+pub fn styles(@theme.Theme) -> String
+
+// Errors
+#derive(Eq, @debug.Debug)
+pub(all) suberror Unsupported {
+  Unsupported(String)
+}
+
+// Types and methods
+pub struct Ishikawa {
+  mut root : Node?
+  // private fields
+}
+
+pub struct Node {
+  text : String
+  children : Array[Node]
+}
+
+// Type aliases
+
+// Traits

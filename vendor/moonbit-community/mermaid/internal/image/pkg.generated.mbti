@@ -1,0 +1,27 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "moonbit-community/mermaid/internal/image"
+
+import {
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub const UNDECODABLE_MESSAGE : String = "The source image cannot be decoded."
+
+pub fn data_url_size(String) -> Decoded?
+
+pub fn natural_size(Bytes, mime? : String) -> Decoded
+
+// Errors
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) enum Decoded {
+  Size(Int32, Int32)
+  Undecodable
+  Unknown(String)
+}
+
+// Type aliases
+
+// Traits

@@ -1,0 +1,38 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "moonbit-community/mermaid/diagrams/block"
+
+import {
+  "moonbit-community/mermaid/config",
+  "moonbit-community/mermaid/diagram",
+  "moonbit-community/mermaid/theme",
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub fn draw(BlockDb, @diagram.Context) -> Unit raise
+
+pub fn parse(String, @config.Config) -> BlockDb raise
+
+pub fn styles(@theme.Theme, String, String) -> String
+
+// Errors
+#derive(Eq, @debug.Debug)
+pub(all) suberror BlockError {
+  BlockError(String)
+}
+
+// Types and methods
+pub struct BlockDb {
+  classes : Map[String, ClassDef]
+  // private fields
+}
+
+pub struct ClassDef {
+  id : String
+  styles : Array[String]
+  text_styles : Array[String]
+}
+
+// Type aliases
+
+// Traits

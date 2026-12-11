@@ -1,0 +1,28 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "moonbit-community/mermaid"
+
+import {
+  "moonbit-community/mermaid/diagram",
+  "moonbitlang/core/debug",
+  "moonbitlang/core/json",
+}
+
+// Values
+pub fn render(String, id? : String, config? : @json.Json, now? : Double, page? : @diagram.Page, image_loader? : (String) -> Bytes?) -> String raise MermaidError
+
+// Errors
+#derive(Eq, @debug.Debug)
+pub(all) suberror MermaidError {
+  UnknownDiagram(String)
+  Syntax(String)
+  Config(String)
+  Unsupported(String)
+  Render(String)
+}
+pub impl Show for MermaidError
+
+// Types and methods
+
+// Type aliases
+
+// Traits

@@ -9,7 +9,7 @@
 
 ## 目录用途
 
-这里回答「为什么这么定」：文件名用 `NNNN-slug.md`，编号从 0001 连续递增。状态行与影响路径由 `moonx scripts/check-docs.mbtx` 校验；当前行为写进 [../design/](../design/)，下一步写进 [../plan/roadmap.md](../plan/roadmap.md)。
+这里回答「为什么这么定」：文件名用 `NNNN-slug.md`，编号从 0001 连续递增。状态行与影响路径由 `moonx scripts/check-docs.mbtx` 校验；当前行为写进 [../architecture/](../architecture/)，下一步写进 [../plan/roadmap.md](../plan/roadmap.md)。
 
 ## ADR 模板
 

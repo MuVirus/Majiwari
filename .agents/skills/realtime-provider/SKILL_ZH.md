@@ -11,7 +11,7 @@ description: 新增或修改 Majiwari 的 realtime 音频/视频 provider 适配
 
 ## 1. 先读边界
 
-- `docs/design/` —— 为什么 provider 细节止步于适配器。
+- `docs/architecture/` —— 为什么 provider 细节止步于适配器。
 - `docs/contract/` —— 允许发出的归一化服务端事件。
 - 目标 provider 的参考实现：参考项目的 `server/src/voice/providers/` 目录（见 `docs/reference/sources.md`）。
 
@@ -56,7 +56,7 @@ events(session) -> normalized event stream
 - 保活：记录 ping/pong 或心跳要求与超时。
 - 鉴权：从配置/环境变量读取；绝不记录 key 或带 query token 的完整 URL。
 
-实测连接成功后，把已验证的事实写进 `docs/design/<provider>.md`。那一页是下一个适配器的参考。
+实测连接成功后，把已验证的事实写进 `docs/measured/<provider>.md`。那一页是下一个适配器的参考。
 
 ## 5. 错误映射
 
@@ -82,6 +82,6 @@ events(session) -> normalized event stream
 - [ ] provider JSON 永不出 `realtime/`。
 - [ ] 新 provider 若启用新行为，加能力条目。
 - [ ] 归一化面没变就不动 `docs/contract/`。
-- [ ] `docs/design/<provider>.md` 记录了已验证的 wire 事实。
+- [ ] `docs/measured/<provider>.md` 记录了已验证的 wire 事实。
 - [ ] 客户端断开时适配器关闭上游连接。
 - [ ] `moon check --target native` 和 `moon test --target native` 通过。

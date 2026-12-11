@@ -11,7 +11,7 @@
 
 ## 目录用途
 
-这里回答「某个键是什么意思」「某个术语怎么定义」：配置键与默认值、术语的唯一定义、设计来源。术语只在 [glossary.md](glossary.md) 定义一次，配置只在 [configuration.md](configuration.md) 列一次；设计理由链接到 [../design/](../design/)，承诺链接到 [../contract/](../contract/)。
+这里回答「某个键是什么意思」「某个术语怎么定义」：配置键与默认值、术语的唯一定义、设计来源。术语只在 [glossary.md](glossary.md) 定义一次，配置只在 [configuration.md](configuration.md) 列一次；设计理由链接到 [../architecture/](../architecture/)，承诺链接到 [../contract/](../contract/)。
 
 ## 查阅表模板
 

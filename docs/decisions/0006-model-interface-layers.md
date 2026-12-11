@@ -1,6 +1,6 @@
 # 0006 — 模型接口分层：能力接口、适配器与 harness 分离
 
-- 状态：生效｜影响：../../ports/、../../realtime/、../../backend/、../design/README.md、../reference/glossary.md
+- 状态：生效｜影响：../../ports/、../../realtime/、../../backend/、../architecture/README.md、../reference/glossary.md
 - 日期：2026-12-02
 - 参考：Shinsekai（https://github.com/RachelForster/Shinsekai；适配器与编解码分离、按模态拆分 adapter/registry/manager，只取思路；其许可证为 PolyForm Strict，不复制任何代码）、Vercel AI SDK 的 `LanguageModel`、`mizchi/llm` 的 `Provider` trait 形状，以及 TypeSafe Jev 的判定模型
 
