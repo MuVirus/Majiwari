@@ -2,7 +2,7 @@
 
 来源：[livekit/agents](https://github.com/livekit/agents)（Apache-2.0，实时语音 agent 框架）。本地浅克隆在 `reference/livekit-agents/`。
 
-下表的路径相对 `reference/livekit-agents/livekit-agents/livekit/agents/`。
+下面各小节的路径相对 `reference/livekit-agents/livekit-agents/livekit/agents/`。
 
 延伸阅读：
 
@@ -10,12 +10,29 @@
 - 三段管线的决策：[../../decisions/0014-segmented-asr-tts-voice.md](../../decisions/0014-segmented-asr-tts-voice.md)
 - 工具面归应用层的决策：[../../decisions/0015-framework-application-layer.md](../../decisions/0015-framework-application-layer.md)
 
-| 文件 | 这段负责什么 | 为什么看它 |
-| --- | --- | --- |
-| `voice/generation.py` | LLM 推理、TTS 推理、音频转发各成一段独立异步任务；工具执行另走一路 | 正是本项目要的分段形态：边生成边播，首句延迟单独计时 |
-| `voice/speech_handle.py` | 一次播报的句柄：中断、允许打断开关、播放完成等待 | 打断是附着在一次播报上的状态，不是会话上的一个布尔标志 |
-| `voice/agent_session.py` | 会话容器：STT / LLM / TTS 的装配与事件出口 | 会话只负责接线，模型与工具的具体实现挂在外面 |
-| `llm/delegation.py` | 委派事件、委派结果上报、「这轮该不该委派」的判定器 | 要不要委派比委派之后做什么更早，也更独立 |
+## voice/generation.py
+
+LLM 推理、TTS 推理、音频转发各成一段独立异步任务；工具执行另走一路。
+
+为什么看它：正是本项目要的分段形态——边生成边播，首句延迟单独计时，而不是等全文再合成。
+
+## voice/speech_handle.py
+
+一次播报的句柄：中断、允许打断开关、播放完成等待。
+
+为什么看它：打断是附着在一次播报上的状态，不是会话上的一个布尔标志。
+
+## voice/agent_session.py
+
+会话容器：STT / LLM / TTS 的装配与事件出口。
+
+为什么看它：会话只负责接线，模型与工具的具体实现挂在外面。
+
+## llm/delegation.py
+
+委派事件、委派结果上报，以及「这轮该不该委派」的判定器。
+
+为什么看它：要不要委派比委派之后做什么更早，也更独立。
 
 ## 两处细节值得抄
 
