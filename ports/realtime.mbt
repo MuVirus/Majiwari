@@ -50,6 +50,14 @@ pub(open) trait RealtimeProvider {
   /// Cancel the in-flight response and discard buffered input.
   async fn interrupt(Self) -> Unit
 
+  /// Launch any background pumps this provider needs inside `group`.
+  ///
+  /// Pull-based providers need no hook and keep the default no-op. A provider
+  /// that owns pumps (for example the segmented pipeline) starts them here so
+  /// they belong to the session task group and stop when it ends or the
+  /// provider closes.
+  fn start(Self, @async.TaskGroup) -> Unit = _
+
   /// Close the upstream connection. Safe to call more than once.
   async fn close(Self) -> Unit
 
@@ -92,4 +100,17 @@ pub(open) trait RealtimeProvider {
 
   /// Sample rate the upstream produces for client playback.
   fn output_sample_rate(Self) -> Int32
+
+  /// What this session reads and writes, and how it behaves.
+  ///
+  /// Declared in the same capability domain as `AsrPort` and `TtsPort`, so the
+  /// core can compare a realtime model with a segmented pipeline without
+  /// knowing the vendor.
+  fn capability(Self) -> Capability
+}
+
+///|
+/// Default: no background pumps to start.
+impl RealtimeProvider with fn start(_self, _group) {
+  ()
 }

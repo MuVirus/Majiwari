@@ -58,5 +58,5 @@ pub(open) trait TtsPort {
   async fn next_event(Self) -> TtsEvent?
 
   /// What this session reads and writes.
-  fn capability(Self) -> ModelCapability
+  fn capability(Self) -> Capability
 }

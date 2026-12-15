@@ -149,7 +149,7 @@
 
 ### 并发与准入
 
-`MAJIWARI_MAX_SESSIONS` 控制同一进程的并发会话数，默认 `16`。每个会话占用一个上游连接；使用 ACP backend 时还会占用一个 agent 子进程。名额在 `session.hello` 通过校验后占用，直到连接关闭。达到上限后，新的连接仍可建立，但发送 `session.hello` 后会收到 `error`（`code = "session_limit"`，`retryable = true`）然后关闭，不会创建会话。已有会话不受影响；一个会话关闭后才释放名额。
+`MAJIWARI_MAX_SESSIONS` 控制同一进程的并发会话数，默认 `16`。每个会话占用归自己独占的上游连接，不与其他会话共享；使用 ACP backend 时还会占用一个 agent 子进程。名额在 `session.hello` 通过校验后占用，直到连接关闭。达到上限后，新的连接仍可建立，但发送 `session.hello` 后会收到 `error`（`code = "session_limit"`，`retryable = true`）然后关闭，不会创建会话。已有会话不受影响；一个会话关闭后才释放名额。
 
 客户端应用指数退避重试，不要忙轮询。
 
@@ -400,9 +400,9 @@ ACP agent profile 决定启动哪个 agent、用什么命令与模型。选择�
 - 不可恢复的错误（如 `provider_auth_failed`）`retryable = false`，客户端不应重试。
 - 网关不做透明重放：重连是一条新连接、新会话、新 `sessionId`，之前的未播放音频和未完成回复都会丢失。
 - 客户端自行 `session.close` 或主动断开时，服务端不保证发出 `error`。
-- 网关保证一个 WS 连接对应一个上游连接；客户端断开时上游连接必须关闭。
+- 网关为一个 WS 连接建立的上游连接只归该连接独占使用，不与其他会话或客户端共享；客户端断开时，这些上游连接必须关闭。
 
-以上四条由 `gateway/integration_test.mbt` 锁定（上游关闭、客户端关闭、打断顺序）。
+以上承诺由 `gateway/integration_test.mbt` 锁定（上游关闭、客户端关闭、打断顺序）。
 
 ## 音频约定
 

@@ -1,0 +1,80 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "MuVirus/segmented"
+
+import {
+  "MuVirus/outputs",
+  "MuVirus/ports",
+  "MuVirus/presentation",
+  "moonbitlang/core/async",
+  "moonbitlang/core/async/aqueue",
+  "moonbitlang/core/ref",
+}
+
+// Values
+
+// Errors
+
+// Types and methods
+pub(all) struct SegmentedConfig {
+  session_id : String
+  instructions : String
+  tools : Array[@ports.LlmTool]
+  model : String?
+  language : String?
+}
+pub fn SegmentedConfig::new(session_id~ : String, instructions? : String, tools? : Array[@ports.LlmTool], model? : String?, language? : String?) -> Self
+
+pub struct SegmentedProvider {
+  session_id : String
+  instructions : String
+  tools : Array[@ports.LlmTool]
+  model : String?
+  language : String?
+  asr : &@ports.AsrPort
+  llm : &@ports.LlmPort
+  tts : &@ports.TtsPort
+  presenter : @presentation.OutputPresenter
+  tts_part : @outputs.TtsOutputPart
+  text_part : @outputs.StreamingTextOutputPart
+  events : @aqueue.Queue[@ports.RealtimeEvent?]
+  turn_requests : @aqueue.Queue[TurnRequest?]
+  lock : @async.Mutex
+  turns : @ref.Ref[Array[@ports.LlmTurn]]
+  generation : @ref.Ref[Int64]
+  asr_epoch : @ref.Ref[Int64]
+  active_stream : @ref.Ref[&@ports.LlmStreamPort?]
+  current_stream_id : @ref.Ref[String]
+  pending_tts : @ref.Ref[Int32]
+  tool_call_names : @ref.Ref[Map[String, String]]
+  pending_tool_calls : @ref.Ref[Map[String, String]]
+  turn_seq : @ref.Ref[Int64]
+  started : @ref.Ref[Bool]
+  closed : @ref.Ref[Bool]
+  asr_pump : @ref.Ref[@async.Task[Unit]?]
+  tts_pump : @ref.Ref[@async.Task[Unit]?]
+  conversation_pump : @ref.Ref[@async.Task[Unit]?]
+}
+pub fn SegmentedProvider::capability(Self) -> @ports.Capability
+pub async fn SegmentedProvider::close(Self) -> Unit
+pub async fn SegmentedProvider::inject_context(Self, String) -> Unit
+pub fn SegmentedProvider::input_sample_rate(Self) -> Int32
+pub async fn SegmentedProvider::interrupt(Self) -> Unit
+pub fn SegmentedProvider::new(&@ports.AsrPort, &@ports.LlmPort, &@ports.TtsPort, SegmentedConfig) -> Self
+pub async fn SegmentedProvider::next_event(Self) -> @ports.RealtimeEvent?
+pub fn SegmentedProvider::output_sample_rate(Self) -> Int32
+pub async fn SegmentedProvider::send_audio(Self, String) -> Unit
+pub async fn SegmentedProvider::send_background_result(Self, String) -> Unit
+pub async fn SegmentedProvider::send_text(Self, String) -> Unit
+pub async fn SegmentedProvider::send_tool_result(Self, String, String, Bool) -> Unit
+pub fn SegmentedProvider::start(Self, @async.TaskGroup) -> Unit
+pub impl @ports.RealtimeProvider for SegmentedProvider
+
+pub(all) struct TurnRequest {
+  generation : Int64
+  content : String?
+  survive_interrupt : Bool
+}
+
+// Type aliases
+
+// Traits

@@ -1,17 +1,23 @@
 ///|
 /// A live pipeline stage streams incrementally and can be interrupted.
 test "a live pipeline stage streams incrementally and can be interrupted" {
-  let capability = @ports.ModelCapability::{
+  let capability = @ports.Capability::{
+    direction: @ports.Direction::Duplex,
     modality: @ports.Modality::Voice,
     streaming: { enabled: true, incremental: true, },
-    interim_results: true,
-    vad_owner: @ports.VadOwner::Server,
-    vad_preset: Some("server_vad"),
-    timestamps: @ports.TimestampGranularity::NoTimestamps,
     tools: false,
     interruptible: true,
     input_format: None,
     output_format: None,
+    interim_results: true,
+    vad_owner: @ports.VadOwner::Server,
+    vad_preset: Some("server_vad"),
+    timestamps: @ports.TimestampGranularity::NoTimestamps,
+    cumulative_replace: false,
+    supports_subtitles: false,
+    output_shape: @ports.OutputShape::FreeText,
+    supports_annotations: false,
+    renderable: false,
   }
   assert_true(capability.supports_live_pipeline())
 }
@@ -19,17 +25,23 @@ test "a live pipeline stage streams incrementally and can be interrupted" {
 ///|
 /// A model that cannot be interrupted cannot be a stage of the live pipeline.
 test "a model that cannot be interrupted is not a live pipeline stage" {
-  let capability = @ports.ModelCapability::{
+  let capability = @ports.Capability::{
+    direction: @ports.Direction::Duplex,
     modality: @ports.Modality::Voice,
     streaming: { enabled: true, incremental: true, },
-    interim_results: true,
-    vad_owner: @ports.VadOwner::Server,
-    vad_preset: Some("server_vad"),
-    timestamps: @ports.TimestampGranularity::NoTimestamps,
     tools: false,
     interruptible: false,
     input_format: None,
     output_format: None,
+    interim_results: true,
+    vad_owner: @ports.VadOwner::Server,
+    vad_preset: Some("server_vad"),
+    timestamps: @ports.TimestampGranularity::NoTimestamps,
+    cumulative_replace: false,
+    supports_subtitles: false,
+    output_shape: @ports.OutputShape::FreeText,
+    supports_annotations: false,
+    renderable: false,
   }
   assert_false(capability.supports_live_pipeline())
 }
@@ -38,17 +50,23 @@ test "a model that cannot be interrupted is not a live pipeline stage" {
 /// A model that answers one request at a time cannot be a stage of the live
 /// pipeline.
 test "a model that answers one request at a time is not a live pipeline stage" {
-  let capability = @ports.ModelCapability::{
+  let capability = @ports.Capability::{
+    direction: @ports.Direction::Duplex,
     modality: @ports.Modality::Text,
     streaming: { enabled: false, incremental: false, },
-    interim_results: false,
-    vad_owner: @ports.VadOwner::NoVad,
-    vad_preset: None,
-    timestamps: @ports.TimestampGranularity::NoTimestamps,
     tools: true,
     interruptible: true,
     input_format: None,
     output_format: None,
+    interim_results: false,
+    vad_owner: @ports.VadOwner::NoVad,
+    vad_preset: None,
+    timestamps: @ports.TimestampGranularity::NoTimestamps,
+    cumulative_replace: false,
+    supports_subtitles: false,
+    output_shape: @ports.OutputShape::FreeText,
+    supports_annotations: false,
+    renderable: false,
   }
   assert_false(capability.supports_live_pipeline())
 }

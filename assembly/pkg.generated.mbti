@@ -1,0 +1,101 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "MuVirus/assembly"
+
+import {
+  "MuVirus/ports",
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub fn assemble(Array[@ports.Capability]) -> AssemblyOutcome
+
+pub fn plan_output(Array[@ports.Capability], OutputDemand) -> OutputAssembly
+
+// Errors
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) enum AssemblyOutcome {
+  Direct(@ports.Capability)
+  Segmented(SegmentedAssembly)
+  Unassemblable(Array[Deficit])
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Deficit {
+  MissingAudioInput
+  MissingDialogue
+  MissingAudioOutput
+  MissingVad
+  MissingOutputForm(PresentationForm)
+  PartNotLive(PartRole, LiveGap)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum LiveGap {
+  NotStreaming
+  NotIncremental
+  NotInterruptible
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum OutputAssembly {
+  Planned(OutputPlan)
+  Unassignable(Array[Deficit])
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct OutputAssignment {
+  form : PresentationForm
+  part : @ports.Capability
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct OutputDemand {
+  forms : Array[PresentationForm]
+  shape : @ports.OutputShape
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct OutputPlan {
+  assignments : Array[OutputAssignment]
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum PartRole {
+  AudioInput
+  Dialogue
+  AudioOutput
+  Vad
+  Output
+  Presentation
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum PresentationForm {
+  Voice
+  Text
+  Subtitles
+  Annotations
+}
+
+#derive(Eq, @debug.Debug)
+type RolePick
+
+#derive(Eq, @debug.Debug)
+pub(all) struct SegmentedAssembly {
+  audio_input : @ports.Capability
+  dialogue : @ports.Capability
+  audio_output : @ports.Capability
+  vad : VadSource
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum VadSource {
+  ProvidedByInput
+  Standalone(@ports.Capability)
+}
+
+// Type aliases
+
+// Traits

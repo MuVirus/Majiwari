@@ -19,6 +19,8 @@ pub let dashscope_default_turn_detection : String
 
 pub let dashscope_input_sample_rate : Int32
 
+pub fn dashscope_model_capability(String) -> @ports.Capability
+
 pub fn dashscope_model_profiles() -> Array[ModelProfile]
 
 pub let dashscope_output_sample_rate : Int32
@@ -95,6 +97,7 @@ pub struct DashScopeSession {
   send_lock : @async.Mutex
   // private fields
 }
+pub fn DashScopeSession::capability(Self) -> @ports.Capability
 pub async fn DashScopeSession::close(Self) -> Unit
 pub async fn DashScopeSession::inject_context(Self, String) -> Unit raise ProviderError
 pub fn DashScopeSession::input_sample_rate(Self) -> Int32

@@ -1,0 +1,17 @@
+import {
+  "moonbitlang/core/async",
+  "moonbitlang/core/encoding/base64",
+  "MuVirus/asr",
+  "MuVirus/config",
+  "MuVirus/llm",
+  "MuVirus/ports",
+  "MuVirus/protocol",
+  "MuVirus/segmented",
+  "MuVirus/tts",
+}
+
+pkgtype(kind: "executable")
+
+options(
+  "allow-experimental-packages": [ "moonbitlang/core/async" ],
+)

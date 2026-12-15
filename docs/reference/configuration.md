@@ -23,7 +23,7 @@
 
 ## 键参考
 
-除 `DASHSCOPE_API_KEY` 外所有键都有默认值，不配置也能对话。`LLM_*` 是可选键，缺失只关闭后台规划，不阻止启动。
+除 `DASHSCOPE_API_KEY` 外所有键都有默认值，不配置也能对话。`LLM_*` 是可选键，缺失只关闭后台规划，不阻止启动；`VOICE_PIPELINE=segmented` 时必须配置 `LLM_BASE_URL` 与 `LLM_MODEL`，否则分段部件缺少对话角色，打开会话返回 `provider_unavailable`。
 
 ### DashScope 与实时模型
 
@@ -38,6 +38,19 @@
 `MAJIWARI_INSTRUCTIONS` 的默认值要求模型：跟随用户语言回答；把实际动作委派给 `delegate_goal` 而不是假装完成；受理时只说明目标已受理，并按工具回执说明是正在规划还是直接执行；用 `get_agent_task_status` 回答进度追问、用 `cancel_agent_task` 响应停止请求。覆盖它时会失去这些行为（包括跟随用户语言），自定义提示词需要自己重申；系统不会自动把语言规则注入自定义文本。
 
 提示词归应用层所有（见 [0015](../decisions/0015-framework-application-layer.md)）：网关只判断本次会话的模型能不能用工具，不能用工具的会话始终用内置的纯语音提示词——那份提示词里不许出现工具或委派字样，`MAJIWARI_INSTRUCTIONS` 覆盖不到它。
+
+### 语音管线
+
+`VOICE_PIPELINE` 决定部署的语音上游实现。默认（未设置或 `auto`）优先评估分段部件：ASR、文本模型与 TTS 组成分段管线时选分段；分段部件不全时回退到实时模型（实时模型可用时走实时模型）。因此未配置 `LLM_*` 时 `auto` 仍可沿实时模型启动。显式 `realtime` 或 `segmented` 强制选择对应路径，但仍经装配器校验该路径成立；不成立时打开会话返回 `provider_unavailable`，消息列出缺失的部件或能力。分段管线复用 `DASHSCOPE_API_KEY` 打开 ASR 与 TTS，对话、工具调用与后台规划共用同一套 `LLM_*` 配置；切换是部署级选择，不新增北向事件或能力 ID。分段管线下 `session.hello.realtimeModel` 与 `session.hello.realtimeVoice` 不生效，模型与音色分别来自 `LLM_MODEL` 与 `TTS_VOICE`。分段分支在打开上游连接前还会用输出装配校验语音、文字与字幕输出部件都能呈现回复。
+
+| 键 | 默认值 | 含义 |
+| --- | --- | --- |
+| `VOICE_PIPELINE` | `auto` | 语音管线：未设置或 `auto` 能分段则选分段、否则回退实时；`realtime` 强制实时模型；`segmented` 强制 ASR → 文本模型 → TTS 分段管线。显式值经装配器校验，其他值拒绝启动 |
+| `ASR_MODEL` | `qwen3-asr-flash-realtime` | 分段管线的流式 ASR 模型 |
+| `ASR_ENDPOINT` | `wss://dashscope.aliyuncs.com/api-ws/v1/realtime` | 分段管线的 ASR WebSocket 地址 |
+| `TTS_MODEL` | `qwen3-tts-flash-realtime` | 分段管线的流式 TTS 模型 |
+| `TTS_ENDPOINT` | `wss://dashscope.aliyuncs.com/api-ws/v1/realtime` | 分段管线的 TTS WebSocket 地址 |
+| `TTS_VOICE` | `Cherry` | 分段管线的 TTS 音色 |
 
 ### 文本模型（后台规划）
 
@@ -57,7 +70,7 @@
 | --- | --- | --- |
 | `MAJIWARI_BIND` | `127.0.0.1:8787` | 监听地址。只监听回环地址时不需要鉴权也能保证本地访问 |
 | `MAJIWARI_WEB_ROOT` | `web/dist` | 静态文件目录，相对启动目录解释 |
-| `MAJIWARI_MAX_SESSIONS` | `16` | 并发会话上限。每个会话占用一个上游连接 |
+| `MAJIWARI_MAX_SESSIONS` | `16` | 并发会话上限。每个会话占用自己的上游连接（可多于一条） |
 | `MAJIWARI_MAX_TASKS` | `4` | 每个会话排队中的 `delegate_task` 上限，超限时新任务立即返回错误 |
 | `MAJIWARI_TASK_MAX_RUNNING` | `2` | 单会话同时执行的任务数，上限 8 |
 | `MAJIWARI_TASK_PROGRESS_SECONDS` | `60` | 长任务的语音进展播报间隔（秒）；`0` 关闭播报，任务结果始终播报 |
@@ -89,6 +102,9 @@ ACP 会话的生命周期、权限请求和目录校验见 [../measured/acp.md](
 | --- | --- | --- |
 | 实时模型 | `MAJIWARI_REALTIME_MODEL` | `session.hello.realtimeModel` |
 | 实时音色 | `MAJIWARI_REALTIME_VOICE` | `session.hello.realtimeVoice` |
+| 语音管线 | `VOICE_PIPELINE` | 无 |
+| 分段 ASR 型号与地址 | `ASR_MODEL` / `ASR_ENDPOINT` | 无 |
+| 分段 TTS 型号、地址与音色 | `TTS_MODEL` / `TTS_ENDPOINT` / `TTS_VOICE` | 无 |
 | ACP 模型 | `MAJIWARI_ACP_MODEL` | `session.hello.acpModel` |
 | ACP agent | `MAJIWARI_ACP_AGENT` | `session.hello.agent` |
 | ACP 工作目录 | `MAJIWARI_ACP_CWD` | `session.hello.workspace` |
@@ -114,6 +130,7 @@ ACP 会话的生命周期、权限请求和目录校验见 [../measured/acp.md](
 | `MAJIWARI_TASK_MAX_RUNNING must be at most 8` | 超过 8 |
 | `MAJIWARI_WEB_ROOT does not exist` | 静态目录不存在 |
 | `MAJIWARI_BACKEND must be acp or none` | 默认 backend 非法 |
+| `VOICE_PIPELINE must be auto, realtime or segmented` | 语音管线取值非法 |
 | `MAJIWARI_ACP_CWD must be an absolute path` 或 `does not exist` | ACP 默认目录非法 |
 | `MAJIWARI_ACP_COMMAND was not found; install the agent CLI or set MAJIWARI_ACP_COMMAND to its full path` | 显式配置 `MAJIWARI_BACKEND=acp`，但 agent 命令不可用（未配置时回退 `none`，不拒绝启动） |
 

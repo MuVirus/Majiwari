@@ -1,0 +1,75 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "MuVirus/asr"
+
+import {
+  "MuVirus/ports",
+  "moonbitlang/core/async",
+  "moonbitlang/core/async/websocket",
+  "moonbitlang/core/debug",
+  "moonbitlang/core/json",
+}
+
+// Values
+pub let asr_sample_rate : Int32
+
+pub let asr_vad_preset : String
+
+pub let asr_vad_silence_ms : Int32
+
+pub let asr_vad_threshold : Double
+
+pub fn dashscope_asr_capability() -> @ports.Capability
+
+pub let dashscope_asr_endpoint : String
+
+pub let dashscope_asr_model : String
+
+pub fn encode_audio_append(String) -> @json.Json
+
+pub fn encode_session_finish() -> @json.Json
+
+pub fn encode_session_update(sample_rate? : Int32, threshold? : Double, silence_duration_ms? : Int32) -> @json.Json
+
+// Errors
+#derive(@debug.Debug)
+pub(all) suberror AsrError {
+  ConnectFailed(String)
+  SessionRejected(String)
+  Transport(String)
+  InvalidFrame(String)
+}
+pub fn AsrError::code(Self) -> String
+pub fn AsrError::message(Self) -> String
+pub fn AsrError::retryable(Self) -> Bool
+
+// Types and methods
+pub(all) struct AsrConfig {
+  api_key : String
+  endpoint : String
+  model : String
+  read_timeout_ms : Int32
+  open_timeout_ms : Int32
+}
+pub fn AsrConfig::new(api_key~ : String, endpoint? : String, model? : String, read_timeout_ms? : Int32, open_timeout_ms? : Int32) -> Self
+
+pub struct DashScopeAsr {
+  ws : @websocket.Conn
+  config : AsrConfig
+  mut closed : Bool
+  mut peer_closed : Bool
+  mut utterance_active : Bool
+  mut dropping : Bool
+  mut last_partial : String
+  send_lock : @async.Mutex
+}
+pub fn DashScopeAsr::capability(Self) -> @ports.Capability
+pub async fn DashScopeAsr::close(Self) -> Unit
+pub fn DashScopeAsr::interrupt(Self) -> Unit
+pub async fn DashScopeAsr::next_event(Self) -> @ports.AsrEvent?
+pub async fn DashScopeAsr::open(AsrConfig) -> Self raise AsrError
+pub async fn DashScopeAsr::send_audio(Self, String) -> Unit
+pub impl @ports.AsrPort for DashScopeAsr
+
+// Type aliases
+
+// Traits

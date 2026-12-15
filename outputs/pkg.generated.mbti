@@ -1,0 +1,48 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "MuVirus/outputs"
+
+import {
+  "MuVirus/ports",
+  "moonbitlang/core/ref",
+}
+
+// Values
+pub fn text_output_capability() -> @ports.Capability
+
+// Errors
+
+// Types and methods
+pub struct StreamingTextOutputPart {
+  pending : @ref.Ref[Array[@ports.OutputEvent]]
+  text : @ref.Ref[String]
+  stream_id : @ref.Ref[String]
+  turn_id : @ref.Ref[String]
+  sequence : @ref.Ref[Int32]
+  closed : @ref.Ref[Bool]
+}
+pub fn StreamingTextOutputPart::accumulated_text(Self) -> String
+pub fn StreamingTextOutputPart::finish(Self, String, String) -> Unit
+pub fn StreamingTextOutputPart::new() -> Self
+pub impl @ports.OutputPort for StreamingTextOutputPart
+
+pub struct TextOutputPart {
+  pending : @ref.Ref[Array[@ports.OutputEvent]]
+  sequence : @ref.Ref[Int32]
+  closed : @ref.Ref[Bool]
+}
+pub fn TextOutputPart::new() -> Self
+pub impl @ports.OutputPort for TextOutputPart
+
+pub struct TtsOutputPart {
+  tts : &@ports.TtsPort
+  stream_id : @ref.Ref[String]
+  turn_id : @ref.Ref[String]
+  sequence : @ref.Ref[Int32]
+  closed : @ref.Ref[Bool]
+}
+pub fn TtsOutputPart::new(&@ports.TtsPort) -> Self
+pub impl @ports.OutputPort for TtsOutputPart
+
+// Type aliases
+
+// Traits

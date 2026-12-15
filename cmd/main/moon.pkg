@@ -4,15 +4,29 @@ import {
   "moonbitlang/core/async/process",
   "moonbitlang/core/async/socket",
   "MuVirus/app",
+  "MuVirus/assembly",
+  "MuVirus/asr",
   "MuVirus/backend",
   "MuVirus/config",
   "MuVirus/gateway",
   "MuVirus/llm",
+  "MuVirus/outputs",
   "MuVirus/planner",
   "MuVirus/ports",
   "MuVirus/protocol",
   "MuVirus/realtime",
+  "MuVirus/segmented",
+  "MuVirus/tts",
 }
+
+import {
+  "moonbitlang/core/async",
+  "MuVirus/assembly",
+  "MuVirus/outputs",
+  "MuVirus/presentation",
+  "MuVirus/ports",
+  "MuVirus/protocol",
+} for "wbtest"
 
 supported_targets = "native"
 

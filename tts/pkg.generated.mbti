@@ -1,0 +1,83 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "MuVirus/tts"
+
+import {
+  "MuVirus/ports",
+  "moonbitlang/core/async",
+  "moonbitlang/core/async/websocket",
+  "moonbitlang/core/debug",
+  "moonbitlang/core/json",
+}
+
+// Values
+pub fn dashscope_tts_capability() -> @ports.Capability
+
+pub let dashscope_tts_endpoint : String
+
+pub let dashscope_tts_model : String
+
+pub fn encode_session_finish() -> @json.Json
+
+pub fn encode_session_update(voice? : String, language_type? : String, sample_rate? : Int32) -> @json.Json
+
+pub fn encode_text_append(String) -> @json.Json
+
+pub fn encode_text_clear() -> @json.Json
+
+pub fn encode_text_commit() -> @json.Json
+
+pub let tts_commit_mode : String
+
+pub let tts_default_language : String
+
+pub let tts_default_voice : String
+
+pub fn tts_output_format() -> @ports.AudioFormat
+
+pub let tts_sample_rate : Int32
+
+// Errors
+#derive(@debug.Debug)
+pub(all) suberror TtsError {
+  ConnectFailed(String)
+  SessionRejected(String)
+  Transport(String)
+  InvalidFrame(String)
+}
+pub fn TtsError::code(Self) -> String
+pub fn TtsError::message(Self) -> String
+pub fn TtsError::retryable(Self) -> Bool
+
+// Types and methods
+pub struct DashScopeTts {
+  ws : @websocket.Conn
+  config : TtsConfig
+  mut closed : Bool
+  mut peer_closed : Bool
+  mut response_active : Bool
+  mut dropping : Bool
+  send_lock : @async.Mutex
+}
+pub fn DashScopeTts::capability(Self) -> @ports.Capability
+pub async fn DashScopeTts::close(Self) -> Unit
+pub async fn DashScopeTts::commit(Self) -> Unit
+pub async fn DashScopeTts::interrupt(Self) -> Unit
+pub async fn DashScopeTts::next_event(Self) -> @ports.TtsEvent?
+pub async fn DashScopeTts::open(TtsConfig) -> Self raise TtsError
+pub async fn DashScopeTts::send_text(Self, String) -> Unit
+pub impl @ports.TtsPort for DashScopeTts
+
+pub(all) struct TtsConfig {
+  api_key : String
+  endpoint : String
+  model : String
+  voice : String
+  language_type : String
+  read_timeout_ms : Int32
+  open_timeout_ms : Int32
+}
+pub fn TtsConfig::new(api_key~ : String, endpoint? : String, model? : String, voice? : String, language_type? : String, read_timeout_ms? : Int32, open_timeout_ms? : Int32) -> Self
+
+// Type aliases
+
+// Traits

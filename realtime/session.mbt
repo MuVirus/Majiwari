@@ -1,11 +1,14 @@
 ///|
 /// A live DashScope Realtime session.
 ///
-/// Owns exactly one upstream WebSocket. The gateway creates one per client
-/// session and must close it when the client disconnects.
+/// Owns exactly one upstream WebSocket. Each instance is owned by one client
+/// session and must be closed when the client disconnects.
 pub struct DashScopeSession {
   ws : @websocket.Conn
   session_id : String
+  /// Model ID this session was opened for. Tool support and turn detection
+  /// differ per model, so the capability declaration resolves this profile.
+  priv model : String
   input_rate : Int32
   output_rate : Int32
   mut closed : Bool
@@ -409,6 +412,7 @@ pub async fn DashScopeSession::open(
   tools? : @json.Json,
 ) -> DashScopeSession raise ProviderError {
   let provider = DashScopeProvider::new(config)
+  let model = config.model
   let headers : Map[@http.CaseInsensitiveString, String] = Map([
     (@http.CaseInsensitiveString("Authorization"), provider.auth_header()),
   ])
@@ -420,6 +424,7 @@ pub async fn DashScopeSession::open(
   let session : DashScopeSession = {
     ws,
     session_id,
+    model,
     input_rate: provider.input_sample_rate(),
     output_rate: provider.output_sample_rate(),
     closed: false,
@@ -681,6 +686,14 @@ pub impl @ports.RealtimeProvider for DashScopeSession with fn inject_context(
 }
 
 ///|
+/// What this session's model can do.
+pub fn DashScopeSession::capability(
+  self : DashScopeSession,
+) -> @ports.Capability {
+  dashscope_model_capability(self.model)
+}
+
+///|
 pub impl @ports.RealtimeProvider for DashScopeSession with fn input_sample_rate(
   self,
 ) {
@@ -692,4 +705,9 @@ pub impl @ports.RealtimeProvider for DashScopeSession with fn output_sample_rate
   self,
 ) {
   self.output_sample_rate()
+}
+
+///|
+pub impl @ports.RealtimeProvider for DashScopeSession with fn capability(self) {
+  self.capability()
 }

@@ -6,13 +6,12 @@ import {
   "MuVirus/protocol",
   "moonbitlang/core/async",
   "moonbitlang/core/async/aqueue",
+  "moonbitlang/core/debug",
   "moonbitlang/core/json",
   "moonbitlang/core/ref",
 }
 
 // Values
-pub fn background_failure_text(String) -> String
-
 pub fn keep_on_drain(@protocol.ServerEvent) -> Bool
 
 pub let permission_timeout_ms : Int32
@@ -23,7 +22,7 @@ pub fn task_record_json(TaskStore, TaskRecord) -> @json.Json
 
 // Types and methods
 pub(all) struct Announcement {
-  kind : String
+  kind : @ports.AnnouncementKind
   text : String
 }
 
@@ -72,6 +71,8 @@ pub(all) struct Scheduler {
   goal_stalls : @aqueue.Queue[String?]
   goal_snapshots : @ref.Ref[Map[String, String]]
   expose_goals : Bool
+  semantic : @ref.Ref[SemanticState]
+  profile : &@ports.ApplicationProfile
 }
 pub async fn Scheduler::accept_plan(Self, &EventSink, String, String, @ports.Plan, Array[String]) -> Result[Array[String], String]
 pub async fn Scheduler::announce_plan(Self, String) -> Unit
@@ -85,8 +86,9 @@ pub async fn Scheduler::close_jobs(Self) -> Unit
 pub async fn Scheduler::commit_plan(Self, &EventSink, String, String, @ports.Plan, Array[ProjectedTask]) -> Result[Unit, String]
 pub async fn Scheduler::emit_goal_updated(Self, &EventSink, String) -> Unit
 pub async fn Scheduler::flush_progress_announcement(Self) -> Unit
+pub fn Scheduler::ingest_semantic(Self, @ports.SemanticEvent) -> Unit
 pub fn Scheduler::latest_active_task_id(Self) -> String?
-pub fn Scheduler::new(String, Int32, Bool, expose_goals? : Bool) -> Self
+pub fn Scheduler::new(String, Int32, Bool, &@ports.ApplicationProfile, expose_goals? : Bool) -> Self
 pub async fn Scheduler::next_announcement(Self) -> String?
 pub async fn Scheduler::next_goal_stall(Self) -> String?
 pub async fn Scheduler::next_job(Self) -> TaskJob?
@@ -94,7 +96,9 @@ pub fn Scheduler::pending_permission_id(Self) -> String
 pub async fn Scheduler::progress_flusher(Self, &EventSink, Int32) -> Unit
 pub async fn Scheduler::progress_ticker(Self, Int32) -> Unit
 pub async fn Scheduler::resolve_permission(Self, &EventSink, String, String, String, String, Bool) -> @ports.PermissionDecision
+pub fn Scheduler::semantic_state(Self) -> SemanticState
 pub fn Scheduler::stage_progress(Self, String, String) -> Unit
+pub async fn Scheduler::take_announcement(Self) -> Announcement?
 pub fn Scheduler::take_progress_summary(Self) -> String?
 pub fn Scheduler::task_progress(Self, String, String, String) -> Unit
 pub async fn Scheduler::task_updated(Self, &EventSink, String, String, String, String) -> Unit
@@ -102,6 +106,23 @@ pub async fn Scheduler::tool_runner(Self, &EventSink, &@ports.BackendPort) -> Un
 pub fn Scheduler::try_block(Self, TaskJob) -> Bool
 pub fn Scheduler::try_submit(Self, TaskJob) -> Bool
 pub fn Scheduler::validate_plan(Self, String, @ports.Plan, Array[String]) -> Result[Array[ProjectedTask], String]
+
+#derive(Eq, @debug.Debug)
+pub(all) struct SemanticState {
+  current_turn : Int32
+  finalized_turns : Int32
+  phase : SemanticTurnPhase
+  turn_id : String
+  final_text : String
+  latest : @ports.SemanticEvent?
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum SemanticTurnPhase {
+  Idle
+  Partial
+  Final
+}
 
 pub(all) struct TaskJob {
   task_id : String
@@ -136,6 +157,7 @@ pub(all) struct TaskStore {
   task_order : @ref.Ref[Array[String]]
   goals : @ref.Ref[Map[String, GoalRecord]]
   goal_order : @ref.Ref[Array[String]]
+  profile : &@ports.ApplicationProfile
 }
 pub fn TaskStore::begin_planning(Self, String, String) -> Unit
 pub fn TaskStore::cancel_planning_goal(Self, String) -> Bool
@@ -157,7 +179,7 @@ pub fn TaskStore::mark_goal_failed(Self, String) -> Unit
 pub fn TaskStore::mark_goal_planned(Self, String) -> Unit
 pub fn TaskStore::mark_goal_user_stopped(Self, String) -> Unit
 pub fn TaskStore::mark_user_cancelled(Self, String) -> Unit
-pub fn TaskStore::new() -> Self
+pub fn TaskStore::new(&@ports.ApplicationProfile) -> Self
 pub fn TaskStore::plan_ready_text(Self, String) -> String
 pub fn TaskStore::plan_revision_count(Self, String) -> Int32
 pub fn TaskStore::plan_step_task(Self, String, String) -> String?

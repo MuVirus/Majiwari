@@ -2,7 +2,7 @@
 /// A progress note must say it is progress, not completion, and must take its
 /// step text from the plan rather than from an ACP tool title.
 test "progress is framed as progress and uses the plan step" {
-  let store = TaskStore::new()
+  let store = test_store()
   store.begin_planning("g-1", "先改接口")
   let plan : @ports.Plan = {
     goal_id: "g-1",
@@ -52,7 +52,7 @@ test "only result text carries final wording" {
 ///|
 /// Progress is explicitly not completion, in wording and in what it claims.
 test "progress never claims completion" {
-  let store = TaskStore::new()
+  let store = test_store()
   store.register_task("t-1", "", [], "", status="running")
   match store.tasks.val.get("t-1") {
     Some(record) => {
@@ -92,7 +92,7 @@ fn occurrences(text : String, needle : String) -> Int32 {
 /// A burst of text deltas inside one window must stage one note per task and
 /// flush as a single spoken announcement, not one turn per delta.
 async test "progress deltas in one window collapse into one announcement" {
-  let sched = Scheduler::new("s-1", 4, true)
+  let sched = test_scheduler("s-1", 4, true)
   sched.store.register_task("t-1", "", [], "", status="running")
   for index in 0..<20 {
     sched.task_progress("t-1", "delta " + index.to_string(), "")
@@ -102,7 +102,7 @@ async test "progress deltas in one window collapse into one announcement" {
   assert_eq(sched.progress_buffer.val.length(), 0)
   match sched.take_announcement() {
     Some(announcement) => {
-      assert_eq(announcement.kind, "progress")
+      assert_eq(announcement.kind, @ports.AnnouncementKind::Progress)
       assert_true(announcement.text.contains("t-1"))
     }
     None => fail("the window should have produced one announcement")
@@ -118,7 +118,7 @@ async test "progress deltas in one window collapse into one announcement" {
 /// Several running tasks are merged into one note: every task appears once
 /// and the progress-only instruction is written once, not once per task.
 async test "multi-task progress merges each task once with one instruction" {
-  let sched = Scheduler::new("s-1", 8, true)
+  let sched = test_scheduler("s-1", 8, true)
   for id in ["t-3", "t-1", "t-2"] {
     sched.store.register_task(id, "", [], "", status="running")
     sched.task_progress(id, "delta-" + id, "")
@@ -144,7 +144,7 @@ async test "multi-task progress merges each task once with one instruction" {
 /// the task's staged progress: the next window must not speak a stale "still
 /// working" note after the outcome.
 async test "a terminal task does not backfill stale progress" {
-  let sched = Scheduler::new("s-1", 4, true)
+  let sched = test_scheduler("s-1", 4, true)
   let sink = RecordingSink::new()
   sched.store.register_task("t-1", "", [], "", status="running")
   sched.task_progress("t-1", "delta", "")
@@ -152,11 +152,14 @@ async test "a terminal task does not backfill stale progress" {
   // The runner marks the task terminal before queueing its result.
   sched.task_updated(sink as &EventSink, "t-1", "completed", "done", "")
   sched.announcements.put(
-    Some({ kind: "result", text: background_result_text("done"), }),
+    Some({
+      kind: @ports.AnnouncementKind::Result,
+      text: background_result_text("done"),
+    }),
   )
   match sched.take_announcement() {
     Some(first) => {
-      assert_eq(first.kind, "result")
+      assert_eq(first.kind, @ports.AnnouncementKind::Result)
       assert_true(first.text.contains("done"))
       assert_true(first.text.contains("最终结果"))
     }
@@ -177,7 +180,7 @@ async test "a terminal task does not backfill stale progress" {
 /// A note staged for a task that is already terminal is filtered at drain
 /// time too, so a racing delta cannot revive a stale progress announcement.
 async test "terminal tasks are filtered from the progress window at drain" {
-  let sched = Scheduler::new("s-1", 4, true)
+  let sched = test_scheduler("s-1", 4, true)
   sched.store.register_task("t-1", "", [], "", status="completed")
   sched.stage_progress("t-1", "stale note")
   match sched.take_progress_summary() {
@@ -191,7 +194,7 @@ async test "terminal tasks are filtered from the progress window at drain" {
 /// The single-task window speaks the freshest staged text, not a place
 /// recomputed from the record at flush time.
 async test "single-task progress speaks the staged window text" {
-  let sched = Scheduler::new("s-1", 4, true)
+  let sched = test_scheduler("s-1", 4, true)
   sched.store.register_task("t-1", "", [], "", status="running")
   sched.stage_progress("t-1", "窗口里的最新进展")
   let summary = match sched.take_progress_summary() {

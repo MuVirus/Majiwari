@@ -1,4 +1,9 @@
 import {
+  "moonbitlang/core/async",
   "moonbitlang/core/debug",
   "MuVirus/protocol",
 }
+
+options(
+  "allow-experimental-packages": [ "moonbitlang/core/async" ],
+)

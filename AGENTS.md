@@ -51,12 +51,19 @@ compile error, not a convention.
 | --- | --- | --- |
 | `MuVirus/protocol` (`protocol/`) | Wire types, JSON codec, version and capability constants | core only |
 | `MuVirus/ports` (`ports/`) | Traits that connect `gateway/` to providers and backends, and the `ApplicationProfile` seam between the framework and the application layer | `MuVirus/protocol` |
+| `MuVirus/assembly` (`assembly/`) | Capability composition and assembly decisions for realtime voice sessions | `MuVirus/ports` |
 | `MuVirus/client` (`client/`) | Portable client core: northbound event view, outbound envelopes, `ClientState` reducer, `Transport` trait. Consumed by `web/` and future desktop shells | `MuVirus/protocol` only |
-| `MuVirus/gateway` (`gateway/`) | HTTP/WS server, session lifecycle, event routing | `MuVirus/protocol`, `MuVirus/ports`, `MuVirus/livesched` |
+| `MuVirus/gateway` (`gateway/`) | HTTP/WS transport: HTTP routes, WebSocket accept, `WebSocketNorthbound` adapter | `MuVirus/protocol`, `MuVirus/ports`, `MuVirus/session` |
+| `MuVirus/session` (`session/`) | Transport-free logical session core: `session.hello` handshake, session pumps, task wiring, in-process northbound channel. No socket, HTTP, or WebSocket | `MuVirus/protocol`, `MuVirus/ports`, `MuVirus/livesched`, `MuVirus/presentation` |
+| `MuVirus/presentation` (`presentation/`) | Single outbound presentation layer: output arbitration, built-in realtime output part, and internal-output-to-wire mapping | `MuVirus/ports`, `MuVirus/protocol` |
 | `MuVirus/livesched` (`livesched/`) | In-session realtime task scheduling: task lifecycle, permission arbitration, announcement scheduling | `MuVirus/protocol`, `MuVirus/ports` |
 | `MuVirus/app` (`app/`) | Application layer: persona, tool surface, and wording. The only module that decides what a tool is called and how a result reads | `MuVirus/ports` |
 | `MuVirus/planner` (`planner/`) | Planner port implementation: `submit_plan` normalization and `replan` | `MuVirus/protocol`, `MuVirus/ports` |
+| `MuVirus/asr` (`asr/`) | Streaming speech-recognition adapters behind `AsrPort` | `MuVirus/ports` |
+| `MuVirus/tts` (`tts/`) | Streaming speech-synthesis adapters behind `TtsPort` | `MuVirus/ports` |
+| `MuVirus/outputs` (`outputs/`) | Pluggable output parts behind `OutputPort`: TTS wrapper over `TtsPort` and text/subtitle part | `MuVirus/ports` |
 | `MuVirus/realtime` (`realtime/`) | Provider adapters (DashScope, OpenAI, Gemini, …) | `MuVirus/protocol`, `MuVirus/ports` |
+| `MuVirus/segmented` (`segmented/`) | Segmented voice provider: ASR → text model → TTS orchestration behind `RealtimeProvider` | `MuVirus/protocol`, `MuVirus/ports`, `MuVirus/presentation`, `MuVirus/outputs` |
 | `MuVirus/llm` (`llm/`) | Vendor-neutral OpenAI-compatible chat-completions adapter for the text planner | `MuVirus/ports` + core async HTTP |
 | `MuVirus/acp` (`acp/`) | ACP client fork: framing, methods, permissions, spawn | core + `moonbitlang/async`; only `MuVirus/backend` may depend on it |
 | `MuVirus/backend` (`backend/`) | Agent backends behind `BackendPort` (ACP) | `MuVirus/protocol`, `MuVirus/ports`, `MuVirus/acp` |
@@ -91,8 +98,9 @@ browser nor a single sink; it never resamples implicitly.
 
 1. **The wire is provider-neutral.** Provider JSON stops at the adapter. Only
    normalized events cross into `gateway/` and out to clients.
-2. **One session owns one upstream connection.** No sharing provider sockets
-   between clients. Reconnect creates a new upstream session.
+2. **Each session owns its own upstream connections.** A session may hold more
+   than one — provider, ASR, text model, TTS, backend — and never shares them
+   across sessions or clients. Reconnect creates a new upstream session.
 3. **Capabilities are negotiated, not assumed.** Clients branch on capability
    IDs, never on product version strings.
 4. **Media formats are explicit.** Audio events name sample rate, channels,
@@ -102,11 +110,12 @@ browser nor a single sink; it never resamples implicitly.
    `Authorization`, API keys, and full audio payloads.
 6. **Every public promise has a test.** A behavior that cannot be tested is
    either not contract or not done.
-7. **Modalities converge before livesched.** Wire events stay
-   distinguishable by capability and source, but livesched consumes one kind
-   of semantic event — transcript, image, or sign text — each with its
-   own timestamps and confidence. No modality gets a private orchestration
-   path.
+7. **Modalities converge before livesched and diverge after it.** Wire events
+   stay distinguishable by capability and source, but livesched consumes one
+   kind of semantic event — transcript, image, or sign text — each with its
+   own timestamps and confidence, and emits only semantic content, never audio
+   or a wire event. Presentation is chosen outside livesched. No modality gets
+   a private orchestration or output path.
 
 ## Build and verify
 

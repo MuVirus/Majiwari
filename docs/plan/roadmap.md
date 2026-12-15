@@ -39,12 +39,12 @@
 
 - [ ] *实时语音框架（ASR+TTS 实现路径）*: 把语音入口换成 ASR → 文本模型（`LlmPort`）→ TTS 的三段流式级联，实时模型不再是默认语音路径；这是实时语音框架的实现路径，不是离线语音处理。
   - [x] `ports/asr.mbt` / `ports/tts.mbt` 定义接口: ASR 覆盖流式识别、时间戳与置信度，区分是否有 partial / 增量输出；TTS 约定合成输出的采样率与编码格式。已落地：`ports/capability.mbt` 声明能力域（模态、流式与增量、VAD 归属、时间戳粒度、中间转写、工具、是否可打断、输入输出音频格式），`ports/asr.mbt` 与 `ports/tts.mbt` 定义 `AsrPort` 与 `TtsPort`，型号与厂商名不进端口。能力域的取值见 [0014](../decisions/0014-segmented-asr-tts-voice.md)。
-  - [ ] `asr/` / `tts/` 适配器: 先接云端，沿用厂商中立风格；端点、key 与 model 由配置决定，模块名与常量不写死厂商。端口行为测试放这里：`ports` 只有 trait 里的 `async fn` 声明、没有具体 async 函数，MoonBit 不给这个包链异步运行时，`async test` 在 `ports/` 不可用。
-  - [ ] 分段编排器: 音频入 → ASR 局部/最终转写（partial 逐行替换）→ 文本模型（复用 `LlmPort` 与已装配的 chat completions 客户端，流式 token 边到边交给 TTS）→ TTS 音频出、按分句播放；对齐现有 `ServerEvent` 与工具的语义事件，不改北向 wire。
+  - [x] `asr/` / `tts/` 适配器: 先接云端，沿用厂商中立风格；端点、key 与 model 由配置决定，模块名与常量不写死厂商。端口行为测试放这里：`ports` 只有 trait 里的 `async fn` 声明、没有具体 async 函数，MoonBit 不给这个包链异步运行时，`async test` 在 `ports/` 不可用。已落地 DashScope 实时 ASR/TTS 适配器与能力声明。
+  - [x] 分段编排器: 音频入 → ASR 局部/最终转写（partial 逐行替换）→ 文本模型（复用 `LlmPort` 与已装配的 chat completions 客户端，流式 token 边到边交给 TTS）→ TTS 音频出、按分句播放；对齐现有 `ServerEvent` 与工具的语义事件，不改北向 wire。已落地 `segmented/`：ASR→LLM→输出扇出到 TTS 与流式文字/字幕，经呈现层映射为现有北向事件。
   - [ ] 语音行为等价: VAD/端点检测、barge-in 打断（停 ASR 在途、取消文本在途、停 TTS 在播并清队列）、工具调用与结果、计划就绪注入、progress/result 播报、取消不播报、终态补发、双转写去重逐项对齐现有行为。
   - 判据：一条中文语音经 ASR → 文本模型 → TTS 回到音频；有 partial 转写、回复边生成边播、打断硬要求立即生效、三段延迟（ASR 尾点 + 文本首 token + TTS 首帧）可观测；等价清单每一项与现有行为一致；实时模型不再是默认语音路径。禁止以「等 ASR 最终转写 → 等文本全文 → 再整段合成」的批处理为验收目标。
   - 为什么：实时语音模型 token 成本高且 tool-less 模型跑不了编排；音频只按 ASR/TTS 计费、思考走便宜文本模型，成本随轮次增长更慢，实时性目标不变。文本侧上下文可裁剪或摘要，但摘要仍是未完成项，见 [next-steps.md「播报成本与上下文治理」](next-steps.md#其次)。
-  - 已知缺口：谁做 VAD（已定：第一版用 ASR 服务端 VAD，本地 VAD 只留能力声明）；流式 ASR 与文本模型的首字延迟如何叠加；TTS 分句与播放排队（官方有 `server_commit` 与 `commit` 两种模式，归属待定）；打断时如何取消 ASR / 文本 / TTS 三段在途请求并丢弃迟到转写（上游协议没有「取消在途」事件，断开重连还是本地丢弃待定）；是否保留 Voice 接口作为可选路径。
+  - 已知缺口：默认管线 `VOICE_PIPELINE=auto` 已对齐 0014：分段部件齐全时选分段，否则回退实时；其余等价行为清单是否逐项锁定仍待确认。VAD（已定：第一版用 ASR 服务端 VAD，本地 VAD 只留能力声明）；流式 ASR 与文本模型的首字延迟如何叠加；TTS 分句与播放排队（官方有 `server_commit` 与 `commit` 两种模式，归属待定）；打断时取消三段在途请求（当前本地丢弃迟到输出并中断 ASR/TTS 会话，不做断连重连）；是否保留 Voice 接口作为可选路径。
   - 对应 [next-steps.md「实时语音框架（ASR+TTS 实现路径）」](next-steps.md#最优先) 与 [orchestrator.md「目标语音形态：实时语音框架（ASR+TTS 实现路径）」](orchestrator.md#目标语音形态实时语音框架asrtts-实现路径)。
 
 - [ ] *`Voice` 接口*: 把实时语音收成一个能力接口，现在叫 `RealtimeProvider`，需要迁移。
@@ -83,15 +83,16 @@
   - [x] `cmd/` 装配并注入；`MAJIWARI_INSTRUCTIONS` 变成应用层的提示词覆盖项，只覆盖工具可用会话
   - 判据：换一套工具名或改一句回执措辞不动框架代码；框架层不 import 应用层；北向 wire、能力协商与既有事件形状不变。均已满足，见 `app/profile_test.mbt` 与 `gateway/server_wbtest.mbt`。
   - 为什么：工具名、措辞与人设都是产品面，藏在机制里等于把框架写死成一个应用。
-- [ ] *播报措辞上移*: livesched 里的结果播报、进展播报、计划就绪提示与任务状态口播改成带类型的公告，措辞由应用层给。
-  - [ ] `Announcement` 从自由文本改成带类型的公告
-  - [ ] 措辞端口放在 `ports/`，由 `app/` 实现
+- [x] *播报措辞上移*: livesched 里的结果播报、进展播报、计划就绪提示与任务状态口播改成带类型的公告，措辞由应用层给。
+  - [x] `Announcement` 从自由文本改成带类型的公告
+  - [x] 措辞端口放在 `ports/`，由 `app/` 实现
   - 判据：改一句播报措辞不动 livesched 的调度逻辑；progress / result / plan 三类的语义差别由类型保证，不再靠文案约定。
   - 为什么：与工具面同源的问题。progress 与 result 现在靠文案里的「这是进展，不是完成」区分，换一次措辞就可能把进展说成结果。
+  - 现状：`Announcement.kind` 用 `@ports.AnnouncementKind`；全部播报/状态/取消措辞钩子在 `ApplicationProfile`，`app/StandardProfile` 实现、`session/` 注入 `Scheduler::new`；残余的机器侧字段构造与注入消息头未动，见 [../architecture/scheduling.md](../architecture/scheduling.md)。
 
 ## 交互形态
 
-用户以何种模态进入同一会话，形态归一为语义事件：文本、实时语音、图像、音视频流与手语共用同一套会话与事件模型，livesched 不区分一句话来自哪种形态，见 [../architecture/README.md](../architecture/README.md) 的形态无关条目。每项的 ADR 前置条件与判据写在各自条目的子列表里，语义通道的定义见 [../reference/glossary.md](../reference/glossary.md)。
+用户以何种模态进入同一会话，形态归一为语义事件：文本、实时语音、图像、音视频流与手语共用同一套会话与事件模型，livesched 不区分一句话来自哪种形态，见 [../architecture/README.md](../architecture/README.md) 的形态无关条目。每项的 ADR 前置条件与判据写在各自条目的子列表里，语义通道的定义见 [../reference/glossary.md](../reference/glossary.md)。输入接入与部署形态的目标设计——能力部件与装配器、核心库化、嵌入式与分离式——见 [realtime-input.md](realtime-input.md)。
 
 ### 语音
 

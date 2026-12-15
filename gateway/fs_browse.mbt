@@ -21,29 +21,6 @@ pub struct DirectoryListing {
 }
 
 ///|
-/// True for a POSIX absolute path, a Windows drive path, or a UNC path.
-/// Workspace requests never depend on the process directory, so relative paths
-/// are rejected before touching the filesystem.
-pub fn is_absolute_path(path : String) -> Bool {
-  let value = path.trim()
-  if value.has_prefix("/") || value.has_prefix("\\\\") {
-    return true
-  }
-  if value.length() < 3 {
-    return false
-  }
-  let drive = match value.get_char(0) {
-    Some(ch) => {
-      let code = ch.to_int()
-      (code >= 65 && code <= 90) || (code >= 97 && code <= 122)
-    }
-    None => false
-  }
-  let separator = value[2:3]
-  drive && value[1:2] == ":" && (separator == "/" || separator == "\\")
-}
-
-///|
 /// The shortest valid root prefix for an absolute path.
 ///
 /// - `C:\` (3) or `C:/` (3)
@@ -139,38 +116,12 @@ fn compare_entry_names(left : String, right : String) -> Int32 {
 }
 
 ///|
-/// Resolve a requested directory to an absolute, existing folder.
-///
-/// The client may ask for any path on the machine: there is no configured
-/// allowlist. Validation is limited to "absolute, exists, is a directory" so a
-/// typo produces a clear error instead of an agent started in the wrong place.
-pub async fn resolve_directory(path : String) -> Result[String, String] {
-  let trimmed = path.trim().to_owned()
-  if trimmed == "" {
-    return Err("workspace is empty")
-  }
-  if !is_absolute_path(trimmed) {
-    return Err("workspace must be an absolute path")
-  }
-  let resolved = @fs.realpath(trimmed) catch {
-    _ => return Err("workspace does not exist: " + trimmed)
-  }
-  let kind = @fs.kind(resolved) catch {
-    _ => return Err("workspace cannot be inspected: " + resolved)
-  }
-  match kind {
-    @fs.FileKind::Directory => Ok(resolved)
-    _ => Err("workspace is not a directory: " + resolved)
-  }
-}
-
-///|
 /// List the immediate subdirectories of `path`.
 ///
 /// Files are omitted: a workspace picker only offers directories. Entries are
 /// sorted by name and capped at `fs_entry_limit`.
 pub async fn list_directory(path : String) -> Result[DirectoryListing, String] {
-  let resolved = match resolve_directory(path) {
+  let resolved = match @session.resolve_directory(path) {
     Ok(path) => path
     Err(message) => return Err(message)
   }

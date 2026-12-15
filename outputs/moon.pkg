@@ -1,0 +1,12 @@
+import {
+  "MuVirus/ports",
+}
+
+import {
+  "moonbitlang/core/async",
+  "MuVirus/ports",
+} for "test"
+
+options(
+  "allow-experimental-packages": [ "moonbitlang/core/async" ],
+)

@@ -28,11 +28,11 @@ Majiwari 的会话、事件路由、任务调度与权限仲裁已经是框架�
 - `gateway.run_gateway` 与 `gateway.serve` 新增必填参数 `profile : &@ports.ApplicationProfile`；会话流程把它带进 `SessionFlow`，工具分发与回执都从它取。
 - 网关的工具构造拆成两块：`tool_parameters(TaskTool)` 是框架的参数 schema，`tool_json(ToolSpec)` 把两半合成一个工具；`session_tools(profile, backend, planner)` 决定本次会话注册哪些工具。
 - 错误信息里的工具名改用 `name_of()` 取，不再写死字符串；模型叫错名字时返回「unknown tool」。
-- 已知缺口：`livesched/` 的播报措辞（结果播报、进展播报、计划就绪提示、任务状态口播）仍写死在框架层，没有上移。下一步按同样的方式处理：播报内容改成带类型的公告，措辞由应用层给，`Announcement { kind, text }` 的自由文本随之类型化。
+- 已知缺口（后续已补上）：`livesched/` 的播报措辞已按同样的方式上移——`Announcement.kind` 改为类型化的 `@ports.AnnouncementKind`，结果/进展/计划就绪/任务与目标状态/取消等措辞钩子加进 `ApplicationProfile` 并由 `app/StandardProfile` 实现；类型化公告即 [modalities.md](../plan/modalities.md) 的 `OutputContent` 公告类内容，措辞留在应用层，呈现形态由输出装配器决定。残余的机器侧字段构造与注入消息头未动，见 [../architecture/scheduling.md](../architecture/scheduling.md)。
 - 已知缺口：应用层目前只有一个实现（标准应用）。接入第二个应用（换人设、换工具面）之前，本 ADR 的接缝没有被第二个实现验证过。
 
 ## 落地顺序
 
 本次落地：端口 → 应用层实现 → 网关按能力路由 → 注入装配 → 等价行为测试（工具注册集合、重命名后仍能路由、回执变体、人设选择）。
 
-下一步：livesched 播报措辞上移（见 [roadmap.md](../plan/roadmap.md) 的「框架与应用分层」条目），顺序与判据同 [0014](0014-segmented-asr-tts-voice.md) 的落地顺序写法。
+下一步：livesched 播报措辞上移已完成（见上），顺序与判据同 [0014](0014-segmented-asr-tts-voice.md) 的落地顺序写法。

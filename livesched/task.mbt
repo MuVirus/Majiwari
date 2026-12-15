@@ -61,7 +61,8 @@ pub(all) struct TaskRecord {
 ///|
 /// The task record table of one session: latest state by task id plus ids in
 /// acceptance order. Holds only pure state; queues, permissions and the async
-/// pumps stay in their host module.
+/// pumps stay in their host module. It carries the injected application profile
+/// because cancellation archives are written in the application's wording.
 pub(all) struct TaskStore {
   tasks : Ref[Map[String, TaskRecord]]
   task_order : Ref[Array[String]]
@@ -69,15 +70,17 @@ pub(all) struct TaskStore {
   /// acceptance and lives until the session ends.
   goals : Ref[Map[String, GoalRecord]]
   goal_order : Ref[Array[String]]
+  profile : &@ports.ApplicationProfile
 }
 
 ///|
-pub fn TaskStore::new() -> TaskStore {
+pub fn TaskStore::new(profile : &@ports.ApplicationProfile) -> TaskStore {
   {
     tasks: Ref(Map([])),
     task_order: Ref([]),
     goals: Ref(Map([])),
     goal_order: Ref([]),
+    profile,
   }
 }
 
@@ -323,99 +326,32 @@ fn TaskStore::cancellation_summary(
   self : TaskStore,
   record : TaskRecord,
 ) -> String {
-  let lines : Array[String] = []
   let forced = record.cancel_mode == "forced"
-  lines.push(
-    if forced {
-      "任务已强制取消（立即封存现场，不是完成）。未等待后端收尾，可能留下部分产物，残留未知。"
-    } else {
-      "任务已取消，不是完成。已请求后端停止，并保留取消瞬间已产生的进度。"
-    },
-  )
-  if record.cancel_reason != "" {
-    lines.push("取消原因：" + truncate_text(record.cancel_reason, 120))
-  }
+  let has_plan = self.current_plan(record.goal_id) is Some(_)
+  let steps : Array[@ports.CancelStepInfo] = []
   match self.current_plan(record.goal_id) {
-    Some(plan) =>
-      if !plan.steps.is_empty() {
-        let done : Array[String] = []
-        let open : Array[String] = []
-        let stopped : Array[String] = []
-        let mut current = ""
-        let mut index = 0
-        for step in plan.steps {
-          index = index + 1
-          let status = self.cancel_step_status(record.goal_id, step.step_id)
-          let label = "第 " + index.to_string() + " 步 [" + step.step_id + "]"
-          if status == "completed" {
-            done.push(label + " 已完成")
-          } else if step_is_open(status) {
-            open.push(label + " " + step_status_label(status))
-            if current == "" {
-              current = label + " " + step_status_label(status)
-            }
-          } else {
-            stopped.push(label + " " + step_status_label(status))
-          }
-          if record.plan_step_id == step.step_id {
-            current = label + " " + step_status_label(status)
-          }
-        }
-        lines.push(
-          "已完成 " +
-          done.length().to_string() +
-          " 步" +
-          (if done.is_empty() {
-            "。"
-          } else {
-            "：" + done.join("、") + "。"
-          }),
-        )
-        lines.push(
-          "剩余 " +
-          open.length().to_string() +
-          " 步" +
-          (if open.is_empty() {
-            "。"
-          } else {
-            "：" + open.join("、") + "。"
-          }),
-        )
-        if !stopped.is_empty() {
-          lines.push("已中断：" + stopped.join("、") + "。")
-        }
-        if current != "" {
-          lines.push("当前步骤：" + current + "。")
-        }
-      } else {
-        lines.push("尚未拆步：已完成 0 步，剩余 0 步。")
+    Some(plan) => {
+      let mut index = 0
+      for step in plan.steps {
+        index = index + 1
+        steps.push({
+          index,
+          step_id: step.step_id,
+          status: self.cancel_step_status(record.goal_id, step.step_id),
+        })
       }
-    None => lines.push("单任务无计划：已完成 0 步，剩余 0 步。")
+    }
+    None => ()
   }
-  lines.push(
-    "当前工具/动作：" +
-    (if record.step == "" { "无" } else { truncate_text(record.step, 80) }) +
-    "。",
-  )
-  lines.push(
-    "已有部分结果：" +
-    (if record.scene_text == "" {
-      "无"
-    } else {
-      truncate_text(record.scene_text, 300)
-    }) +
-    "。",
-  )
-  if forced {
-    lines.push(
-      "强制取消后新产生的结果不写入；如需产物请检查工作目录。",
-    )
-  } else {
-    lines.push(
-      "取消后新产生的进展不写入；现场随会话结束清理。",
-    )
-  }
-  lines.join("\n")
+  self.profile.cancellation_summary({
+    forced,
+    reason: record.cancel_reason,
+    has_plan,
+    steps,
+    plan_step_id: record.plan_step_id,
+    step: record.step,
+    scene_text: record.scene_text,
+  })
 }
 
 ///|

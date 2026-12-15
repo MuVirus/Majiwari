@@ -1,17 +1,18 @@
 import {
   "moonbitlang/core/async",
-  "moonbitlang/core/async/aqueue",
   "moonbitlang/core/async/fs",
   "moonbitlang/core/async/http",
   "moonbitlang/core/async/socket",
-  "moonbitlang/core/async/stdio",
   "moonbitlang/core/async/websocket",
   "moonbitlang/core/encoding/utf8",
-  "moonbitlang/core/json",
-  "MuVirus/livesched",
   "MuVirus/ports",
-  "MuVirus/protocol",
+  "MuVirus/session",
 }
+
+import {
+  "moonbitlang/core/json",
+  "MuVirus/protocol",
+} for "wbtest"
 
 import {
   "moonbitlang/core/async",
@@ -31,7 +32,6 @@ options(
     "moonbitlang/core/async/fs",
     "moonbitlang/core/async/http",
     "moonbitlang/core/async/socket",
-    "moonbitlang/core/async/stdio",
     "moonbitlang/core/async/websocket",
   ],
 )

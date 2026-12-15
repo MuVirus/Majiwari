@@ -15,6 +15,18 @@ pub(all) enum Modality {
 }
 
 ///|
+/// Which side of a session a part serves.
+#derive(Eq, Debug)
+pub(all) enum Direction {
+  /// Reads media or text into the session.
+  Input
+  /// Writes media or text out of the session.
+  Output
+  /// Reads and writes in one live session.
+  Duplex
+}
+
+///|
 /// Who decides where an utterance ends.
 ///
 /// `Server` means the upstream runs its own voice-activity detection and
@@ -56,6 +68,56 @@ pub(all) struct AudioFormat {
 }
 
 ///|
+/// The image shape a model reads or writes.
+///
+/// Like audio, every field is explicit; nothing is inferred from the payload.
+/// This type only reserves the shape until an image/video ADR is accepted.
+#derive(Eq, Debug)
+pub(all) struct ImageFormat {
+  /// Wire encoding of the payload, such as `png` or `jpeg`.
+  encoding : String
+  width : Int32
+  height : Int32
+}
+
+///|
+/// The video shape a model reads or writes.
+///
+/// Like audio, every field is explicit; nothing is inferred from the payload.
+/// This type only reserves the shape until a video transport/codec ADR is
+/// accepted.
+#derive(Eq, Debug)
+pub(all) struct VideoFormat {
+  /// Wire encoding of the payload, such as `h264` or `vp8`.
+  encoding : String
+  width : Int32
+  height : Int32
+  /// Frames per second.
+  frame_rate : Double
+}
+
+///|
+/// The media shape a model reads or writes.
+///
+/// Invariant 4 holds for every branch: formats are named, never inferred.
+#derive(Eq, Debug)
+pub(all) enum MediaFormat {
+  Audio(AudioFormat)
+  Image(ImageFormat)
+  Video(VideoFormat)
+}
+
+///|
+/// Whether output is free-form text or a structured payload.
+#derive(Eq, Debug)
+pub(all) enum OutputShape {
+  /// Free-form natural-language text.
+  FreeText
+  /// Structured payload such as progress, results and action hints.
+  Structured
+}
+
+///|
 /// Whether a model speaks a live protocol and whether its output arrives in
 /// pieces.
 #derive(Eq, Debug)
@@ -68,15 +130,31 @@ pub(all) struct Streaming {
 }
 
 ///|
-/// What one model can do.
+/// What one capability declaration says about a part.
 ///
 /// This is the capability domain an adapter declares about itself: the gateway
 /// reads it to choose a pipeline and never asks for a vendor name. Fields that
 /// do not apply to a model are absent or false rather than guessed.
+///
+/// `direction` says which side of a session the part serves. Fields marked
+/// input-only are meaningful only when the part reads input; fields marked
+/// output-only are meaningful only when it writes output. Storage is flat for
+/// now so existing literals stay readable, but the groups are kept explicit.
 #derive(Eq, Debug)
-pub(all) struct ModelCapability {
+pub(all) struct Capability {
+  /// Which side of a session this part serves.
+  direction : Direction
   modality : Modality
   streaming : Streaming
+  /// The model can call tools.
+  tools : Bool
+  /// Work in flight can be cancelled.
+  interruptible : Bool
+  /// The media this model reads. Absent when the part reads no media.
+  input_format : MediaFormat?
+  /// The media this model writes. Absent when the part writes no media.
+  output_format : MediaFormat?
+  // --- Input-only fields (meaningful when the part reads input) ---
   /// The model reports partial results while it is still listening.
   interim_results : Bool
   /// Who decides where an utterance ends.
@@ -85,14 +163,18 @@ pub(all) struct ModelCapability {
   vad_preset : String?
   /// How precise the reported timings are.
   timestamps : TimestampGranularity
-  /// The model can call tools.
-  tools : Bool
-  /// Work in flight can be cancelled.
-  interruptible : Bool
-  /// The audio this model reads.
-  input_format : AudioFormat?
-  /// The audio this model writes.
-  output_format : AudioFormat?
+  // --- Output-only fields (meaningful when the part writes output) ---
+  /// A later partial replaces the accumulated output instead of appending to
+  /// it.
+  cumulative_replace : Bool
+  /// The output can be rendered as subtitles or captions.
+  supports_subtitles : Bool
+  /// Whether the output is free-form text or a structured payload.
+  output_shape : OutputShape
+  /// The output carries annotations (such as screen markers or glosses).
+  supports_annotations : Bool
+  /// The output has a client-renderable form beyond plain content.
+  renderable : Bool
 }
 
 ///|
@@ -101,7 +183,7 @@ pub(all) struct ModelCapability {
 ///
 /// A model that answers one request at a time, or that cannot be interrupted,
 /// cannot be a stage of the live voice pipeline.
-pub fn ModelCapability::supports_live_pipeline(self : ModelCapability) -> Bool {
+pub fn Capability::supports_live_pipeline(self : Capability) -> Bool {
   self.streaming.enabled && self.streaming.incremental && self.interruptible
 }
 

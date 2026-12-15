@@ -281,7 +281,13 @@ async test "target stays out of northbound task events" {
   let flow : SessionFlow = {
     outbound,
     session_id: "s-1",
-    sched: @livesched.Scheduler::new("s-1", 4, false, expose_goals=false),
+    sched: @livesched.Scheduler::new(
+      "s-1",
+      4,
+      false,
+      profile as &@ports.ApplicationProfile,
+      expose_goals=false,
+    ),
     task_graph: false,
     plan_graph: false,
     planner: Planner::single(),
@@ -464,7 +470,14 @@ async test "routed task completes through tool_runner" {
   let router = new_router(default, probe_factory(created))
   router.register("t-1", "opencode")
 
-  let sched = @livesched.Scheduler::new("s-1", 4, false, expose_goals=false)
+  let profile = TestProfile::new()
+  let sched = @livesched.Scheduler::new(
+    "s-1",
+    4,
+    false,
+    profile as &@ports.ApplicationProfile,
+    expose_goals=false,
+  )
   sched.store.register_task(
     "t-1",
     "g-1",

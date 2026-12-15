@@ -38,20 +38,6 @@ fn truncate_text(text : String, limit : Int32) -> String {
 }
 
 ///|
-/// A spoken status word for one plan step.
-fn step_status_label(status : String) -> String {
-  match status {
-    "queued" => "排队中"
-    "blocked" => "等待前置"
-    "running" => "执行中"
-    "completed" => "已完成"
-    "failed" => "失败"
-    "cancelled" => "已取消"
-    _ => status
-  }
-}
-
-///|
 /// Whether a step still has work to do.
 fn step_is_open(status : String) -> Bool {
   status != "completed" && status != "failed" && status != "cancelled"
@@ -135,7 +121,10 @@ pub fn task_record_json(store : TaskStore, record : TaskRecord) -> Json {
 ///|
 /// The plan step behind a running task, or `None` when the task has no plan
 /// step. `TaskRecord.step` is an ACP tool title, never a plan step.
-fn TaskStore::task_plan_step(self : TaskStore, record : TaskRecord) -> String? {
+fn TaskStore::task_plan_step_info(
+  self : TaskStore,
+  record : TaskRecord,
+) -> @ports.TaskStepInfo? {
   if record.goal_id == "" || record.plan_step_id == "" {
     return None
   }
@@ -145,14 +134,12 @@ fn TaskStore::task_plan_step(self : TaskStore, record : TaskRecord) -> String? {
       for step in plan.steps {
         index = index + 1
         if step.step_id == record.plan_step_id {
-          return Some(
-            "第 " +
-            index.to_string() +
-            " 步 [" +
-            step.step_id +
-            "] " +
-            truncate_text(step.instruction, 80),
-          )
+          return Some({
+            index,
+            step_id: step.step_id,
+            instruction: step.instruction,
+            status: self.plan_step_status(record.goal_id, step.step_id),
+          })
         }
       }
       None
@@ -166,54 +153,36 @@ pub fn TaskStore::task_spoken_message(
   self : TaskStore,
   record : TaskRecord,
 ) -> String {
-  match record.status {
+  let info = match record.status {
     "blocked" =>
-      "任务 " +
-      record.task_id +
-      " 正在等待前置任务 " +
-      record.depends_on.join("、") +
-      " 完成。"
-    "queued" =>
-      "任务 " + record.task_id + " 正在排队，稍后开始执行。"
+      @ports.TaskStatusInfo::Blocked(
+        task_id=record.task_id,
+        depends_on=record.depends_on,
+      )
+    "queued" => @ports.TaskStatusInfo::Queued(task_id=record.task_id)
     "running" =>
-      "任务 " +
-      record.task_id +
-      " 正在执行" +
-      (match self.task_plan_step(record) {
-        Some(step) => "，当前步骤：" + step + "。"
-        // No plan step: the ACP tool title is the current tool/action, so say
-        // that instead of presenting it as a planned step.
-        None =>
-          if record.step == "" {
-            "。"
-          } else {
-            "，当前工具/动作：" + record.step + "。"
-          }
-      })
+      @ports.TaskStatusInfo::Running(
+        task_id=record.task_id,
+        plan_step=self.task_plan_step_info(record),
+        action=record.step,
+      )
     "completed" =>
-      "任务 " +
-      record.task_id +
-      " 已完成。结果：" +
-      truncate_text(record.text, 500)
+      @ports.TaskStatusInfo::Completed(
+        task_id=record.task_id,
+        result=record.text,
+      )
     "failed" =>
-      "任务 " +
-      record.task_id +
-      " 失败：" +
-      truncate_text(record.text, 500)
+      @ports.TaskStatusInfo::Failed(task_id=record.task_id, reason=record.text)
     "cancelled" =>
-      if record.cancel_mode == "forced" {
-        "任务 " +
-        record.task_id +
-        " 已强制取消（立即封存，已取消，不是完成），可能留下部分产物。现场摘要：" +
-        truncate_text(record.text, 400)
-      } else {
-        "任务 " +
-        record.task_id +
-        " 已取消，不是完成。现场摘要：" +
-        truncate_text(record.text, 400)
-      }
-    _ => "任务 " + record.task_id + " 的状态是 " + record.status + "。"
+      @ports.TaskStatusInfo::Cancelled(
+        task_id=record.task_id,
+        forced=record.cancel_mode == "forced",
+        summary=record.text,
+      )
+    _ =>
+      @ports.TaskStatusInfo::Other(task_id=record.task_id, status=record.status)
   }
+  self.profile.task_status_text(info)
 }
 
 ///|
@@ -309,16 +278,12 @@ pub fn TaskStore::goal_json(self : TaskStore, goal_id : String) -> Json? {
     cancel_mode = "graceful"
   }
   let cancel_summary = if record.status == "cancelled" {
-    "目标 " +
-    goal_id +
-    " 已取消，不是完成；共 " +
-    step_count.to_string() +
-    " 步，已完成 " +
-    completed.to_string() +
-    " 步，剩余 " +
-    remaining.to_string() +
-    " 步。" +
-    (if step_count == 0 { "尚未拆步。" } else { "" })
+    self.profile.goal_cancel_summary({
+      goal_id,
+      step_count,
+      completed,
+      remaining,
+    })
   } else {
     ""
   }
@@ -354,31 +319,34 @@ pub fn TaskStore::goal_json(self : TaskStore, goal_id : String) -> Json? {
 fn TaskStore::goal_spoken_message(self : TaskStore, goal_id : String) -> String {
   let state = match self.goal_status(goal_id) {
     Some(state) => state
-    None => return "目标 " + goal_id + " 的状态未知。"
+    None =>
+      return self.profile.goal_status_text(
+        @ports.GoalStatusInfo::Unknown(goal_id~),
+      )
   }
   if state == "planning" {
-    return "目标 " + goal_id + " 正在规划，尚未拆步。"
+    return self.profile.goal_status_text(
+      @ports.GoalStatusInfo::Planning(goal_id~),
+    )
   }
   if state == "cancelled" {
     match self.current_plan(goal_id) {
       None =>
-        return "目标 " +
-          goal_id +
-          " 已取消，不是完成；尚未拆步。"
+        return self.profile.goal_status_text(
+          @ports.GoalStatusInfo::CancelledBeforePlan(goal_id~),
+        )
       Some(_) => ()
     }
   }
   let plan = match self.current_plan(goal_id) {
     Some(plan) => plan
     None =>
-      return "目标 " +
-        goal_id +
-        " " +
-        state_label(state) +
-        "，没有可读的步骤。"
+      return self.profile.goal_status_text(
+        @ports.GoalStatusInfo::NoPlan(goal_id~, status=state),
+      )
   }
-  let parts : Array[String] = []
-  let mut current = ""
+  let steps : Array[@ports.TaskStepInfo] = []
+  let mut current : @ports.TaskStepInfo? = None
   let mut remaining = 0
   let mut count = 0
   for step in plan.steps {
@@ -387,79 +355,37 @@ fn TaskStore::goal_spoken_message(self : TaskStore, goal_id : String) -> String 
     if step_is_open(status) {
       remaining = remaining + 1
     }
+    let info : @ports.TaskStepInfo = {
+      index: count,
+      step_id: step.step_id,
+      instruction: step.instruction,
+      status,
+    }
     // Same fallback as `goal_json`: a running step is current; before any
     // task runs, the first queued or blocked step is the one the user can
     // expect. A blocked or queued goal must not hide its current step here.
     if status == "running" {
-      current = "第 " + count.to_string() + " 步 [" + step.step_id + "]"
-    } else if current == "" && (status == "queued" || status == "blocked") {
-      current = "第 " + count.to_string() + " 步 [" + step.step_id + "]"
+      current = Some(info)
+    } else if current is None && (status == "queued" || status == "blocked") {
+      current = Some(info)
     }
-    // The spoken answer carries state, current step, remaining count and at
-    // most three short step titles. Machine queries keep the full outline in
-    // `goal_json`; reading a long plan aloud never rescans it.
-    if parts.length() < 3 {
-      parts.push(
-        "第 " +
-        count.to_string() +
-        " 步 " +
-        truncate_text(step.instruction, 20) +
-        "（" +
-        step_status_label(status) +
-        "）",
-      )
-    }
+    steps.push(info)
   }
   if count == 0 {
-    return "目标 " +
-      goal_id +
-      " " +
-      state_label(state) +
-      "，没有可读的步骤。"
+    return self.profile.goal_status_text(
+      @ports.GoalStatusInfo::NoPlan(goal_id~, status=state),
+    )
   }
-  let head = "目标 " +
-    goal_id +
-    " " +
-    state_label(state) +
-    "（planVersion " +
-    self.explicit_revision(goal_id).to_string() +
-    "），共 " +
-    count.to_string() +
-    " 步："
-  let body = head + parts.join("；") + "。"
-  let current_note = if current != "" {
-    "当前步：" + current + "。"
-  } else if remaining > 0 {
-    "当前没有正在执行的步骤。"
-  } else {
-    ""
-  }
-  let tail = if state == "cancelled" {
-    "目标已取消，不是完成；" +
-    (if remaining > 0 {
-      "还剩 " + remaining.to_string() + " 步未执行。"
-    } else {
-      "未完成的步骤不再执行。"
-    })
-  } else if remaining > 0 {
-    "还剩 " + remaining.to_string() + " 步。"
-  } else {
-    "所有步骤都已结束。"
-  }
-  body + current_note + tail
-}
-
-///|
-fn state_label(state : String) -> String {
-  match state {
-    "planning" => "正在规划"
-    "planned" => "已规划"
-    "running" => "正在执行"
-    "completed" => "已完成"
-    "failed" => "失败"
-    "cancelled" => "已取消"
-    _ => "状态是 " + state
-  }
+  self.profile.goal_status_text(
+    @ports.GoalStatusInfo::WithPlan(
+      goal_id~,
+      status=state,
+      plan_version=self.explicit_revision(goal_id),
+      steps~,
+      current~,
+      remaining~,
+    ),
+  )
 }
 
 ///|
@@ -480,58 +406,25 @@ pub fn TaskStore::plan_ready_text(self : TaskStore, goal_id : String) -> String 
   if plan.steps.is_empty() {
     return ""
   }
-  let version = self.explicit_revision(goal_id)
-  let lines : Array[String] = []
-  lines.push(
-    "目标 " +
-    goal_id +
-    " 的计划已就绪，共 " +
-    plan.steps.length().to_string() +
-    " 步（planVersion " +
-    version.to_string() +
-    "）。这是计划，不是完成，不要声称任务已完成。",
-  )
-  let executable : Array[String] = []
+  let steps : Array[@ports.PlanReadyStep] = []
   let mut index = 0
   for step in plan.steps {
     index = index + 1
     let status = self.plan_step_status(goal_id, step.step_id)
-    let dependency = if step.depends_on.is_empty() {
-      ""
-    } else {
-      "，依赖 " + step.depends_on.join("、")
-    }
-    lines.push(
-      "第 " +
-      index.to_string() +
-      " 步 [" +
-      step.step_id +
-      "] " +
-      truncate_text(step.instruction, 80) +
-      "（" +
-      step_status_label(status) +
-      dependency +
-      "）",
-    )
-    if status == "queued" || status == "running" {
-      executable.push(
-        "第 " +
-        index.to_string() +
-        " 步 " +
-        truncate_text(step.instruction, 40),
-      )
-    }
+    steps.push({
+      index,
+      step_id: step.step_id,
+      instruction: step.instruction,
+      status,
+      depends_on: step.depends_on,
+      executable: status == "queued" || status == "running",
+    })
   }
-  let current = if executable.is_empty() {
-    "当前没有可立即执行的步骤。"
-  } else {
-    "当前可执行：" + executable.join("；") + "。"
-  }
-  lines.push(
-    current +
-    "用户问起进度时按以上步骤回答；不要重复朗读整份计划。",
-  )
-  lines.join("\n")
+  self.profile.plan_ready_text({
+    goal_id,
+    plan_version: self.explicit_revision(goal_id),
+    steps,
+  })
 }
 
 ///|
@@ -553,7 +446,9 @@ fn TaskStore::task_status_json(self : TaskStore, task_id : String) -> String {
       result.set(
         "message",
         Json::string(
-          "没有找到任务 " + task_id + "，不要猜测任务状态。",
+          self.profile.status_notice(
+            @ports.StatusNotice::TaskNotFound(task_id~),
+          ),
         ),
       )
       Json::object(result).stringify()
@@ -575,7 +470,9 @@ fn TaskStore::goal_status_json(self : TaskStore, goal_id : String) -> String {
       result.set(
         "message",
         Json::string(
-          "没有找到目标 " + goal_id + "，不要猜测目标状态。",
+          self.profile.status_notice(
+            @ports.StatusNotice::GoalNotFound(goal_id~),
+          ),
         ),
       )
     }
@@ -601,7 +498,9 @@ pub fn TaskStore::status_json(self : TaskStore, arguments : String) -> String {
       "status": Json::string("ok"),
       "tasks": Json::array(items),
       "message": Json::string(
-        "已返回最近 " + items.length().to_string() + " 项任务。",
+        self.profile.status_notice(
+          @ports.StatusNotice::TaskList(count=items.length()),
+        ),
       ),
     }).stringify()
   }
@@ -616,7 +515,9 @@ pub fn TaskStore::status_json(self : TaskStore, arguments : String) -> String {
         Json::object({
           "status": Json::string("not_found"),
           "message": Json::string(
-            "没有找到目标 " + goal_id + "，不要猜测目标状态。",
+            self.profile.status_notice(
+              @ports.StatusNotice::GoalNotFound(goal_id~),
+            ),
           ),
         }).stringify()
       }
@@ -643,7 +544,9 @@ pub fn TaskStore::status_json(self : TaskStore, arguments : String) -> String {
                       Json::object({
                         "status": Json::string("none"),
                         "message": Json::string(
-                          "当前会话还没有创建过任务。",
+                          self.profile.status_notice(
+                            @ports.StatusNotice::NoTasks,
+                          ),
                         ),
                       }).stringify()
                   }

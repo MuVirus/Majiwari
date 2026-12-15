@@ -14,6 +14,45 @@ fn FakeLlm::new(reply : Result[@ports.LlmReply, @ports.LlmFailure]) -> FakeLlm {
 }
 
 ///|
+priv struct FakeLlmStream {
+  mut emitted : Bool
+  mut cancelled : Bool
+}
+
+///|
+impl @ports.LlmStreamPort for FakeLlmStream with fn next_event(self) {
+  if self.cancelled || self.emitted {
+    return None
+  }
+  self.emitted = true
+  Some(
+    @ports.LlmStreamEvent::Failed(
+      code=@ports.llm_code_unsupported,
+      message="FakeLlm does not implement streaming",
+      retryable=false,
+    ),
+  )
+}
+
+///|
+impl @ports.LlmStreamPort for FakeLlmStream with fn cancel(self) {
+  self.cancelled = true
+  ()
+}
+
+///|
+impl @ports.LlmStreamPort for FakeLlmStream with fn close(self) {
+  self.cancelled = true
+  ()
+}
+
+///|
+pub impl @ports.LlmPort for FakeLlm with fn stream(self, _request) {
+  let _ = self
+  FakeLlmStream::{ emitted: false, cancelled: false, } as &@ports.LlmStreamPort
+}
+
+///|
 pub impl @ports.LlmPort for FakeLlm with fn complete(self, request) {
   self.calls = self.calls + 1
   self.requests.push(request)

@@ -6,6 +6,7 @@ import {
 }
 
 // Values
+pub fn chat_model_capability() -> @ports.Capability
 
 // Errors
 

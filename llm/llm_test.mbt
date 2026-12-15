@@ -206,3 +206,284 @@ async test "a slow endpoint becomes a timeout failure" {
     },
   )
 }
+
+///|
+fn stream_request() -> @ports.LlmStreamRequest {
+  {
+    turns: [
+      @ports.LlmTurn::Text(role=@ports.LlmRole::System, content="be brief"),
+      @ports.LlmTurn::Text(role=@ports.LlmRole::User, content="hi"),
+    ],
+    model: None,
+    tools: [],
+  }
+}
+
+///|
+async fn send_sse_head(conn : @http.ServerConnection) -> Unit {
+  conn.send_response(
+    200,
+    "OK",
+    extra_headers=Map([
+      (@http.CaseInsensitiveString("Content-Type"), "text/event-stream"),
+    ]),
+  )
+}
+
+///|
+async fn write_sse(conn : @http.ServerConnection, data : String) -> Unit {
+  conn.text.write(data) catch {
+    _ => ()
+  }
+  conn.flush_partial_data()
+}
+
+///|
+async test "stream delivers text deltas as they arrive and completes on DONE" {
+  let second_sent = Ref(false)
+  with_chat_server(
+    async fn(_request, conn) {
+      send_sse_head(conn)
+      write_sse(
+        conn, "data: {\"model\":\"m-stream\",\"choices\":[{\"delta\":{\"content\":\"hel\"}}]}\n\n",
+      )
+      @async.sleep(150)
+      second_sent.val = true
+      write_sse(
+        conn, "data: {\"choices\":[{\"delta\":{\"content\":\"lo\"}}]}\n\n",
+      )
+      write_sse(conn, "data: [DONE]\n\n")
+    },
+    async fn(port) {
+      let client = @llm.ChatClient::new(base_url=chat_url(port), model="m")
+      let stream = @ports.LlmPort::stream(client, stream_request())
+      match stream.next_event() {
+        Some(@ports.LlmStreamEvent::TextDelta(text~)) => {
+          assert_eq(text, "hel")
+          assert_true(!second_sent.val)
+        }
+        _ => fail("first event should be the first text delta")
+      }
+      match stream.next_event() {
+        Some(@ports.LlmStreamEvent::TextDelta(text~)) => assert_eq(text, "lo")
+        _ => fail("second event should be the second text delta")
+      }
+      match stream.next_event() {
+        Some(@ports.LlmStreamEvent::Completed(model~)) =>
+          assert_eq(model, Some("m-stream"))
+        _ => fail("third event should be Completed")
+      }
+      assert_eq(stream.next_event(), None)
+      stream.close()
+    },
+  )
+}
+
+///|
+async test "stream assembles tool call id, name and argument deltas" {
+  let seen_body = Ref("")
+  with_chat_server(
+    async fn(_request, conn) {
+      seen_body.val = conn.text.read_all() catch { _ => "" }
+      send_sse_head(conn)
+      write_sse(
+        conn, "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call_1\",\"type\":\"function\",\"function\":{\"name\":\"search\",\"arguments\":\"\"}}]}}]}\n\n",
+      )
+      write_sse(
+        conn, "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"{\\\"q\\\":\"}}]}}]}\n\n",
+      )
+      write_sse(
+        conn, "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"\\\"cats\\\"}\"}}]}}]}\n\n",
+      )
+      write_sse(conn, "data: [DONE]\n\n")
+    },
+    async fn(port) {
+      let request : @ports.LlmStreamRequest = {
+        turns: [
+          @ports.LlmTurn::Text(role=@ports.LlmRole::User, content="find cats"),
+          @ports.LlmTurn::ToolCalls(calls=[
+            @ports.LlmToolCall::{
+              id: "call_1",
+              name: "search",
+              arguments: "{\"q\":\"cats\"}",
+            },
+          ]),
+          @ports.LlmTurn::ToolResult(
+            call_id="call_1",
+            name="search",
+            content="ok",
+          ),
+        ],
+        model: None,
+        tools: [
+          @ports.LlmTool::{
+            name: "search",
+            description: "search the web",
+            parameters: "{\"type\":\"object\",\"properties\":{\"q\":{\"type\":\"string\"}}}",
+          },
+        ],
+      }
+      let client = @llm.ChatClient::new(base_url=chat_url(port), model="m")
+      let stream = @ports.LlmPort::stream(client, request)
+      let args = StringBuilder()
+      let mut call_deltas = 0
+      for ;; {
+        match stream.next_event() {
+          Some(
+            @ports.LlmStreamEvent::ToolCallDelta(id~, name~, arguments_delta~),
+          ) => {
+            call_deltas = call_deltas + 1
+            assert_eq(id, Some("call_1"))
+            assert_eq(name, Some("search"))
+            args.write_string(arguments_delta)
+          }
+          Some(@ports.LlmStreamEvent::Completed(_)) => break
+          _ => fail("unexpected stream event")
+        }
+      }
+      assert_true(call_deltas >= 2)
+      assert_eq(args.to_string(), "{\"q\":\"cats\"}")
+      assert_eq(stream.next_event(), None)
+      stream.close()
+      assert_true(seen_body.val.contains("\"stream\":true"))
+      assert_true(seen_body.val.contains("\"tools\""))
+      assert_true(seen_body.val.contains("\"search\""))
+      assert_true(seen_body.val.contains("\"tool_calls\""))
+      assert_true(seen_body.val.contains("\"tool_call_id\":\"call_1\""))
+    },
+  )
+}
+
+///|
+async test "stream maps a non-2xx response to an http_status failure" {
+  with_chat_server(
+    async fn(_request, conn) { send_json(conn, 500, "{\"error\":\"boom\"}") },
+    async fn(port) {
+      let client = @llm.ChatClient::new(base_url=chat_url(port), model="m")
+      let stream = @ports.LlmPort::stream(client, stream_request())
+      match stream.next_event() {
+        Some(@ports.LlmStreamEvent::Failed(code~, message~, retryable~)) => {
+          assert_eq(code, @ports.llm_code_http_status)
+          assert_true(retryable)
+          assert_true(message.contains("500"))
+        }
+        _ => fail("non-2xx must surface as Failed")
+      }
+      assert_eq(stream.next_event(), None)
+      stream.close()
+    },
+  )
+}
+
+///|
+async test "stream maps a malformed chunk to a non-retryable failure" {
+  with_chat_server(
+    async fn(_request, conn) {
+      send_sse_head(conn)
+      write_sse(conn, "data: not json at all\n\n")
+      write_sse(conn, "data: [DONE]\n\n")
+    },
+    async fn(port) {
+      let client = @llm.ChatClient::new(base_url=chat_url(port), model="m")
+      let stream = @ports.LlmPort::stream(client, stream_request())
+      match stream.next_event() {
+        Some(@ports.LlmStreamEvent::Failed(code~, message~, retryable~)) => {
+          assert_eq(code, @ports.llm_code_malformed)
+          assert_true(!retryable)
+          assert_true(message.contains("not valid JSON"))
+        }
+        _ => fail("a bad chunk must surface as Failed")
+      }
+      assert_eq(stream.next_event(), None)
+      stream.close()
+    },
+  )
+}
+
+///|
+async test "stream treats a disconnect before DONE as a retryable failure" {
+  with_chat_server(
+    async fn(_request, conn) {
+      send_sse_head(conn)
+      write_sse(
+        conn, "data: {\"choices\":[{\"delta\":{\"content\":\"partial\"}}]}\n\n",
+      )
+    },
+    async fn(port) {
+      let client = @llm.ChatClient::new(base_url=chat_url(port), model="m")
+      let stream = @ports.LlmPort::stream(client, stream_request())
+      match stream.next_event() {
+        Some(@ports.LlmStreamEvent::TextDelta(text~)) =>
+          assert_eq(text, "partial")
+        _ => fail("the partial delta should arrive first")
+      }
+      match stream.next_event() {
+        Some(@ports.LlmStreamEvent::Failed(code~, message~, retryable~)) => {
+          assert_eq(code, @ports.llm_code_transport)
+          assert_true(retryable)
+          assert_true(message.contains("ended"))
+        }
+        _ => fail("EOF before DONE must surface as a transport failure")
+      }
+      assert_eq(stream.next_event(), None)
+      stream.close()
+    },
+  )
+}
+
+///|
+async test "cancelling a stream stops in-flight reads and drops late events" {
+  with_chat_server(
+    async fn(_request, conn) {
+      send_sse_head(conn)
+      write_sse(
+        conn, "data: {\"choices\":[{\"delta\":{\"content\":\"first\"}}]}\n\n",
+      )
+      @async.sleep(150)
+      write_sse(
+        conn, "data: {\"choices\":[{\"delta\":{\"content\":\"late\"}}]}\n\n",
+      )
+      write_sse(conn, "data: [DONE]\n\n")
+    },
+    async fn(port) {
+      let client = @llm.ChatClient::new(base_url=chat_url(port), model="m")
+      let stream = @ports.LlmPort::stream(client, stream_request())
+      match stream.next_event() {
+        Some(@ports.LlmStreamEvent::TextDelta(text~)) =>
+          assert_eq(text, "first")
+        _ => fail("the first delta should arrive")
+      }
+      @async.with_task_group() <| group => {
+        let task = group.spawn(() => stream.next_event())
+        @async.sleep(30)
+        stream.cancel()
+        let next = task.wait()
+        assert_eq(next, None)
+      }
+      assert_eq(stream.next_event(), None)
+      stream.close()
+    },
+  )
+}
+
+///|
+async test "cancelling before response headers aborts the in-flight request" {
+  with_chat_server(
+    async fn(_request, conn) {
+      @async.sleep(150)
+      let _ = conn
+    },
+    async fn(port) {
+      let client = @llm.ChatClient::new(base_url=chat_url(port), model="m")
+      let stream = @ports.LlmPort::stream(client, stream_request())
+      @async.with_task_group() <| group => {
+        let task = group.spawn(() => stream.next_event())
+        @async.sleep(30)
+        stream.cancel()
+        assert_eq(task.wait(), None)
+      }
+      assert_eq(stream.next_event(), None)
+      stream.close()
+    },
+  )
+}

@@ -1,0 +1,221 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "MuVirus/session"
+
+import {
+  "MuVirus/ports",
+  "MuVirus/protocol",
+  "moonbitlang/core/async/aqueue",
+  "moonbitlang/core/json",
+  "moonbitlang/core/ref",
+}
+
+// Values
+pub let default_max_backends : Int32
+
+pub let default_max_running_tasks : Int32
+
+pub let default_max_sessions : Int32
+
+pub let default_max_tasks_per_session : Int32
+
+pub let default_progress_announce_ms : Int32
+
+pub let default_progress_flush_ms : Int32
+
+pub fn health_json(limiter? : SessionLimiter, selections? : SelectionCatalog) -> String
+
+pub fn health_payload(limiter? : SessionLimiter, selections? : SelectionCatalog) -> @json.Json
+
+pub fn is_absolute_path(String) -> Bool
+
+pub fn negotiate_capabilities(Array[String], tools? : Bool) -> Array[String]
+
+pub let outbound_capacity : Int32
+
+pub async fn resolve_directory(String) -> Result[String, String]
+
+pub async fn run_session(&@ports.NorthboundChannel, async (String, @json.Json?, String, String, String) -> Result[&@ports.RealtimeProvider, @ports.ProviderFailure], &@ports.ApplicationProfile, SessionLimiter, SessionConfig, open_backend? : (String, String, String, String, String) -> Result[&@ports.BackendPort, @ports.ProviderFailure], planner? : Planner) -> Unit
+
+pub fn session_tools(&@ports.ApplicationProfile, Bool, Bool) -> Array[@json.Json]
+
+pub fn tool_json(@ports.ToolSpec) -> @json.Json
+
+pub fn tool_parameters(@ports.TaskTool) -> @json.Json
+
+// Errors
+
+// Types and methods
+pub struct AgentCatalog {
+  default_id : String
+  entries : Array[AgentEntry]
+}
+pub fn AgentCatalog::default_id(Self) -> String
+pub fn AgentCatalog::disabled() -> Self
+pub fn AgentCatalog::entries(Self) -> Array[AgentEntry]
+pub fn AgentCatalog::is_empty(Self) -> Bool
+pub fn AgentCatalog::new(String, Array[AgentEntry]) -> Self
+pub fn AgentCatalog::payload(Self) -> @json.Json
+pub fn AgentCatalog::resolve(Self, String) -> Result[String, String]
+
+pub(all) struct AgentEntry {
+  id : String
+  label : String
+}
+
+pub struct BackendCatalog {
+  default_id : String
+  entries : Array[BackendEntry]
+  agents : AgentCatalog
+}
+pub fn BackendCatalog::any_requires_workspace(Self) -> Bool
+pub fn BackendCatalog::default_id(Self) -> String
+pub fn BackendCatalog::disabled() -> Self
+pub fn BackendCatalog::entries(Self) -> Array[BackendEntry]
+pub fn BackendCatalog::find(Self, String) -> BackendEntry?
+pub fn BackendCatalog::json(Self) -> String
+pub fn BackendCatalog::new(String, Array[BackendEntry], agents? : AgentCatalog) -> Self
+pub fn BackendCatalog::payload(Self) -> @json.Json
+pub fn BackendCatalog::resolve(Self, String) -> Result[BackendEntry, String]
+
+pub(all) struct BackendEntry {
+  id : String
+  label : String
+  requires_workspace : Bool
+}
+
+pub(all) struct CountingProvider {
+  inner : &@ports.RealtimeProvider
+  metrics : @ref.Ref[SessionMetrics]
+}
+pub impl @ports.RealtimeProvider for CountingProvider
+
+pub struct InProcessChannel {
+  incoming : @aqueue.Queue[String?]
+  outgoing : @aqueue.Queue[String?]
+  closed : @ref.Ref[Bool]
+}
+pub async fn InProcessChannel::end_input(Self) -> Unit
+pub fn InProcessChannel::is_closed(Self) -> Bool
+pub fn InProcessChannel::new() -> Self
+pub async fn InProcessChannel::push_client_event(Self, @protocol.ClientEvent) -> Unit
+pub async fn InProcessChannel::push_raw(Self, String) -> Unit
+pub async fn InProcessChannel::recv_event(Self) -> @protocol.ServerEvent?
+pub async fn InProcessChannel::recv_raw(Self) -> String?
+pub impl @ports.NorthboundChannel for InProcessChannel
+
+pub(all) struct Planner {
+  plan : (async (@ports.Goal) -> Result[@ports.Plan, String])?
+  replan : (async (@ports.Goal, @ports.Plan, Array[@ports.StepStatus]) -> Result[@ports.Plan?, String])?
+  normalize : ((@ports.Plan) -> Result[@ports.Plan, String])?
+}
+pub fn Planner::new(replan~ : async (@ports.Goal, @ports.Plan, Array[@ports.StepStatus]) -> Result[@ports.Plan?, String], normalize? : (@ports.Plan) -> Result[@ports.Plan, String], plan? : async (@ports.Goal) -> Result[@ports.Plan, String]) -> Self
+pub fn Planner::single() -> Self
+
+pub(all) struct RealtimeModelEntry {
+  id : String
+  voices : Array[String]
+  supports_tools : Bool
+}
+
+pub(all) struct RoutingBackend {
+  default : &@ports.BackendPort
+  factory : (String, String, String, String, String) -> Result[&@ports.BackendPort, @ports.ProviderFailure]
+  session_id : String
+  backend_id : String
+  workspace : String
+  acp_model : String
+  allowed_targets : Array[String]
+  max_backends : Int32
+  backends : @ref.Ref[Map[String, &@ports.BackendPort]]
+  routes : @ref.Ref[Map[String, String]]
+  task_backends : @ref.Ref[Map[String, &@ports.BackendPort]]
+  permission_routes : @ref.Ref[Map[String, Map[String, &@ports.BackendPort]]]
+  degradations : @ref.Ref[Array[String]]
+  logged_count : @ref.Ref[Int32]
+  run_demand : @aqueue.Queue[&@ports.BackendPort?]
+  closed : @ref.Ref[Bool]
+}
+pub fn RoutingBackend::backend_count(Self) -> Int32
+pub fn RoutingBackend::bound_task_count(Self) -> Int32
+pub async fn RoutingBackend::cancel(Self, String) -> Unit
+pub async fn RoutingBackend::close(Self) -> Unit
+pub fn RoutingBackend::finish_task(Self, String) -> Unit
+pub fn RoutingBackend::new(&@ports.BackendPort, (String, String, String, String, String) -> Result[&@ports.BackendPort, @ports.ProviderFailure], String, String, String, String, Array[String], max_backends? : Int32) -> Self
+pub async fn RoutingBackend::next_event(Self, String) -> @ports.BackendEvent?
+pub fn RoutingBackend::permission_route_count(Self) -> Int32
+pub fn RoutingBackend::register(Self, String, String) -> Unit
+pub async fn RoutingBackend::respond_permission(Self, String, @ports.PermissionDecision) -> Unit
+pub async fn RoutingBackend::respond_permission_for(Self, String, String, @ports.PermissionDecision) -> Unit
+pub fn RoutingBackend::respond_tool(Self, String, String) -> Unit
+pub fn RoutingBackend::route_count(Self) -> Int32
+pub async fn RoutingBackend::run(Self) -> Unit
+pub async fn RoutingBackend::submit(Self, String, String) -> Unit
+pub async fn RoutingBackend::warmup(Self) -> Unit
+pub impl @ports.BackendPort for RoutingBackend
+
+pub(all) struct SelectionCatalog {
+  realtime_models : Array[RealtimeModelEntry]
+  acp_models : Array[String]
+  default_realtime_model : String
+  default_realtime_voice : String
+  default_realtime_supports_tools : Bool
+  pipeline_supports_tools : Bool
+}
+pub fn SelectionCatalog::disabled() -> Self
+pub fn SelectionCatalog::new(realtime_models~ : Array[RealtimeModelEntry], acp_models~ : Array[String], default_model? : String, default_voice? : String, default_supports_tools? : Bool, pipeline_supports_tools? : Bool) -> Self
+pub fn SelectionCatalog::payload(Self) -> @json.Json
+pub fn SelectionCatalog::resolve(Self, String, String) -> Result[(String, String), String]
+pub fn SelectionCatalog::supports_tools(Self, String) -> Bool
+
+pub(all) struct SessionConfig {
+  max_tasks_per_session : Int32
+  max_running_tasks : Int32
+  progress_flush_ms : Int32
+  progress_announce_ms : Int32
+  plan_timeout_ms : Int32
+  workspaces : Workspaces
+  backends : BackendCatalog
+  selections : SelectionCatalog
+  max_backends : Int32
+}
+pub fn SessionConfig::new(max_tasks_per_session~ : Int32, max_running_tasks~ : Int32, progress_flush_ms~ : Int32, progress_announce_ms~ : Int32, plan_timeout_ms~ : Int32, workspaces~ : Workspaces, backends~ : BackendCatalog, selections~ : SelectionCatalog, max_backends~ : Int32) -> Self
+
+pub struct SessionLimiter {
+  max : Int32
+  active : @ref.Ref[Int32]
+}
+pub fn SessionLimiter::active(Self) -> Int32
+pub fn SessionLimiter::max(Self) -> Int32
+pub fn SessionLimiter::new(Int32) -> Self
+pub fn SessionLimiter::release(Self) -> Unit
+pub fn SessionLimiter::try_acquire(Self) -> Bool
+
+pub(all) struct SessionMetrics {
+  mut context_injections : Int32
+  mut spoken_announcements : Int32
+  mut tool_outputs : Int32
+  mut injected_chars : Int32
+}
+pub fn SessionMetrics::new() -> Self
+pub fn SessionMetrics::to_json(Self) -> @json.Json
+
+pub struct Workspaces {
+  default_root : String
+}
+pub fn Workspaces::default_root(Self) -> String
+pub fn Workspaces::disabled() -> Self
+pub fn Workspaces::new(String) -> Self
+pub async fn Workspaces::resolve(Self, String) -> Result[String, String]
+
+// Type aliases
+pub type BackendFactory = (String, String, String, String, String) -> Result[&@ports.BackendPort, @ports.ProviderFailure]
+
+pub type PlanFactory = async (@ports.Goal) -> Result[@ports.Plan, String]
+
+pub type PlanNormalizer = (@ports.Plan) -> Result[@ports.Plan, String]
+
+pub type ProviderFactory = async (String, @json.Json?, String, String, String) -> Result[&@ports.RealtimeProvider, @ports.ProviderFailure]
+
+pub type ReplanFactory = async (@ports.Goal, @ports.Plan, Array[@ports.StepStatus]) -> Result[@ports.Plan?, String]
+
+// Traits

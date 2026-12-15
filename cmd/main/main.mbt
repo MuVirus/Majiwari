@@ -123,12 +123,260 @@ async fn agent_catalog(
 }
 
 ///|
+/// Resolve the deployment voice pipeline setting. An absent value or `auto`
+/// selects the pipeline by capability assembly; `realtime` and `segmented`
+/// are explicit overrides that are still validated by the assembler. Any
+/// other value refuses startup.
+fn resolve_voice_pipeline(requested : String?) -> Result[String, String] {
+  let kind = match requested {
+    Some(value) => value
+    None => "auto"
+  }
+  if !["auto", "realtime", "segmented"].contains(kind) {
+    return Err(
+      "VOICE_PIPELINE must be auto, realtime or segmented, got " + kind,
+    )
+  }
+  Ok(kind)
+}
+
+///|
+fn part_role_label(role : @assembly.PartRole) -> String {
+  match role {
+    @assembly.PartRole::AudioInput => "audio input"
+    @assembly.PartRole::Dialogue => "dialogue"
+    @assembly.PartRole::AudioOutput => "audio output"
+    @assembly.PartRole::Vad => "vad"
+    @assembly.PartRole::Output => "output"
+    @assembly.PartRole::Presentation => "presentation"
+  }
+}
+
+///|
+fn live_gap_label(gap : @assembly.LiveGap) -> String {
+  match gap {
+    @assembly.LiveGap::NotStreaming => "not streaming"
+    @assembly.LiveGap::NotIncremental => "not incremental"
+    @assembly.LiveGap::NotInterruptible => "not interruptible"
+  }
+}
+
+///|
+fn presentation_form_label(form : @assembly.PresentationForm) -> String {
+  match form {
+    @assembly.PresentationForm::Voice => "voice"
+    @assembly.PresentationForm::Text => "text"
+    @assembly.PresentationForm::Subtitles => "subtitles"
+    @assembly.PresentationForm::Annotations => "annotations"
+  }
+}
+
+///|
+fn deficit_label(deficit : @assembly.Deficit) -> String {
+  match deficit {
+    @assembly.Deficit::MissingAudioInput => "missing audio input"
+    @assembly.Deficit::MissingDialogue => "missing dialogue"
+    @assembly.Deficit::MissingAudioOutput => "missing audio output"
+    @assembly.Deficit::MissingVad => "missing vad"
+    @assembly.Deficit::MissingOutputForm(form) =>
+      "missing output form " + presentation_form_label(form)
+    @assembly.Deficit::PartNotLive(role, gap) =>
+      part_role_label(role) + " is " + live_gap_label(gap)
+  }
+}
+
+///|
+fn deficits_message(deficits : Array[@assembly.Deficit]) -> String {
+  let mut result = ""
+  for deficit in deficits {
+    if result != "" {
+      result = result + ", "
+    }
+    result = result + deficit_label(deficit)
+  }
+  if result == "" {
+    "no live parts"
+  } else {
+    result
+  }
+}
+
+///|
+/// Choose the voice pipeline from capability declarations.
+///
+/// `auto` prefers the segmented ASR -> text model -> TTS pipeline whenever
+/// its parts assemble and falls back to a direct realtime model otherwise.
+/// `realtime` and `segmented` force one path but still require that path to
+/// assemble on its own. The returned string is the resolved pipeline kind.
+fn decide_voice_pipeline(
+  mode : String,
+  realtime_parts : Array[@ports.Capability],
+  segmented_parts : Array[@ports.Capability],
+) -> Result[String, String] {
+  match mode {
+    "realtime" =>
+      match @assembly.assemble(realtime_parts) {
+        @assembly.AssemblyOutcome::Direct(_) => Ok("realtime")
+        @assembly.AssemblyOutcome::Segmented(_) =>
+          Err("VOICE_PIPELINE=realtime requires a direct realtime model")
+        @assembly.AssemblyOutcome::Unassemblable(deficits) =>
+          Err("VOICE_PIPELINE=realtime: " + deficits_message(deficits))
+      }
+    "segmented" =>
+      match @assembly.assemble(segmented_parts) {
+        @assembly.AssemblyOutcome::Segmented(_) => Ok("segmented")
+        @assembly.AssemblyOutcome::Direct(_) =>
+          Err(
+            "VOICE_PIPELINE=segmented requires separate ASR, dialogue and TTS parts",
+          )
+        @assembly.AssemblyOutcome::Unassemblable(deficits) =>
+          Err("VOICE_PIPELINE=segmented: " + deficits_message(deficits))
+      }
+    _ => {
+      let segmented_outcome = @assembly.assemble(segmented_parts)
+      match segmented_outcome {
+        @assembly.AssemblyOutcome::Segmented(_) => Ok("segmented")
+        _ => {
+          let realtime_outcome = @assembly.assemble(realtime_parts)
+          match realtime_outcome {
+            @assembly.AssemblyOutcome::Direct(_) => Ok("realtime")
+            _ => {
+              let deficits : Array[@assembly.Deficit] = []
+              for outcome in [segmented_outcome, realtime_outcome] {
+                match outcome {
+                  @assembly.AssemblyOutcome::Unassemblable(missing) =>
+                    for deficit in missing {
+                      if !deficits.contains(deficit) {
+                        deficits.push(deficit)
+                      }
+                    }
+                  _ => ()
+                }
+              }
+              Err(
+                "voice pipeline cannot be assembled: " +
+                deficits_message(deficits),
+              )
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+///|
+/// Validate that the segmented output parts can present the reply as voice,
+/// text and subtitles for free-form content.
+fn validate_segmented_outputs(
+  parts : Array[@ports.Capability],
+) -> Result[Unit, String] {
+  let demand : @assembly.OutputDemand = {
+    forms: [
+      @assembly.PresentationForm::Voice,
+      @assembly.PresentationForm::Text,
+      @assembly.PresentationForm::Subtitles,
+    ],
+    shape: @ports.OutputShape::FreeText,
+  }
+  match @assembly.plan_output(parts, demand) {
+    @assembly.OutputAssembly::Planned(_) => Ok(())
+    @assembly.OutputAssembly::Unassignable(deficits) =>
+      Err(
+        "segmented output parts cannot present required forms: " +
+        deficits_message(deficits),
+      )
+  }
+}
+
+///|
+/// Convert the gateway's tool-definition JSON into the vendor-neutral tool
+/// list the text model port expects. Malformed entries are skipped: the
+/// gateway owns the shape, and a missing tool is safer than a broken request.
+fn llm_tools_from_json(tools : Json?) -> Array[@ports.LlmTool] {
+  let result : Array[@ports.LlmTool] = []
+  let items = match tools {
+    Some(Json::Array(items)) => items
+    _ => return result
+  }
+  for item in items {
+    match item {
+      Json::Object(fields) =>
+        match fields.get("function") {
+          Some(Json::Object(function)) => {
+            let name = match function.get("name") {
+              Some(Json::String(value)) => value
+              _ => ""
+            }
+            if name != "" {
+              let description = match function.get("description") {
+                Some(Json::String(value)) => value
+                _ => ""
+              }
+              let parameters = match function.get("parameters") {
+                Some(Json::String(value)) => value
+                Some(value) => value.stringify()
+                None => "{}"
+              }
+              result.push(@ports.LlmTool::{ name, description, parameters, })
+            }
+          }
+          _ => ()
+        }
+      _ => ()
+    }
+  }
+  result
+}
+
+///|
+/// Map an ASR open failure to the contract failure the gateway reports.
+fn asr_provider_failure(error : @asr.AsrError) -> @ports.ProviderFailure {
+  let code = match error {
+    @asr.AsrError::SessionRejected(_) =>
+      if error.retryable() {
+        @protocol.ErrorCode::ProviderUnavailable
+      } else {
+        @protocol.ErrorCode::ProviderAuthFailed
+      }
+    @asr.AsrError::InvalidFrame(_) => @protocol.ErrorCode::InternalError
+    _ => @protocol.ErrorCode::ProviderUnavailable
+  }
+  @ports.ProviderFailure::{
+    code,
+    message: "ASR: " + error.message(),
+    retryable: error.retryable(),
+  }
+}
+
+///|
+/// Map a TTS open failure to the contract failure the gateway reports.
+fn tts_provider_failure(error : @tts.TtsError) -> @ports.ProviderFailure {
+  let code = match error {
+    @tts.TtsError::SessionRejected(_) =>
+      if error.retryable() {
+        @protocol.ErrorCode::ProviderUnavailable
+      } else {
+        @protocol.ErrorCode::ProviderAuthFailed
+      }
+    @tts.TtsError::InvalidFrame(_) => @protocol.ErrorCode::InternalError
+    _ => @protocol.ErrorCode::ProviderUnavailable
+  }
+  @ports.ProviderFailure::{
+    code,
+    message: "TTS: " + error.message(),
+    retryable: error.retryable(),
+  }
+}
+
+///|
 /// Client-facing model catalogue. Only tool-capable profiles are advertised;
 /// the process default is published separately with its `supportsTools` flag
 /// so an explicitly configured tool-less model stays usable in pure voice mode.
 fn selection_catalog(
   model : String,
   voice : String,
+  pipeline_supports_tools~ : Bool = false,
 ) -> @gateway.SelectionCatalog {
   let realtime_models : Array[@gateway.RealtimeModelEntry] = []
   for profile in @realtime.dashscope_model_profiles() {
@@ -148,6 +396,7 @@ fn selection_catalog(
     default_model=model,
     default_voice=voice,
     default_supports_tools=profile.supports_tools,
+    pipeline_supports_tools~,
   )
 }
 
@@ -192,6 +441,45 @@ async fn main {
       "MAJIWARI_REALTIME_ENDPOINT", @realtime.dashscope_default_endpoint,
     ),
     voice: loaded.get_or("MAJIWARI_REALTIME_VOICE", "longanqian_v3.1"),
+  }
+  let asr_endpoint = loaded.get_or("ASR_ENDPOINT", @asr.dashscope_asr_endpoint)
+  let asr_model = loaded.get_or("ASR_MODEL", @asr.dashscope_asr_model)
+  let tts_endpoint = loaded.get_or("TTS_ENDPOINT", @tts.dashscope_tts_endpoint)
+  let tts_model = loaded.get_or("TTS_MODEL", @tts.dashscope_tts_model)
+  let tts_voice = loaded.get_or("TTS_VOICE", @tts.tts_default_voice)
+  let llm_base_url = loaded.get_or("LLM_BASE_URL", "")
+  let llm_model = loaded.get_or("LLM_MODEL", "")
+  let llm_api_key = loaded.get_or("LLM_API_KEY", "")
+  let pipeline_mode = match
+    resolve_voice_pipeline(env_override(loaded, "VOICE_PIPELINE")) {
+    Ok(kind) => kind
+    Err(message) => {
+      println("[gateway] " + message)
+      return
+    }
+  }
+  // Capability declarations of the parts this deployment can open. The
+  // assembler decides which pipeline they form; a missing LLM removes the
+  // dialogue part from the segmented set rather than breaking the realtime
+  // path.
+  let realtime_parts : Array[@ports.Capability] = [
+    @realtime.dashscope_model_capability(config.model),
+  ]
+  let llm_configured = llm_base_url != "" && llm_model != ""
+  let segmented_parts : Array[@ports.Capability] = [
+    @asr.dashscope_asr_capability(),
+  ]
+  if llm_configured {
+    segmented_parts.push(@llm.chat_model_capability())
+  }
+  segmented_parts.push(@tts.dashscope_tts_capability())
+  let (voice_pipeline, pipeline_error) = match
+    decide_voice_pipeline(pipeline_mode, realtime_parts, segmented_parts) {
+    Ok(kind) => (kind, None)
+    Err(message) => {
+      println("[gateway] pipeline assembly failed: " + message)
+      (pipeline_mode, Some(message))
+    }
   }
   let bind = loaded.get_or("MAJIWARI_BIND", "127.0.0.1:8787")
   let _ = @socket.Addr::parse(bind) catch {
@@ -372,10 +660,26 @@ async fn main {
     agents~,
   )
   // The same values the session uses when the client sends no override.
-  let selections = selection_catalog(config.model, config.voice)
+  let selections = selection_catalog(
+    config.model,
+    config.voice,
+    pipeline_supports_tools=voice_pipeline == "segmented",
+  )
+  println("[gateway] pipeline=" + voice_pipeline)
   println("[gateway] model=" + config.model)
   println("[gateway] voice=" + config.voice)
-  if !@realtime.resolve_model_profile(config.model).supports_tools {
+  if voice_pipeline == "segmented" {
+    println(
+      "[gateway] segmented ASR model=" +
+      asr_model +
+      " TTS model=" +
+      tts_model +
+      " LLM model=" +
+      (if llm_model == "" { "unset" } else { llm_model }),
+    )
+  }
+  if voice_pipeline != "segmented" &&
+    !@realtime.resolve_model_profile(config.model).supports_tools {
     println(
       "[gateway] model " +
       config.model +
@@ -419,6 +723,70 @@ async fn main {
     voice,
     session_instructions,
   ) {
+    match pipeline_error {
+      Some(message) =>
+        return Err(@ports.ProviderFailure::{
+          code: @protocol.ErrorCode::ProviderUnavailable,
+          message,
+          retryable: false,
+        })
+      None => ()
+    }
+    if voice_pipeline == "segmented" {
+      let output_parts : Array[@ports.Capability] = [
+        @tts.dashscope_tts_capability(),
+        @outputs.text_output_capability(),
+      ]
+      match validate_segmented_outputs(output_parts) {
+        Ok(_) => ()
+        Err(message) =>
+          return Err(@ports.ProviderFailure::{
+            code: @protocol.ErrorCode::ProviderUnavailable,
+            message,
+            retryable: false,
+          })
+      }
+      // Key and endpoints stay process-wide; the typed text pipeline ignores
+      // the realtime model/voice overrides and uses its own ASR/TTS/LLM config.
+      let asr = @asr.DashScopeAsr::open(
+        @asr.AsrConfig::new(
+          api_key=config.api_key,
+          endpoint=asr_endpoint,
+          model=asr_model,
+        ),
+      ) catch {
+        error => return Err(asr_provider_failure(error))
+      }
+      let tts = @tts.DashScopeTts::open(
+        @tts.TtsConfig::new(
+          api_key=config.api_key,
+          endpoint=tts_endpoint,
+          model=tts_model,
+          voice=tts_voice,
+        ),
+      ) catch {
+        error => {
+          asr.close()
+          return Err(tts_provider_failure(error))
+        }
+      }
+      let llm = @llm.ChatClient::new(
+        base_url=llm_base_url,
+        api_key=llm_api_key,
+        model=llm_model,
+      )
+      let segmented = @segmented.SegmentedProvider::new(
+        asr as &@ports.AsrPort,
+        llm as &@ports.LlmPort,
+        tts as &@ports.TtsPort,
+        @segmented.SegmentedConfig::new(
+          session_id~,
+          instructions=session_instructions,
+          tools=llm_tools_from_json(tools),
+        ),
+      )
+      return Ok(segmented as &@ports.RealtimeProvider)
+    }
     // Only model and voice are per-session: key and endpoint stay
     // process-wide. The prompt is decided by the gateway from the model's tool
     // support and worded by the application layer, so it arrives ready to use.
@@ -498,9 +866,6 @@ async fn main {
   // background by an OpenAI-compatible text model, and only then projected into
   // tasks. When the base URL or model is missing there is no text model, so
   // every goal degrades to one task instead of waiting for a timeout.
-  let llm_base_url = loaded.get_or("LLM_BASE_URL", "")
-  let llm_model = loaded.get_or("LLM_MODEL", "")
-  let llm_api_key = loaded.get_or("LLM_API_KEY", "")
   let planner = if llm_base_url != "" && llm_model != "" {
     let client = @llm.ChatClient::new(
       base_url=llm_base_url,

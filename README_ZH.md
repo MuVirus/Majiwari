@@ -39,7 +39,10 @@ Majiwari 是用 MoonBit 写的 agent 编排框架，以单个网关进程交付�
 ## 功能特性
 
 - **实时语音回路**：上行 PCM16 16 kHz 单声道、下行 24 kHz 单声道，一条
-  WebSocket；VAD 与轮次检测在网关侧；打断立即清空播放
+  WebSocket；服务端 VAD 与轮次检测；打断立即清空播放
+- **可选语音管线**：默认在部件齐全时走 ASR → 文本模型 → TTS 的三段流式分段管线，
+  否则回退直通实时模型；`VOICE_PIPELINE` 选择管线（`auto` 优先分段，
+  `realtime` / `segmented` 强制对应路径）
 - **后台代理任务**：说一句话，实时模型经 `delegate_task` 委派给 ACP
   backend；网关先口头确认、按节奏播报进展、完成后另起一轮播报结果；模型还能
   语音查询或取消任务
@@ -105,7 +108,7 @@ moon run cmd/main --target native
 
 ### 冒烟工具
 
-两个命令各自验证一条上游链路。它们只读进程环境变量（不读 `config.env`），先
+两个命令各自验证一条上游链路，另有一个冒烟程序验证分段语音管线。它们只读进程环境变量（不读 `config.env`），先
 注入 key 再运行：
 
 ```powershell
@@ -117,6 +120,7 @@ moon run cmd/dashscope-smoke --target native
 | --- | --- |
 | `cmd/dashscope-smoke` | TLS + 鉴权连接、`session.update`、文本轮次、打断、音频上/下行 |
 | `cmd/dashscope-tools-probe` | 实时模型接受 `tools` 并完成一次函数调用往返 |
+| `cmd/segmented-smoke` | LLM 流式对话、TTS、ASR 与完整的 ASR → LLM → TTS 分段往返 |
 
 工具只打印事件类型和转写文本；音频按字节数统计，key 永远不打印。
 

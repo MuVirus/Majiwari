@@ -1,7 +1,8 @@
 ///|
 /// Default cap on concurrent client sessions. A deployment that expects more
 /// browsers must raise `MAJIWARI_MAX_SESSIONS` deliberately: every session
-/// owns one upstream socket and, with ACP, one agent process.
+/// owns its own upstream connections, never shared with another session, and
+/// with ACP an agent process.
 pub let default_max_sessions : Int32 = 16
 
 ///|
@@ -133,6 +134,10 @@ pub(all) struct SelectionCatalog {
   /// `realtime_models` (the advertised list only carries tool-capable models),
   /// so the flag lives here and is published on `realtimeDefault`.
   default_realtime_supports_tools : Bool
+  /// A deployment-selected provider pipeline (for example the segmented
+  /// ASR -> text model -> TTS pipeline) that always supports tools regardless
+  /// of the selected realtime model id.
+  pipeline_supports_tools : Bool
 }
 
 ///|
@@ -145,6 +150,7 @@ pub fn SelectionCatalog::disabled() -> SelectionCatalog {
     default_realtime_model: "",
     default_realtime_voice: "",
     default_realtime_supports_tools: true,
+    pipeline_supports_tools: false,
   }
 }
 
@@ -159,6 +165,7 @@ pub fn SelectionCatalog::new(
   default_model~ : String = "",
   default_voice~ : String = "",
   default_supports_tools~ : Bool = true,
+  pipeline_supports_tools~ : Bool = false,
 ) -> SelectionCatalog {
   {
     realtime_models,
@@ -166,6 +173,7 @@ pub fn SelectionCatalog::new(
     default_realtime_model: default_model,
     default_realtime_voice: default_voice,
     default_realtime_supports_tools: default_supports_tools,
+    pipeline_supports_tools,
   }
 }
 
@@ -181,6 +189,9 @@ pub fn SelectionCatalog::supports_tools(
   self : SelectionCatalog,
   model : String,
 ) -> Bool {
+  if self.pipeline_supports_tools {
+    return true
+  }
   if self.realtime_models.is_empty() {
     return true
   }
@@ -229,7 +240,9 @@ pub fn SelectionCatalog::payload(self : SelectionCatalog) -> Json {
     "realtimeDefault": Json::object({
       "model": Json::string(self.default_realtime_model),
       "voice": Json::string(self.default_realtime_voice),
-      "supportsTools": Json::boolean(self.default_realtime_supports_tools),
+      "supportsTools": Json::boolean(
+        self.default_realtime_supports_tools || self.pipeline_supports_tools,
+      ),
     }),
     "acpModels": Json::array(acp),
   })

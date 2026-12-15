@@ -2,7 +2,7 @@
 
 - 状态：生效｜影响：../plan/roadmap.md、../plan/orchestrator.md、../plan/next-steps.md、../../ports/、../../gateway/、../../cmd/
 - 日期：2026-12-10
-- 相关：[0013-async-text-planner.md](0013-async-text-planner.md)、[0012-planner-port.md](0012-planner-port.md)、[0006-model-interface-layers.md](0006-model-interface-layers.md)、[0011-session-model-selection.md](0011-session-model-selection.md)
+- 相关：[0013-async-text-planner.md](0013-async-text-planner.md)、[0012-planner-port.md](0012-planner-port.md)、[0006-model-interface-layers.md](0006-model-interface-layers.md)、[0011-session-model-selection.md](0011-session-model-selection.md)、[../plan/modalities.md](../plan/modalities.md)
 
 ## 背景
 
@@ -16,8 +16,8 @@
 这里说的「分段」是三段流式级联，不是离线批处理：ASR 流式出 partial / final 转写，文本模型流式出 token 与工具调用，TTS 流式出音频按分句播放；三段边到边传，任一段都不是「等前一段全部结束再开始」，且都能被同一轮打断取消。
 
 1. 默认语音管线改为 ASR → 文本模型（`LlmPort`）→ TTS；实时 Voice 保留为可选实现，不再是默认语音路径。第一版语音模型选 DashScope 的 ASR/TTS，理由与证据强弱见「选型与证据强弱」。
-2. 实时交互必须可切换，不写死单一管线：gateway 按会话能力域选管线——有 ASR/TTS 能力走分段，有实时 Voice 能力走 Voice，未来的实时视频流与手语各走自己的语义通道；它们都归一成同一套语义事件进 livesched。切换由能力协商与部署配置决定，本次不新增北向事件或能力 ID。
-3. 生命周期、语义事件与 livesched 不变：ASR 转写与今天的语音转写同级进入，TTS 输出沿用现有 `audio.delta`，工具调用、权限、目标大纲、播报与任务状态都走既有路径；北向 wire 本次不改。若落地时发现必须改 wire，按 0.x 协议规则单独立项升 minor，不写进本 ADR。
+2. 实时交互必须可切换，不写死单一管线：核心的装配层按会话能力域选管线、组合部件——有 ASR/TTS 能力走分段，有实时 Voice 能力走 Voice，未来的实时视频流与手语各走自己的语义通道；它们都归一成同一套语义事件进 livesched。网关不再承担选路，它只是分离式部署下的一种传输实现。切换由能力协商与部署配置决定，本次不新增北向事件或能力 ID。
+3. 生命周期、语义事件与 livesched 不变：ASR 转写与今天的语音转写同级进入，TTS 输出经输出呈现层映射为现有 `audio.delta`，工具调用、权限、目标大纲、播报与任务状态都走既有路径；北向 wire 本次不改。若落地时发现必须改 wire，按 0.x 协议规则单独立项升 minor，不写进本 ADR。
 4. 文本模型在分段管线里的职责是对话与工具调用（替代实时模型），规划仍由 `TextPlanner` 用同一个 `LlmPort` 完成；两路共用 `LLM_API_KEY` / `LLM_BASE_URL` / `LLM_MODEL` 装配出的 chat completions 客户端。当前 `LlmPort` 只有纯文本 `complete`（见 [0013](0013-async-text-planner.md) 第 11 条），落地时要在保持厂商中立的前提下，在同一端口上补出流式 token、工具调用参数与取消句柄，不另设对话端口，规划路径不变。这是待实现的落地决定，不是今天已有的能力。
 5. 打断是第一版硬要求：ASR 在途识别、TTS 在播句子、文本模型在途请求都必须可取消，语义与现有 `session.interrupt` / `playback.clear` 对齐，细则见「打断语义」。
 
@@ -34,7 +34,7 @@
 
 ## 模型能力域
 
-结论：每个模型与适配器自己声明能力域，gateway 只读能力选管线，不把厂商名写进 `protocol/` 或 `ports/` 的类型、常量与默认值。
+结论：每个模型与适配器自己声明能力域，核心的装配层只读能力选管线（网关只是传输实现，不参与选路），不把厂商名写进 `protocol/` 或 `ports/` 的类型、常量与默认值。
 
 | 字段 | 含义 | 第一版取值（落地时按此声明） |
 | --- | --- | --- |
@@ -95,7 +95,7 @@
 
 - 成本结构从实时模型 token 计费变为按 ASR/TTS 音频时长加文本 token；单价已按官方原价核对（ASR 0.00033 元/秒、TTS ¥1 每万字符，华北2北京），但与实时模型单价不同口径，不宣称具体降幅。
 - 首句延迟变成三段叠加：ASR 尾点 + 文本首 token + TTS 首帧；三段耗时需可观测（见「实时性判据」），第一版接受这个代价，用服务端 VAD 的低延迟预设压 ASR 尾点。
-- 新增中立端口与适配器：落地时按 [roadmap.md「基建 / 模型侧 / 语音能力」](../plan/roadmap.md#语音能力) 加 `ports/asr.mbt`、`ports/tts.mbt` 与 `asr/`、`tts/` 适配器，网关只依赖端口。
+- 新增中立端口与适配器：落地时按 [roadmap.md「基建 / 模型侧 / 语音能力」](../plan/roadmap.md#语音能力) 加 `ports/asr.mbt`、`ports/tts.mbt` 与 `asr/`、`tts/` 适配器，网关只依赖端口——输入与输出两侧同一个原则；TTS 是输出部件的一种实现（或被输出呈现层包装），网关不直接连合成上游，见 [modalities.md](../plan/modalities.md)。
 - 文本模型上下文治理仍未完成：历史留在上游、无裁剪无摘要、播报成本随轮次增长，见 [next-steps.md「播报成本与上下文治理」](../plan/next-steps.md#其次)。
 - 已知缺口列清楚：
   - 时间戳缺失：`qwen3-asr-flash-realtime` 官方明确不返回句级或词级时间戳，需要字幕或对齐的能力只能换模型或另做对齐。
@@ -106,6 +106,12 @@
   - TTS 下线：`qwen3-tts-flash-realtime` 已确认 2027-03-01 下线，继任的实时型号官方尚未公布；型号必须可配且只留在适配器与配置里。
   - 打断与上游协议：ASR 与 TTS 都没有「取消在途」事件，打断走断开重连还是本地丢弃，待实现选型（见「打断语义」的上游约束）。
   - 端口形状：`LlmPort` 当前无流式 token、工具调用参数与取消句柄，落地时在同一端口上扩展（不另设对话端口，见决定第 4 条）；规划路径的 `complete` 不变。
+
+## 落地现状
+
+- 三段流式级联已落地：`asr/`、`tts/`、`llm/` 的流式 `stream`、`assembly/` 能力装配与 `segmented/` 分段提供者均已建成，分段回复经呈现层扇出到 TTS 与文字/字幕输出部件；配置键 `VOICE_PIPELINE` 与分段相关键见 [../reference/configuration.md](../reference/configuration.md)。
+- 口径已对齐：默认 `VOICE_PIPELINE=auto` 在分段部件齐全（ASR、文本模型、TTS）时选分段，分段不全但实时模型可用时回退实时；显式 `segmented` / `realtime` 仍强制并校验对应路径。
+- 打断选型：当前采用本地丢弃迟到输出并中断 ASR/TTS 会话，不做断开重连；其余已知缺口中的 TTS 分句与上下文治理仍未决。
 
 ## 落地顺序
 

@@ -50,8 +50,12 @@ voice work today; the full shape is on the
 ## Features
 
 - **Realtime voice loop**: PCM16 16 kHz mono up, 24 kHz mono down, one
-  WebSocket; VAD and turn detection live in the gateway; barge-in clears
+  WebSocket; server-side VAD and turn detection; barge-in clears
   playback immediately
+- **Selectable voice pipeline**: a streaming ASR → text model → TTS
+  segmented pipeline by default when its parts assemble, falling back to the
+  pass-through realtime model otherwise; `VOICE_PIPELINE` selects the
+  pipeline (`auto` prefers segmented, `realtime` / `segmented` force a path)
 - **Background agent tasks**: say a task and the realtime model delegates it
   through `delegate_task` to an ACP backend; the gateway confirms aloud,
   reports progress, and speaks the result in a later turn; the model can query
@@ -127,8 +131,9 @@ Details: [docs/guides/client-tasks.md](docs/guides/client-tasks.md) and
 
 ### Smoke tools
 
-Two commands verify one upstream path each. They read only process
-environment variables (not `config.env`) — inject the key first, then run:
+Two commands verify one upstream path each, and a third smoke program exercises
+the segmented voice pipeline. They read only process environment variables
+(not `config.env`) — inject the key first, then run:
 
 ```powershell
 Set-Item Env:DASHSCOPE_API_KEY <your-key>
@@ -139,6 +144,7 @@ moon run cmd/dashscope-smoke --target native
 | --- | --- |
 | `cmd/dashscope-smoke` | TLS + auth connect, `session.update`, a text turn, interruption, audio up and down |
 | `cmd/dashscope-tools-probe` | The realtime model accepts `tools` and completes a function-call round trip |
+| `cmd/segmented-smoke` | LLM streaming, TTS, ASR, and the full ASR → LLM → TTS segmented round trip |
 
 They print event types and transcript text only; audio is counted, never
 printed, and the key is never printed.

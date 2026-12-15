@@ -1,6 +1,6 @@
 # 上游怎么接
 
-这一页只回答一个问题：上游（实时模型与任务后端）怎么接进来，差异停在哪一层。
+这一页只回答一个问题：上游（实时模型、分段管线的 ASR/文本模型/TTS，以及任务后端）怎么接进来，差异停在哪一层。
 
 延伸阅读：
 
@@ -12,7 +12,7 @@
 
 ## 功能：provider 差异止步于适配器
 
-- provider 之间的差异（事件模型、音频格式、打断语义、保活方式）停在适配器内，网关不感知。
+- provider 之间的差异（事件模型、音频格式、打断语义、保活方式）停在适配器内，会话核心不感知。
 - 适配器只做翻译，provider 原始错误的原文只进日志。
 
 | 输入 | 输出 |
@@ -29,7 +29,32 @@ flowchart LR
   RA -->|"契约错误码"| GW
 ```
 
-provider 的差异若渗进 `gateway/`，每加一个 provider 就要改客户端协议；分层把这份差异关在适配器里。
+provider 的差异若渗进 `session/`，每加一个 provider 就要改客户端协议；分层把这份差异关在适配器里。
+
+- provider 的 `capability()` 返回统一的能力域（`Capability`：方向、模态、流式与增量、可打断、媒体格式，输入与输出专属字段），装配层只读这份声明选管线，见 [layers.md](layers.md) 与 [0014](../decisions/0014-segmented-asr-tts-voice.md)。
+- `RealtimeProvider` 的 `start(group)` 是默认空实现的钩子：需要后台泵的实现（分段管线）在会话任务组里启动自己的协程，拉取式 provider 保持空操作。
+
+## 功能：分段管线也是一种上游实现
+
+- 语音上游有两种可装配的形态：直通的 `realtime/` 模型，或 `segmented/` 把 ASR、文本模型与 TTS 组成同一个 `RealtimeProvider`。
+- `asr/` 与 `tts/` 分别在 `AsrPort` / `TtsPort` 后面封装流式识别与合成；`llm/` 在 `LlmPort` 上提供流式对话、工具调用与取消；装配器按能力声明决定走直通还是分段，缺件时打开会话返回 `provider_unavailable` 并列出缺项。
+- 分段管线的回复扇出到 TTS 与流式文字/字幕两种输出部件，经同一呈现层出口映射为现有北向事件，不改 wire 形状。
+
+```mermaid
+flowchart LR
+  SE["session/ 会话核心"] -->|"RealtimeProvider"| RT["realtime/ 直通实时模型"]
+  SE -->|"RealtimeProvider"| SEG["segmented/ 分段编排"]
+  SEG -->|"AsrPort"| ASR["asr/"]
+  SEG -->|"LlmPort.stream"| LLM["llm/"]
+  SEG -->|"TtsPort"| TTS["tts/"]
+  ASR --> UP["上游 wire"]
+  LLM --> UP
+  TTS --> UP
+  SEG -->|"OutputPort"| OUT["outputs/ TTS · 文字/字幕"]
+  OUT --> PRES["presentation/ 呈现层"]
+```
+
+`VOICE_PIPELINE` 的默认、强制取值与配置键见 [../reference/configuration.md](../reference/configuration.md)；分段管线的配置与能力装配边界见 [layers.md](layers.md) 与 [session.md](session.md)。
 
 ## 功能：转写统一为累计值
 
@@ -58,6 +83,9 @@ flowchart LR
 | --- | --- |
 | 工具结果 | 函数调用结果 |
 | 后台任务结果 | 普通消息 + 专用指令 + 禁止再调工具 |
+| 计划就绪 | 内部上下文消息（不开启新回复） |
+
+后台任务的结果与进展公告先经类型化 `Announcement` 变成语义内容，由呈现层的输出部件落到 `send_background_result`；计划类公告直接走 `inject_context`。
 
 ```mermaid
 flowchart LR
@@ -92,7 +120,7 @@ flowchart TB
   RMP["resolve_model_profile"] --> SUPP["supports_tools"]
   SUPP --> CMD["cmd/ 健康目录<br/>（只收录支持工具的模型）"]
   CMD --> TOGW["交给 gateway"]
-  SUPP --> GW["gateway/ 按本次会话解析出的模型决定"]
+  SUPP --> GW["会话核心按本次会话解析出的模型决定"]
   GW --> G1["1) 不传任务工具（后端是 acp 也一样）"]
   GW --> G2["2) 向应用层要本次会话的提示词<br/>（不交办、不提工具的纯语音版）"]
   GW --> G3["3) 握手去掉任务 / 任务图 / 计划图 / 权限能力"]
@@ -108,7 +136,7 @@ flowchart TB
 
 ```mermaid
 flowchart TB
-  CALLERS["gateway / livesched / provider pump / runner"]
+  CALLERS["session/ / livesched / provider pump / runner"]
   CALLERS --> PORT["BackendPort（ports/backend.mbt）<br/>只有这一个接口"]
   PORT --> SINGLE["单后端实现<br/>（ACP adapter）"]
   PORT --> FACADE["路由门面<br/>（按 target 分发到多个进程）"]
@@ -128,7 +156,7 @@ flowchart TB
 
 ```mermaid
 flowchart LR
-  GW["gateway"] -->|"提交任务"| ACP["ACP 客户端<br/>（fork MuVirus/acp）"]
+  GW["session/"] -->|"提交任务"| ACP["ACP 客户端<br/>（fork MuVirus/acp）"]
   ACP -->|"JSON-RPC"| PROC["agent 子进程<br/>（如 opencode acp）"]
   PROC -->|"后端事件（文本 / 进度 / 权限请求）"| GW
 ```
@@ -143,13 +171,13 @@ flowchart LR
 
 ```mermaid
 flowchart TB
-  GW["gateway"] -->|"提交任务（task_id）"| F["路由门面"]
+  GW["session/"] -->|"提交任务（task_id）"| F["路由门面"]
   F -->|"目标为空"| DEF["原后端（默认）"]
   F -->|"目标为 X"| FAC["工厂"]
   FAC --> XP["X 的 ACP 后端（独立进程）"]
 ```
 
-- 受理任务时，网关在**同一个无 await 的区间**把任务号绑定到后端句柄，再让任务入队。提交与取事件都读这个已绑定的句柄，不再临时解析或回退——否则 runner 的提交尚未建好后端时，先到的事件会挂到默认队列，目标进程无人消费而任务挂死。
+- 受理任务时，会话核心在**同一个无 await 的区间**把任务号绑定到后端句柄，再让任务入队。提交与取事件都读这个已绑定的句柄，不再临时解析或回退——否则 runner 的提交尚未建好后端时，先到的事件会挂到默认队列，目标进程无人消费而任务挂死。
 
 ## 功能：权限答复按复合键路由
 
@@ -185,7 +213,7 @@ flowchart TB
 
 ## 功能：权限只翻译，不决策
 
-- 网关把上游的权限请求翻译成北向权限请求，请求号由网关生成，不泄漏上游细节。
+- 会话核心把上游的权限请求翻译成北向权限请求，请求号由会话核心生成，不泄漏上游细节。
 - agent 没提供匹配选项就回「取消」，绝不替用户批准。
 - 「记住」由 agent 自己实现，与网关侧的一次性/按任务/按会话抑制相互独立。
 

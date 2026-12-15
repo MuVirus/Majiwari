@@ -182,6 +182,52 @@ pub fn DashScopeProvider::output_sample_rate(
 }
 
 ///|
+/// What one DashScope realtime model can do.
+///
+/// Every family shares one shape: server-side turn detection, PCM16 mono
+/// audio at the project rates, partial transcripts, and responses that
+/// `response.cancel` can stop. Only tool support and the turn-detection
+/// preset vary by model, so both come from the resolved profile rather than
+/// being guessed. The upstream reports no timings. Its output is speech plus
+/// assistant transcripts: audio chunks append, the transcript can be rendered
+/// as subtitles, and there are no annotations or separate renderable form.
+pub fn dashscope_model_capability(model : String) -> @ports.Capability {
+  let profile = resolve_model_profile(model)
+  {
+    direction: @ports.Direction::Duplex,
+    modality: @ports.Modality::Voice,
+    streaming: { enabled: true, incremental: true, },
+    tools: profile.supports_tools,
+    interruptible: true,
+    input_format: Some(
+      @ports.MediaFormat::Audio({
+        sample_rate: dashscope_input_sample_rate,
+        channels: 1,
+        encoding: "pcm16",
+        chunk_duration_ms: None,
+      }),
+    ),
+    output_format: Some(
+      @ports.MediaFormat::Audio({
+        sample_rate: dashscope_output_sample_rate,
+        channels: 1,
+        encoding: "pcm16",
+        chunk_duration_ms: None,
+      }),
+    ),
+    interim_results: true,
+    vad_owner: @ports.VadOwner::Server,
+    vad_preset: Some(profile.turn_detection),
+    timestamps: @ports.TimestampGranularity::NoTimestamps,
+    cumulative_replace: false,
+    supports_subtitles: true,
+    output_shape: @ports.OutputShape::FreeText,
+    supports_annotations: false,
+    renderable: false,
+  }
+}
+
+///|
 /// The model profile this provider is configured for.
 pub fn DashScopeProvider::profile(self : DashScopeProvider) -> ModelProfile {
   resolve_model_profile(self.config.model)

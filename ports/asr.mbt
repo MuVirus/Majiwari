@@ -19,6 +19,11 @@ pub(all) struct AsrTranscript {
 /// One event from a recognition session.
 #derive(Eq, Debug)
 pub(all) enum AsrEvent {
+  /// The upstream detected the start of an utterance.
+  ///
+  /// This is the server-VAD barge-in signal: speech began while the session
+  /// may still be playing a reply. It carries no text yet; partials follow.
+  SpeechStarted
   /// A partial or final transcript.
   Transcript(AsrTranscript)
   /// The upstream failed. `code` is a stable internal token and never a
@@ -60,5 +65,5 @@ pub(open) trait AsrPort {
   async fn next_event(Self) -> AsrEvent?
 
   /// What this session reads and reports.
-  fn capability(Self) -> ModelCapability
+  fn capability(Self) -> Capability
 }

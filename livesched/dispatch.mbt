@@ -305,7 +305,10 @@ pub fn Scheduler::task_progress(
       self.dirty.val.set(task_id, true)
       let current = record.step + "\u{1}" + record.text
       if current != record.announced {
-        self.stage_progress(task_id, progress_place(self.store, record))
+        self.stage_progress(
+          task_id,
+          self.profile.progress_place(self.store.task_plan_step_info(record)),
+        )
       }
     }
     None => ()
@@ -354,19 +357,19 @@ pub fn Scheduler::take_progress_summary(self : Scheduler) -> String? {
     return match self.store.tasks.val.get(entry.0) {
       Some(record) => {
         record.announced = record.step + "\u{1}" + record.text
-        Some(background_progress_text(self.store, record, place=Some(entry.1)))
+        Some(self.profile.progress_text(record.task_id, entry.1))
       }
       None => None
     }
   }
-  let lines : Array[String] = []
+  let lines : Array[@ports.ProgressLine] = []
   for entry in live {
     match self.store.tasks.val.get(entry.0) {
       Some(record) => {
         // A staged note has now been handed to the announcer. Mark the scene
         // it describes as announced; a later delta stages a fresh note.
         record.announced = record.step + "\u{1}" + record.text
-        lines.push("- 任务 " + entry.0 + "：" + entry.1)
+        lines.push({ task_id: entry.0, text: entry.1, })
       }
       None => ()
     }
@@ -374,11 +377,7 @@ pub fn Scheduler::take_progress_summary(self : Scheduler) -> String? {
   if lines.is_empty() {
     return None
   }
-  Some(
-    "[后台进展]\n" +
-    lines.join("\n") +
-    "\n\n这是进展，不是完成，不得声称任务已完成。请用一句简短自然的口语告诉用户当前进展；不要调用工具，不要复述计划之外的细节。",
-  )
+  Some(self.profile.merged_progress_text(lines))
 }
 
 ///|
@@ -387,7 +386,10 @@ pub fn Scheduler::take_progress_summary(self : Scheduler) -> String? {
 /// finishes before the first window emits only its result, exactly as before.
 pub async fn Scheduler::flush_progress_announcement(self : Scheduler) -> Unit {
   match self.take_progress_summary() {
-    Some(text) => self.announcements.put(Some({ kind: "progress", text, }))
+    Some(text) =>
+      self.announcements.put(
+        Some({ kind: @ports.AnnouncementKind::Progress, text, }),
+      )
     None => ()
   }
 }
@@ -543,31 +545,17 @@ pub async fn Scheduler::cancel_json(
         "cancelled": Json::array([]),
         "goals": Json::array([]),
         "message": Json::string(
-          "没有正在执行、排队中或规划中的目标可以取消。",
+          self.profile.cancel_notice(@ports.CancelNotice::NothingToCancelAll),
         ),
       }).stringify()
     }
-    let verb = if force {
-      "已强制取消（立即封存，未等待收尾）"
-    } else {
-      "已取消"
-    }
-    let tail = if force {
-      "（已取消，可能留下部分产物，残留未知）"
-    } else {
-      ""
-    }
-    let message = if cancelled_goals.is_empty() {
-      verb + " " + cancelled.length().to_string() + " 项任务。" + tail
-    } else {
-      verb +
-      " " +
-      cancelled.length().to_string() +
-      " 项任务、" +
-      cancelled_goals.length().to_string() +
-      " 个目标。" +
-      tail
-    }
+    let message = self.profile.cancel_notice(
+      @ports.CancelNotice::AllCancelled(
+        tasks=cancelled.length(),
+        goals=cancelled_goals.length(),
+        force~,
+      ),
+    )
     return Json::object({
       "status": Json::string("ok"),
       "cancelled": Json::array(cancelled),
@@ -595,14 +583,16 @@ pub async fn Scheduler::cancel_json(
               "status": Json::string("ok"),
               "goal_id": Json::string(goal_id),
               "message": Json::string(
-                "目标 " + goal_id + " 已取消，不再规划。",
+                self.profile.cancel_notice(
+                  @ports.CancelNotice::PlanningGoalCancelled(goal_id~),
+                ),
               ),
             }).stringify()
           } else {
             Json::object({
               "status": Json::string("none"),
               "message": Json::string(
-                "没有正在执行或排队中的任务可以取消。",
+                self.profile.cancel_notice(@ports.CancelNotice::NothingToCancel),
               ),
             }).stringify()
           }
@@ -610,7 +600,7 @@ pub async fn Scheduler::cancel_json(
           Json::object({
             "status": Json::string("none"),
             "message": Json::string(
-              "没有正在执行或排队中的任务可以取消。",
+              self.profile.cancel_notice(@ports.CancelNotice::NothingToCancel),
             ),
           }).stringify()
       }
@@ -627,14 +617,20 @@ pub async fn Scheduler::cancel_json(
               "status": Json::string("ok"),
               "goal_id": Json::string(task_id),
               "message": Json::string(
-                "目标 " + task_id + " 已取消，不再规划。",
+                self.profile.cancel_notice(
+                  @ports.CancelNotice::PlanningGoalCancelled(goal_id=task_id),
+                ),
               ),
             }).stringify()
           } else {
             Json::object({
               "status": Json::string("not_found"),
               "task_id": Json::string(task_id),
-              "message": Json::string("没有找到任务 " + task_id + "。"),
+              "message": Json::string(
+                self.profile.cancel_notice(
+                  @ports.CancelNotice::TaskNotFound(task_id~),
+                ),
+              ),
             }).stringify()
           }
         Some(record) =>
@@ -658,13 +654,9 @@ pub async fn Scheduler::cancel_json(
               None => ()
             }
             // No announcement: the snapshot is read through status queries.
-            let message = if force {
-              "任务 " +
-              task_id +
-              " 已强制取消（立即封存，未等待收尾；已取消，不是完成），可能留下部分产物，残留未知。"
-            } else {
-              "任务 " + task_id + " 已取消。"
-            }
+            let message = self.profile.cancel_notice(
+              @ports.CancelNotice::TaskCancelled(task_id~, force~),
+            )
             Json::object({
               "status": Json::string("ok"),
               "task_id": Json::string(task_id),
@@ -676,95 +668,14 @@ pub async fn Scheduler::cancel_json(
               "status": Json::string("noop"),
               "task_id": Json::string(task_id),
               "message": Json::string(
-                "任务 " + task_id + " 已经结束，不需要取消。",
+                self.profile.cancel_notice(
+                  @ports.CancelNotice::TaskAlreadyFinished(task_id~),
+                ),
               ),
             }).stringify()
           }
       }
   }
-}
-
-///|
-/// Ask the model to narrate a completed background result.
-fn background_result_text(text : String) -> String {
-  "任务已完成，这是最终结果。\n\n结果：\n" + text
-}
-
-///|
-/// The plan step behind a task, formatted for a progress note.
-///
-/// A progress note must not present an ACP tool title as if it were a plan
-/// step, so the text comes from the goal's plan. A standalone task has no plan
-/// step and yields "".
-fn plan_step_progress(store : TaskStore, record : TaskRecord) -> String {
-  if record.goal_id == "" || record.plan_step_id == "" {
-    return ""
-  }
-  match store.current_plan(record.goal_id) {
-    Some(plan) => {
-      let mut index = 0
-      for step in plan.steps {
-        index = index + 1
-        if step.step_id == record.plan_step_id {
-          let status = store.plan_step_status(record.goal_id, step.step_id)
-          return "第 " +
-            index.to_string() +
-            " 步 [" +
-            step.step_id +
-            "] " +
-            truncate_text(step.instruction, 80) +
-            "（" +
-            step_status_label(status) +
-            "）"
-        }
-      }
-      ""
-    }
-    None => ""
-  }
-}
-
-///|
-/// One task's current progress, without the spoken-turn instructions. Shared
-/// by the single-task wording and the merged window summary so a multi-task
-/// note writes the "progress, not completion" rule once, not once per task.
-fn progress_place(store : TaskStore, record : TaskRecord) -> String {
-  let place = plan_step_progress(store, record)
-  if place != "" {
-    place
-  } else {
-    "任务仍在后台执行，尚未返回结果"
-  }
-}
-
-///|
-/// A periodic progress note. The realtime model should pass it on in one
-/// short spoken sentence and keep waiting for the final result. The
-/// single-task window supplies its staged `place` so the freshest text in the
-/// window is spoken instead of a place recomputed from the record at flush
-/// time; other callers derive it from the store.
-fn background_progress_text(
-  store : TaskStore,
-  record : TaskRecord,
-  place~ : String? = None,
-) -> String {
-  let current = match place {
-    Some(text) => text
-    None => progress_place(store, record)
-  }
-  "任务 " +
-  record.task_id +
-  " 仍在后台执行。当前进展：" +
-  current +
-  "\n\n这是进展，不是完成，不得声称任务已完成。请用一句简短自然的口语告诉用户当前进展；不要调用工具，不要复述计划之外的细节。"
-}
-
-///|
-/// Ask the model to explain a failed background task honestly. Public so the
-/// gateway can reuse the same wording when a goal fails before any task exists.
-pub fn background_failure_text(message : String) -> String {
-  "任务失败。请如实、简短地告诉用户失败原因，不要编造成功。\n\n原因：\n" +
-  message
 }
 
 ///|
@@ -801,11 +712,17 @@ pub async fn Scheduler::tool_runner(
         match outcome {
           Completed(text~) =>
             self.announcements.put(
-              Some({ kind: "result", text: background_result_text(text), }),
+              Some({
+                kind: @ports.AnnouncementKind::Result,
+                text: self.profile.result_text(text),
+              }),
             )
           Failed(message~) =>
             self.announcements.put(
-              Some({ kind: "result", text: background_failure_text(message), }),
+              Some({
+                kind: @ports.AnnouncementKind::Result,
+                text: self.profile.failure_text(message),
+              }),
             )
           Cancelled => ()
         }
@@ -976,7 +893,7 @@ pub async fn Scheduler::progress_ticker(
 /// already queued lets the plan jump ahead of that result while preserving the
 /// order of everything else; the model must see the plan before it narrates
 /// the outcome. The queue is unbounded, so the reordering put never blocks.
-async fn Scheduler::take_announcement(self : Scheduler) -> Announcement? {
+pub async fn Scheduler::take_announcement(self : Scheduler) -> Announcement? {
   match self.announcements.get() {
     None => None
     Some(first) => {
@@ -996,12 +913,12 @@ async fn Scheduler::take_announcement(self : Scheduler) -> Announcement? {
       let mut plan_at = -1
       let mut index = 0
       for announcement in buffered {
-        if plan_at < 0 && announcement.kind == "plan" {
+        if plan_at < 0 && announcement.kind == @ports.AnnouncementKind::Plan {
           plan_at = index
         }
         index = index + 1
       }
-      if first.kind != "plan" && plan_at >= 0 {
+      if first.kind != @ports.AnnouncementKind::Plan && plan_at >= 0 {
         let plan = buffered[plan_at]
         let kept : Array[Announcement] = []
         let mut position = 0
@@ -1020,7 +937,7 @@ async fn Scheduler::take_announcement(self : Scheduler) -> Announcement? {
         if sentinel {
           self.announcements.put(None)
         }
-        return Some({ kind: "plan", text: plan.text, })
+        return Some({ kind: @ports.AnnouncementKind::Plan, text: plan.text, })
       }
       let mut merged = first.text
       let kept : Array[Announcement] = []
@@ -1066,7 +983,7 @@ pub async fn Scheduler::clear_progress_announcements(self : Scheduler) -> Unit {
     let item = self.announcements.try_get() catch { _ => break }
     match item {
       Some(Some(announcement)) =>
-        if announcement.kind != "progress" {
+        if announcement.kind != @ports.AnnouncementKind::Progress {
           kept.push(announcement)
         }
       Some(None) => {
@@ -1097,10 +1014,10 @@ pub async fn Scheduler::announcer(
     match self.take_announcement() {
       None => return
       Some(announcement) =>
-        if announcement.kind == "plan" {
-          provider.inject_context(announcement.text)
-        } else {
-          provider.send_background_result(announcement.text)
+        match announcement.kind {
+          @ports.AnnouncementKind::Plan =>
+            provider.inject_context(announcement.text)
+          _ => provider.send_background_result(announcement.text)
         }
     }
   }

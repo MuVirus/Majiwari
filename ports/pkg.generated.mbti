@@ -3,6 +3,7 @@ package "MuVirus/ports"
 
 import {
   "MuVirus/protocol",
+  "moonbitlang/core/async",
   "moonbitlang/core/debug",
 }
 
@@ -15,11 +16,21 @@ pub let llm_code_timeout : String
 
 pub let llm_code_transport : String
 
+pub let llm_code_unsupported : String
+
 // Errors
 
 // Types and methods
 #derive(Eq, @debug.Debug)
+pub(all) enum AnnouncementKind {
+  Progress
+  Result
+  Plan
+}
+
+#derive(Eq, @debug.Debug)
 pub(all) enum AsrEvent {
+  SpeechStarted
   Transcript(AsrTranscript)
   Failed(code~ : String, message~ : String, retryable~ : Bool)
 }
@@ -58,10 +69,86 @@ pub fn BackendEvent::equal(Self, Self) -> Bool
 pub fn BackendEvent::not_equal(Self, Self) -> Bool
 pub fn BackendEvent::to_repr(Self) -> @debug.Repr
 
+pub(all) enum CancelNotice {
+  NothingToCancelAll
+  AllCancelled(tasks~ : Int32, goals~ : Int32, force~ : Bool)
+  PlanningGoalCancelled(goal_id~ : String)
+  TaskNotFound(task_id~ : String)
+  NothingToCancel
+  TaskCancelled(task_id~ : String, force~ : Bool)
+  TaskAlreadyFinished(task_id~ : String)
+}
+
+pub(all) struct CancelStepInfo {
+  index : Int32
+  step_id : String
+  status : String
+}
+
+pub(all) struct CancellationInfo {
+  forced : Bool
+  reason : String
+  has_plan : Bool
+  steps : Array[CancelStepInfo]
+  plan_step_id : String
+  step : String
+  scene_text : String
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Capability {
+  direction : Direction
+  modality : Modality
+  streaming : Streaming
+  tools : Bool
+  interruptible : Bool
+  input_format : MediaFormat?
+  output_format : MediaFormat?
+  interim_results : Bool
+  vad_owner : VadOwner
+  vad_preset : String?
+  timestamps : TimestampGranularity
+  cumulative_replace : Bool
+  supports_subtitles : Bool
+  output_shape : OutputShape
+  supports_annotations : Bool
+  renderable : Bool
+}
+pub fn Capability::supports_live_pipeline(Self) -> Bool
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Direction {
+  Input
+  Output
+  Duplex
+}
+
 #derive(Eq, @debug.Debug)
 pub(all) struct Goal {
   goal_id : String
   instruction : String
+}
+
+pub(all) struct GoalCancelInfo {
+  goal_id : String
+  step_count : Int32
+  completed : Int32
+  remaining : Int32
+}
+
+pub(all) enum GoalStatusInfo {
+  Unknown(goal_id~ : String)
+  Planning(goal_id~ : String)
+  CancelledBeforePlan(goal_id~ : String)
+  NoPlan(goal_id~ : String, status~ : String)
+  WithPlan(goal_id~ : String, status~ : String, plan_version~ : Int32, steps~ : Array[TaskStepInfo], current~ : TaskStepInfo?, remaining~ : Int32)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct ImageFormat {
+  encoding : String
+  width : Int32
+  height : Int32
 }
 
 #derive(Eq, @debug.Debug)
@@ -98,6 +185,52 @@ pub(all) enum LlmRole {
 pub fn LlmRole::to_token(Self) -> String
 
 #derive(Eq, @debug.Debug)
+pub(all) enum LlmStreamEvent {
+  TextDelta(text~ : String)
+  ToolCallDelta(id~ : String?, name~ : String?, arguments_delta~ : String)
+  Completed(model~ : String?)
+  Failed(code~ : String, message~ : String, retryable~ : Bool)
+}
+pub fn LlmStreamEvent::equal(Self, Self) -> Bool
+pub fn LlmStreamEvent::not_equal(Self, Self) -> Bool
+pub fn LlmStreamEvent::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) struct LlmStreamRequest {
+  turns : Array[LlmTurn]
+  model : String?
+  tools : Array[LlmTool]
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct LlmTool {
+  name : String
+  description : String
+  parameters : String
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct LlmToolCall {
+  id : String
+  name : String
+  arguments : String
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum LlmTurn {
+  Text(role~ : LlmRole, content~ : String)
+  ToolCalls(calls~ : Array[LlmToolCall])
+  ToolResult(call_id~ : String, name~ : String, content~ : String)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum MediaFormat {
+  Audio(AudioFormat)
+  Image(ImageFormat)
+  Video(VideoFormat)
+}
+
+#derive(Eq, @debug.Debug)
 pub(all) enum Modality {
   Voice
   Text
@@ -107,19 +240,70 @@ pub(all) enum Modality {
 }
 
 #derive(Eq, @debug.Debug)
-pub(all) struct ModelCapability {
-  modality : Modality
-  streaming : Streaming
-  interim_results : Bool
-  vad_owner : VadOwner
-  vad_preset : String?
-  timestamps : TimestampGranularity
-  tools : Bool
+pub(all) struct OutputContent {
+  kind : OutputKind
+  stream_id : String
+  turn_id : String
+  payload : OutputPayload
+  priority : OutputPriority
+  lifecycle : OutputLifecycle
+  task_id : String?
+  goal_id : String?
+  permission_id : String?
+  language : String?
   interruptible : Bool
-  input_format : AudioFormat?
-  output_format : AudioFormat?
 }
-pub fn ModelCapability::supports_live_pipeline(Self) -> Bool
+pub fn OutputContent::is_interruptible(Self) -> Bool
+
+#derive(Eq, @debug.Debug)
+pub(all) enum OutputDelta {
+  Audio(data~ : String, format~ : AudioFormat)
+  Text(text~ : String)
+  Structured(data~ : String)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum OutputEvent {
+  Delta(stream_id~ : String, turn_id~ : String, sequence~ : Int32, delta~ : OutputDelta)
+  Done(stream_id~ : String, turn_id~ : String, final_text~ : String?)
+  Cancelled(stream_id~ : String, turn_id~ : String, reason~ : String)
+  Failed(stream_id~ : String, turn_id~ : String, code~ : String, message~ : String, retryable~ : Bool)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum OutputKind {
+  AssistantReply
+  Announcement(AnnouncementKind)
+  StructuredEvent
+  ActionHint
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum OutputLifecycle {
+  TurnBound
+  Replaceable
+  Persistent
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum OutputPayload {
+  Text(String)
+  Structured(String)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum OutputPriority {
+  Low
+  Normal
+  High
+}
+pub fn OutputPriority::rank(Self) -> Int32
+
+#derive(Eq, @debug.Debug)
+pub(all) enum OutputShape {
+  FreeText
+  Structured
+}
 
 #derive(Eq, @debug.Debug)
 pub(all) enum PermissionDecision {
@@ -142,12 +326,32 @@ pub(all) struct Plan {
   steps : Array[PlanStep]
 }
 
+pub(all) struct PlanReadyNotice {
+  goal_id : String
+  plan_version : Int32
+  steps : Array[PlanReadyStep]
+}
+
+pub(all) struct PlanReadyStep {
+  index : Int32
+  step_id : String
+  instruction : String
+  status : String
+  depends_on : Array[String]
+  executable : Bool
+}
+
 #derive(Eq, @debug.Debug)
 pub(all) struct PlanStep {
   step_id : String
   instruction : String
   depends_on : Array[String]
   target : String
+}
+
+pub(all) struct ProgressLine {
+  task_id : String
+  text : String
 }
 
 #derive(Eq, @debug.Debug)
@@ -170,6 +374,28 @@ pub fn RealtimeEvent::not_equal(Self, Self) -> Bool
 pub fn RealtimeEvent::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug)
+pub(all) struct SemanticEvent {
+  text : String
+  is_final : Bool
+  start_ms : Int32?
+  end_ms : Int32?
+  confidence : Int32?
+  modality : Modality
+  stream_id : String
+  turn_id : String
+  role : String
+}
+pub fn SemanticEvent::from_asr(AsrTranscript, modality? : Modality, stream_id? : String, turn_id? : String, role? : String) -> Self
+pub fn SemanticEvent::transcript(String, Bool, start_ms? : Int32?, end_ms? : Int32?, confidence? : Int32?, modality? : Modality, stream_id? : String, turn_id? : String, role? : String) -> Self
+
+pub(all) enum StatusNotice {
+  TaskNotFound(task_id~ : String)
+  GoalNotFound(goal_id~ : String)
+  TaskList(count~ : Int32)
+  NoTasks
+}
+
+#derive(Eq, @debug.Debug)
 pub(all) struct StepStatus {
   step_id : String
   status : String
@@ -180,6 +406,23 @@ pub(all) struct StepStatus {
 pub(all) struct Streaming {
   enabled : Bool
   incremental : Bool
+}
+
+pub(all) enum TaskStatusInfo {
+  Blocked(task_id~ : String, depends_on~ : Array[String])
+  Queued(task_id~ : String)
+  Running(task_id~ : String, plan_step~ : TaskStepInfo?, action~ : String)
+  Completed(task_id~ : String, result~ : String)
+  Failed(task_id~ : String, reason~ : String)
+  Cancelled(task_id~ : String, forced~ : Bool, summary~ : String)
+  Other(task_id~ : String, status~ : String)
+}
+
+pub(all) struct TaskStepInfo {
+  index : Int32
+  step_id : String
+  instruction : String
+  status : String
 }
 
 #derive(Eq, @debug.Debug)
@@ -235,6 +478,14 @@ pub(all) enum VadOwner {
 }
 pub fn VadOwner::is_upstream(Self) -> Bool
 
+#derive(Eq, @debug.Debug)
+pub(all) struct VideoFormat {
+  encoding : String
+  width : Int32
+  height : Int32
+  frame_rate : Double
+}
+
 // Type aliases
 
 // Traits
@@ -244,6 +495,19 @@ pub(open) trait ApplicationProfile {
   fn name_of(Self, TaskTool) -> String = _
   fn receipt(Self, ToolReceipt) -> String
   fn instructions(Self, Bool) -> String
+  fn result_text(Self, String) -> String = _
+  fn failure_text(Self, String) -> String = _
+  fn progress_text(Self, String, String) -> String = _
+  fn merged_progress_text(Self, Array[ProgressLine]) -> String = _
+  fn progress_place(Self, TaskStepInfo?) -> String = _
+  fn plan_ready_text(Self, PlanReadyNotice) -> String = _
+  fn task_status_text(Self, TaskStatusInfo) -> String = _
+  fn goal_status_text(Self, GoalStatusInfo) -> String = _
+  fn status_notice(Self, StatusNotice) -> String = _
+  fn cancel_notice(Self, CancelNotice) -> String = _
+  fn cancellation_summary(Self, CancellationInfo) -> String = _
+  fn goal_cancel_summary(Self, GoalCancelInfo) -> String = _
+  fn goal_unstarted_text(Self, String) -> String = _
 }
 
 pub(open) trait AsrPort {
@@ -251,7 +515,7 @@ pub(open) trait AsrPort {
   async fn interrupt(Self) -> Unit
   async fn close(Self) -> Unit
   async fn next_event(Self) -> AsrEvent?
-  fn capability(Self) -> ModelCapability
+  fn capability(Self) -> Capability
 }
 
 pub(open) trait BackendPort {
@@ -269,6 +533,27 @@ pub(open) trait BackendPort {
 
 pub(open) trait LlmPort {
   async fn complete(Self, LlmRequest) -> Result[LlmReply, LlmFailure]
+  fn stream(Self, LlmStreamRequest) -> &LlmStreamPort
+}
+
+pub(open) trait LlmStreamPort {
+  async fn next_event(Self) -> LlmStreamEvent?
+  async fn cancel(Self) -> Unit
+  async fn close(Self) -> Unit
+}
+
+pub(open) trait NorthboundChannel {
+  async fn recv_text(Self) -> String?
+  async fn send_text(Self, String) -> Unit
+  async fn close(Self) -> Unit
+}
+
+pub(open) trait OutputPort {
+  async fn present(Self, OutputContent) -> Unit
+  async fn interrupt(Self, String) -> Unit
+  async fn close(Self) -> Unit
+  async fn next_event(Self) -> OutputEvent?
+  fn capability(Self) -> Capability
 }
 
 pub(open) trait PlannerPort {
@@ -280,6 +565,7 @@ pub(open) trait RealtimeProvider {
   async fn send_audio(Self, String) -> Unit
   async fn send_text(Self, String) -> Unit
   async fn interrupt(Self) -> Unit
+  fn start(Self, @async.TaskGroup) -> Unit = _
   async fn close(Self) -> Unit
   async fn next_event(Self) -> RealtimeEvent?
   async fn send_tool_result(Self, String, String, Bool) -> Unit
@@ -287,6 +573,7 @@ pub(open) trait RealtimeProvider {
   async fn inject_context(Self, String) -> Unit
   fn input_sample_rate(Self) -> Int32
   fn output_sample_rate(Self) -> Int32
+  fn capability(Self) -> Capability
 }
 
 pub(open) trait TtsPort {
@@ -295,5 +582,5 @@ pub(open) trait TtsPort {
   async fn interrupt(Self) -> Unit
   async fn close(Self) -> Unit
   async fn next_event(Self) -> TtsEvent?
-  fn capability(Self) -> ModelCapability
+  fn capability(Self) -> Capability
 }

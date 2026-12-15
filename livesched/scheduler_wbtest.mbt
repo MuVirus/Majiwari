@@ -84,7 +84,7 @@ pub impl @ports.BackendPort for FakeBackend with fn close(self) {
 ///|
 async test "permission timeout resolves to deny" {
   let sink = RecordingSink::new()
-  let sched = Scheduler::new("s-1", 4, true)
+  let sched = test_scheduler("s-1", 4, true)
   let backend = FakeBackend::new()
   let decision = sched.ask_permission(
     sink as &EventSink,
@@ -129,7 +129,7 @@ async test "permission timeout resolves to deny" {
 ///|
 async test "a client answer resolves the pending permission" {
   let sink = RecordingSink::new()
-  let sched = Scheduler::new("s-1", 4, true)
+  let sched = test_scheduler("s-1", 4, true)
   // The client can only answer after the prompt is on screen. Simulate that
   // state, then let the scheduler pick up the queued answer.
   sched.pending_permission.val = "p-1"
@@ -159,7 +159,7 @@ async test "a client answer resolves the pending permission" {
 ///|
 async test "a client without the capability is denied by policy" {
   let sink = RecordingSink::new()
-  let sched = Scheduler::new("s-1", 4, false)
+  let sched = test_scheduler("s-1", 4, false)
   let decision = sched.ask_permission(
     sink as &EventSink,
     "t-1",
@@ -180,7 +180,7 @@ async test "a client without the capability is denied by policy" {
 
 ///|
 async test "a cancelled job is skipped and stays terminal" {
-  let sched = Scheduler::new("s-1", 4, true)
+  let sched = test_scheduler("s-1", 4, true)
   let backend = FakeBackend::new()
   let _ = sched.try_submit({ task_id: "t-1", instruction: "x", target: "", })
   let _ = sched.store.task_store("t-1", "cancelled", "", "")
@@ -204,7 +204,7 @@ async test "a cancelled job is skipped and stays terminal" {
 /// carries a goal still emits the same one `queued` update as before.
 async test "acceptance metadata does not change the queued event shape" {
   let sink = RecordingSink::new()
-  let sched = Scheduler::new("s-1", 4, true)
+  let sched = test_scheduler("s-1", 4, true)
   sched.store.register_task("t-1", "g-1", [], "")
   assert_true(
     sched.try_submit({ task_id: "t-2", instruction: "x", target: "", }),
@@ -232,7 +232,7 @@ async test "acceptance metadata does not change the queued event shape" {
 
 ///|
 async test "the task queue is bounded" {
-  let sched = Scheduler::new("s-1", 1, true)
+  let sched = test_scheduler("s-1", 1, true)
   assert_true(
     sched.try_submit({ task_id: "t-1", instruction: "x", target: "", }),
   )
@@ -252,7 +252,7 @@ async test "the task queue is bounded" {
 /// dialog, and it must not silently widen the grant to the whole session.
 async test "resolve_permission reuses a task grant from policy" {
   let sink = RecordingSink::new()
-  let sched = Scheduler::new("s-1", 4, true)
+  let sched = test_scheduler("s-1", 4, true)
   let backend = FakeBackend::new()
   let decision = sched.resolve_permission(
     sink as &EventSink,
@@ -289,7 +289,7 @@ async test "resolve_permission reuses a task grant from policy" {
 /// policy as allow_once without another prompt.
 async test "a task grant does not widen to the session" {
   let sink = RecordingSink::new()
-  let sched = Scheduler::new("s-1", 4, true)
+  let sched = test_scheduler("s-1", 4, true)
   sched.pending_permission.val = "p-1"
   assert_true(
     sched.answer("p-1", @ports.PermissionDecision::AllowTask, "client"),
@@ -336,7 +336,7 @@ async test "a task grant does not widen to the session" {
 /// session is resolved from policy with no second prompt.
 async test "a session grant is remembered for later tasks" {
   let sink = RecordingSink::new()
-  let sched = Scheduler::new("s-1", 4, true)
+  let sched = test_scheduler("s-1", 4, true)
   let backend = FakeBackend::new()
   sched.pending_permission.val = "p-1"
   assert_true(
@@ -398,7 +398,7 @@ async test "a session grant is remembered for later tasks" {
 /// "client" on the resolved event (the same source audit_permission writes).
 async test "a client rejection denies and clears pending" {
   let sink = RecordingSink::new()
-  let sched = Scheduler::new("s-1", 4, true)
+  let sched = test_scheduler("s-1", 4, true)
   let backend = FakeBackend::new()
   sched.pending_permission.val = "p-1"
   assert_true(sched.answer("p-1", @ports.PermissionDecision::Deny, "client"))
@@ -431,7 +431,7 @@ async test "a client rejection denies and clears pending" {
 /// is cleared.
 async test "a mismatched answer resolves to deny and clears pending" {
   let sink = RecordingSink::new()
-  let sched = Scheduler::new("s-1", 4, true)
+  let sched = test_scheduler("s-1", 4, true)
   sched.pending_permission.val = "p-2"
   assert_true(
     sched.answer("p-2", @ports.PermissionDecision::AllowSession, "client"),
@@ -463,7 +463,7 @@ async test "a mismatched answer resolves to deny and clears pending" {
 /// empty once both answers are in.
 async test "concurrent permission requests show one dialog at a time" {
   let sink = RecordingSink::new()
-  let sched = Scheduler::new("s-1", 4, true)
+  let sched = test_scheduler("s-1", 4, true)
   @async.with_task_group() <| group => {
     let h1 = group.spawn(() => {
       sched.ask_permission(
@@ -619,7 +619,7 @@ test "drain drops audio and transcripts but keeps task state" {
 /// so status queries still report it.
 async test "terminal task.updated survives an interrupt drain" {
   let sink = RecordingSink::new()
-  let sched = Scheduler::new("s-1", 4, true)
+  let sched = test_scheduler("s-1", 4, true)
   sched.task_updated(sink as &EventSink, "t-1", "queued", "", "")
   sched.task_updated(sink as &EventSink, "t-1", "running", "", "")
   sched.task_updated(sink as &EventSink, "t-1", "completed", "done", "")
@@ -642,7 +642,7 @@ async test "terminal task.updated survives an interrupt drain" {
 /// still sits in the task table.
 async test "a blocked task.updated survives an interrupt drain" {
   let sink = RecordingSink::new()
-  let sched = Scheduler::new("s-1", 4, true)
+  let sched = test_scheduler("s-1", 4, true)
   assert_true(
     sched.try_block({ task_id: "t-2", instruction: "second", target: "", }),
   )
@@ -664,12 +664,18 @@ async test "a blocked task.updated survives an interrupt drain" {
 /// An interrupt drops stale progress notes but keeps a queued result, and the
 /// shutdown sentinel still ends the announcer.
 async test "an interrupt clears progress announcements but keeps results" {
-  let sched = Scheduler::new("s-1", 4, true)
-  sched.announcements.put(Some({ kind: "progress", text: "still working", }))
-  sched.announcements.put(Some({ kind: "result", text: "done", }))
+  let sched = test_scheduler("s-1", 4, true)
+  sched.announcements.put(
+    Some({ kind: @ports.AnnouncementKind::Progress, text: "still working", }),
+  )
+  sched.announcements.put(
+    Some({ kind: @ports.AnnouncementKind::Result, text: "done", }),
+  )
   sched.clear_progress_announcements()
   assert_eq(sched.next_announcement(), Some("done"))
-  sched.announcements.put(Some({ kind: "progress", text: "stale", }))
+  sched.announcements.put(
+    Some({ kind: @ports.AnnouncementKind::Progress, text: "stale", }),
+  )
   sched.announcements.put(None)
   sched.clear_progress_announcements()
   assert_eq(sched.next_announcement(), None)
@@ -679,11 +685,85 @@ async test "an interrupt clears progress announcements but keeps results" {
 /// A plan note queued after a result still dequeues first: the model must see
 /// the plan before it narrates the outcome.
 async test "a plan note is taken before a queued result" {
-  let sched = Scheduler::new("s-1", 4, true)
-  sched.announcements.put(Some({ kind: "result", text: "done", }))
+  let sched = test_scheduler("s-1", 4, true)
+  sched.announcements.put(
+    Some({ kind: @ports.AnnouncementKind::Result, text: "done", }),
+  )
   sched.announce_plan("plan text")
   assert_eq(sched.next_announcement(), Some("plan text"))
   assert_eq(sched.next_announcement(), Some("done"))
+}
+
+///|
+/// The announcement queue preserves typed kinds: equal kinds merge in order,
+/// plans keep jumping ahead, and an interrupt drops only progress.
+async test "typed announcement kinds classify merge and clear" {
+  let sched = test_scheduler("s-1", 4, true)
+  sched.announce_plan("plan text")
+  sched.announcements.put(
+    Some({ kind: @ports.AnnouncementKind::Progress, text: "p-1", }),
+  )
+  sched.announcements.put(
+    Some({ kind: @ports.AnnouncementKind::Progress, text: "p-2", }),
+  )
+  sched.announcements.put(
+    Some({ kind: @ports.AnnouncementKind::Result, text: "r-1", }),
+  )
+  sched.announcements.put(
+    Some({ kind: @ports.AnnouncementKind::Progress, text: "p-late", }),
+  )
+  match sched.take_announcement() {
+    Some(announcement) => {
+      assert_eq(announcement.kind, @ports.AnnouncementKind::Plan)
+      assert_eq(announcement.text, "plan text")
+    }
+    None => fail("the plan should come first")
+  }
+  match sched.take_announcement() {
+    Some(announcement) => {
+      assert_eq(announcement.kind, @ports.AnnouncementKind::Progress)
+      assert_eq(announcement.text, "p-1\n\np-2")
+    }
+    None => fail("progress should merge and stay typed")
+  }
+  // A result followed by a later progress of a different kind does not merge;
+  // the kind boundary keeps them separate.
+  match sched.take_announcement() {
+    Some(announcement) => {
+      assert_eq(announcement.kind, @ports.AnnouncementKind::Result)
+      assert_eq(announcement.text, "r-1")
+    }
+    None => fail("the result should stay its own kind")
+  }
+  match sched.take_announcement() {
+    Some(announcement) => {
+      assert_eq(announcement.kind, @ports.AnnouncementKind::Progress)
+      assert_eq(announcement.text, "p-late")
+    }
+    None => fail("the late progress should be kept")
+  }
+  sched.announcements.put(
+    Some({ kind: @ports.AnnouncementKind::Progress, text: "stale", }),
+  )
+  sched.announcements.put(
+    Some({ kind: @ports.AnnouncementKind::Result, text: "done", }),
+  )
+  sched.announce_plan("plan kept")
+  sched.clear_progress_announcements()
+  match sched.take_announcement() {
+    Some(announcement) => {
+      assert_eq(announcement.kind, @ports.AnnouncementKind::Plan)
+      assert_eq(announcement.text, "plan kept")
+    }
+    None => fail("a plan survives an interrupt clear")
+  }
+  match sched.take_announcement() {
+    Some(announcement) => {
+      assert_eq(announcement.kind, @ports.AnnouncementKind::Result)
+      assert_eq(announcement.text, "done")
+    }
+    None => fail("a result survives an interrupt clear")
+  }
 }
 
 ///|
@@ -693,7 +773,7 @@ async test "a plan note is taken before a queued result" {
 /// next task.
 async test "cancelling a running task settles its pending permission" {
   let sink = RecordingSink::new()
-  let sched = Scheduler::new("s-1", 4, true)
+  let sched = test_scheduler("s-1", 4, true)
   sched.store.register_task("t-1", "", [], "")
   sched.task_updated(sink as &EventSink, "t-1", "running", "", "")
   @async.with_task_group() <| group => {
@@ -757,7 +837,7 @@ async test "cancelling a running task settles its pending permission" {
 /// prompt on screen once it gets the lock.
 async test "a task cancelled while waiting for the lock never prompts" {
   let sink = RecordingSink::new()
-  let sched = Scheduler::new("s-1", 4, true)
+  let sched = test_scheduler("s-1", 4, true)
   sched.store.register_task("t-1", "", [], "")
   sched.store.register_task("t-2", "", [], "")
   sched.task_updated(sink as &EventSink, "t-1", "running", "", "")
@@ -812,7 +892,7 @@ async test "a task cancelled while waiting for the lock never prompts" {
 /// completes.
 async test "a blocked task waits for its prerequisite" {
   let sink = RecordingSink::new()
-  let sched = Scheduler::new("s-1", 4, true)
+  let sched = test_scheduler("s-1", 4, true)
   assert_true(
     sched.try_submit({ task_id: "t-1", instruction: "first", target: "", }),
   )
@@ -851,7 +931,7 @@ async test "a blocked task waits for its prerequisite" {
 ///|
 async test "a failed prerequisite cancels direct and indirect downstream tasks" {
   let sink = RecordingSink::new()
-  let sched = Scheduler::new("s-1", 4, true)
+  let sched = test_scheduler("s-1", 4, true)
   assert_true(
     sched.try_submit({ task_id: "t-1", instruction: "first", target: "", }),
   )
@@ -880,7 +960,7 @@ async test "a failed prerequisite cancels direct and indirect downstream tasks" 
 ///|
 async test "cancelling a blocked task's prerequisite cascades cancellation" {
   let sink = RecordingSink::new()
-  let sched = Scheduler::new("s-1", 4, true)
+  let sched = test_scheduler("s-1", 4, true)
   assert_true(
     sched.try_submit({ task_id: "t-1", instruction: "first", target: "", }),
   )
@@ -903,7 +983,7 @@ async test "cancelling a blocked task's prerequisite cascades cancellation" {
 ///|
 async test "injection only uses the task's own prerequisites" {
   let sink = RecordingSink::new()
-  let sched = Scheduler::new("s-1", 4, true)
+  let sched = test_scheduler("s-1", 4, true)
   // An unrelated branch completes first; its result must never leak into t-2.
   assert_true(
     sched.try_submit({ task_id: "t-9", instruction: "other", target: "", }),
@@ -940,7 +1020,7 @@ async test "injection only uses the task's own prerequisites" {
 ///|
 async test "injection truncates a long upstream summary and keeps the reference" {
   let sink = RecordingSink::new()
-  let sched = Scheduler::new("s-1", 4, true)
+  let sched = test_scheduler("s-1", 4, true)
   let long = "x".repeat(2000)
   sched.store.register_task("t-1", "g-1", [], "")
   sched.task_updated(sink as &EventSink, "t-1", "completed", long, "")
@@ -968,7 +1048,7 @@ async test "injection truncates a long upstream summary and keeps the reference"
 /// immediately instead of waiting for an event that already happened.
 async test "a blocked task cancels itself when a prerequisite is already terminal" {
   let sink = RecordingSink::new()
-  let sched = Scheduler::new("s-1", 4, true)
+  let sched = test_scheduler("s-1", 4, true)
   sched.store.register_task("t-1", "g-1", [], "", status="cancelled")
   assert_true(
     sched.try_block({ task_id: "t-2", instruction: "second", target: "", }),
@@ -982,7 +1062,7 @@ async test "a blocked task cancels itself when a prerequisite is already termina
 ///|
 async test "result_ref points at the completed result" {
   let sink = RecordingSink::new()
-  let sched = Scheduler::new("s-1", 4, true)
+  let sched = test_scheduler("s-1", 4, true)
   sched.store.register_task("t-1", "g-1", [], "")
   sched.task_updated(sink as &EventSink, "t-1", "completed", "done", "")
   match sched.store.tasks.val.get("t-1") {
@@ -994,7 +1074,7 @@ async test "result_ref points at the completed result" {
 ///|
 async test "cancel all counts a blocked task and its cascaded downstream" {
   let sink = RecordingSink::new()
-  let sched = Scheduler::new("s-1", 8, true)
+  let sched = test_scheduler("s-1", 8, true)
   assert_true(
     sched.try_submit({ task_id: "t-1", instruction: "first", target: "", }),
   )
@@ -1029,7 +1109,7 @@ async test "cancel all counts a blocked task and its cascaded downstream" {
 ///|
 async test "cancelling a blocked task releases its admission slot" {
   let sink = RecordingSink::new()
-  let sched = Scheduler::new("s-1", 1, true)
+  let sched = test_scheduler("s-1", 1, true)
   sched.store.register_task("t-0", "g-1", [], "")
   assert_true(
     sched.try_block({ task_id: "t-1", instruction: "first", target: "", }),
@@ -1053,7 +1133,7 @@ async test "cancelling a blocked task releases its admission slot" {
 ///|
 async test "one completed prerequisite promotes all its dependents" {
   let sink = RecordingSink::new()
-  let sched = Scheduler::new("s-1", 8, true)
+  let sched = test_scheduler("s-1", 8, true)
   assert_true(
     sched.try_submit({ task_id: "t-1", instruction: "first", target: "", }),
   )
@@ -1075,7 +1155,7 @@ async test "one completed prerequisite promotes all its dependents" {
 ///|
 async test "a running sibling survives a failed prerequisite" {
   let sink = RecordingSink::new()
-  let sched = Scheduler::new("s-1", 8, true)
+  let sched = test_scheduler("s-1", 8, true)
   assert_true(
     sched.try_submit({ task_id: "t-1", instruction: "first", target: "", }),
   )
@@ -1097,7 +1177,7 @@ async test "a running sibling survives a failed prerequisite" {
 ///|
 async test "a cascaded cancel writes a summary that names the vanished prerequisite" {
   let sink = RecordingSink::new()
-  let sched = Scheduler::new("s-1", 4, true)
+  let sched = test_scheduler("s-1", 4, true)
   assert_true(
     sched.try_submit({ task_id: "t-1", instruction: "first", target: "", }),
   )
@@ -1132,7 +1212,7 @@ async test "a cascaded cancel writes a summary that names the vanished prerequis
 ///|
 async test "forced cancel seals at once, keeps the backend usable and never announces" {
   let sink = RecordingSink::new()
-  let sched = Scheduler::new("s-1", 4, true)
+  let sched = test_scheduler("s-1", 4, true)
   let backend = FakeBackend::new()
   sched.store.register_task("t-1", "g-1", [], "")
   let _ = sched.store.task_store("t-1", "running", "partial", "动作")
@@ -1171,7 +1251,7 @@ async test "forced cancel seals at once, keeps the backend usable and never anno
 ///|
 async test "graceful cancel asks the backend to stop and seals the scene at once" {
   let sink = RecordingSink::new()
-  let sched = Scheduler::new("s-1", 4, true)
+  let sched = test_scheduler("s-1", 4, true)
   let backend = FakeBackend::new()
   sched.store.register_task("t-1", "g-1", [], "")
   let _ = sched.store.task_store("t-1", "running", "partial", "动作")

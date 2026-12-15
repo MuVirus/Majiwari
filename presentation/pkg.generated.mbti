@@ -1,0 +1,64 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "MuVirus/presentation"
+
+import {
+  "MuVirus/ports",
+  "MuVirus/protocol",
+  "moonbitlang/core/debug",
+  "moonbitlang/core/ref",
+}
+
+// Values
+pub fn map_output_event(String, @ports.OutputEvent, role? : String) -> @protocol.ServerEvent?
+
+// Errors
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) struct ActiveOutput {
+  stream_id : String
+  priority : @ports.OutputPriority
+  interruptible : Bool
+}
+
+pub(all) enum AdapterItem {
+  Output(@ports.OutputEvent)
+  Passthrough(@protocol.ServerEvent)
+}
+
+pub struct BuiltinRealtimeOutput {
+  provider : &@ports.RealtimeProvider
+  stream_id : String
+  pending : @ref.Ref[Array[AdapterItem]]
+  closed : @ref.Ref[Bool]
+}
+pub fn BuiltinRealtimeOutput::feed_forward(Self, @protocol.ServerEvent) -> Unit
+pub fn BuiltinRealtimeOutput::new(&@ports.RealtimeProvider, stream_id? : String) -> Self
+pub fn BuiltinRealtimeOutput::next_item(Self) -> AdapterItem?
+pub fn BuiltinRealtimeOutput::stream_id(Self) -> String
+pub fn BuiltinRealtimeOutput::translate(String, @protocol.ServerEvent) -> @ports.OutputEvent?
+pub impl @ports.OutputPort for BuiltinRealtimeOutput
+
+#derive(Eq, @debug.Debug)
+pub(all) enum OutputAdmission {
+  Started(stream_id~ : String, epoch~ : Int32)
+  Blocked(active_stream_id~ : String)
+}
+
+pub struct OutputPresenter {
+  session_id : String
+  epoch : @ref.Ref[Int32]
+  active : @ref.Ref[ActiveOutput?]
+}
+pub fn OutputPresenter::active_stream(Self) -> String?
+pub async fn OutputPresenter::drain(Self, &@ports.OutputPort) -> Array[@protocol.ServerEvent]
+pub fn OutputPresenter::drain_adapter(Self, BuiltinRealtimeOutput) -> Array[@protocol.ServerEvent]
+pub fn OutputPresenter::epoch(Self) -> Int32
+pub async fn OutputPresenter::interrupt(Self, Array[&@ports.OutputPort], String) -> Array[@protocol.ServerEvent]
+pub fn OutputPresenter::new(String) -> Self
+pub async fn OutputPresenter::present(Self, Array[&@ports.OutputPort], @ports.OutputContent) -> OutputAdmission
+pub fn OutputPresenter::route_event(Self, @ports.OutputEvent) -> Array[@protocol.ServerEvent]
+
+// Type aliases
+
+// Traits

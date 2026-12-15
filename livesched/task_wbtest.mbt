@@ -1,6 +1,6 @@
 ///|
 test "task_store rejects updates after cancellation" {
-  let store = TaskStore::new()
+  let store = test_store()
   match store.task_store("t1", "running", "", "") {
     Some(_) => ()
     None => fail("first store should succeed")
@@ -20,7 +20,7 @@ test "task_store rejects updates after cancellation" {
 
 ///|
 test "status_json keeps the tool result shape" {
-  let store = TaskStore::new()
+  let store = test_store()
   let _ = store.task_store("t1", "completed", "answer", "")
   match @json.parse(store.status_json("{\"task_id\":\"t1\"}")) {
     Json::Object(map) => {
@@ -41,7 +41,7 @@ test "status_json keeps the tool result shape" {
 
 ///|
 test "status_json reports a planning goal and picks the addressed goal" {
-  let store = TaskStore::new()
+  let store = test_store()
   store.begin_planning("g-1", "先改接口")
   store.begin_planning("g-2", "再改页面")
   // No task exists yet, so the latest goal answers a no-argument query.
@@ -80,7 +80,7 @@ test "status_json reports a planning goal and picks the addressed goal" {
 
 ///|
 test "blockedBy is empty unless the task is blocked" {
-  let store = TaskStore::new()
+  let store = test_store()
   store.register_task("t-1", "g-1", [], "")
   let _ = store.task_store("t-1", "failed", "boom", "")
   store.register_task("t-2", "g-1", ["t-1"], "", status="cancelled")
@@ -100,7 +100,7 @@ test "blockedBy is empty unless the task is blocked" {
 
 ///|
 test "dependency validation rejects unknown and cross-goal prerequisites" {
-  let store = TaskStore::new()
+  let store = test_store()
   store.register_task("t-1", "g-1", [], "")
   match store.validate_dependency("t-2", "g-1", ["t-1"]) {
     Ok(_) => ()
@@ -122,7 +122,7 @@ test "dependency validation rejects unknown and cross-goal prerequisites" {
 
 ///|
 test "goal-less tasks cannot depend on each other" {
-  let store = TaskStore::new()
+  let store = test_store()
   store.register_task("t-1", "", [], "")
   match store.validate_dependency("t-2", "", ["t-1"]) {
     Err(message) => assert_eq(message, "depends_on requires goal_id")
@@ -132,7 +132,7 @@ test "goal-less tasks cannot depend on each other" {
 
 ///|
 test "dependency validation rejects cycles" {
-  let store = TaskStore::new()
+  let store = test_store()
   // A forward edge can only exist because register_task bypasses validation;
   // it is the shape the cycle walk must catch if batch acceptance ever lands.
   store.register_task("t-1", "g-1", ["t-2"], "")
@@ -148,7 +148,7 @@ test "dependency validation rejects cycles" {
 
 ///|
 test "a task without dependencies keeps the standalone record" {
-  let store = TaskStore::new()
+  let store = test_store()
   let _ = store.task_store("t1", "queued", "", "")
   match store.tasks.val.get("t1") {
     Some(record) => {
@@ -173,7 +173,7 @@ test "a task without dependencies keeps the standalone record" {
 
 ///|
 test "acceptance metadata survives later lifecycle updates" {
-  let store = TaskStore::new()
+  let store = test_store()
   store.register_task("t1", "g-1", [], "")
   match store.task_store("t1", "running", "partial", "step") {
     Some(record) => {
@@ -195,7 +195,7 @@ test "acceptance metadata survives later lifecycle updates" {
 
 ///|
 test "status_json exposes goal, dependency satisfaction, and the result" {
-  let store = TaskStore::new()
+  let store = test_store()
   store.register_task("t-1", "g-1", [], "")
   let _ = store.task_store("t-1", "completed", "upstream result", "")
   store.set_result_ref("t-1", "task:t-1")
@@ -249,7 +249,7 @@ test "status_json exposes goal, dependency satisfaction, and the result" {
 
 ///|
 test "no-id status prefers a newer active goal over an older task" {
-  let store = TaskStore::new()
+  let store = test_store()
   store.ensure_goal("g-old", "旧目标", "t-old")
   store.register_task(
     "t-old",
@@ -274,7 +274,7 @@ test "no-id status prefers a newer active goal over an older task" {
 
 ///|
 test "planning status says it has not been split yet" {
-  let store = TaskStore::new()
+  let store = test_store()
   store.begin_planning("g-1", "先改接口")
   match @json.parse(store.status_json("{\"goal_id\":\"g-1\"}")) {
     Json::Object(map) => {
@@ -297,7 +297,7 @@ test "planning status says it has not been split yet" {
 
 ///|
 test "status reads numbered steps, current step, and remaining steps" {
-  let store = TaskStore::new()
+  let store = test_store()
   store.begin_planning("g-1", "先改接口再改页面")
   let plan : @ports.Plan = {
     goal_id: "g-1",
@@ -379,7 +379,7 @@ test "status reads numbered steps, current step, and remaining steps" {
 /// A running task with a plan step reports the plan step, not the ACP tool
 /// title the backend happens to be executing.
 test "a running task speaks its plan step instead of the tool title" {
-  let store = TaskStore::new()
+  let store = test_store()
   let plan : @ports.Plan = {
     goal_id: "g-1",
     revision: 1,
@@ -416,7 +416,7 @@ test "a running task speaks its plan step instead of the tool title" {
 ///|
 /// Without a plan, a tool title is a live action, never a planned step.
 test "a running task without a plan labels the tool action" {
-  let store = TaskStore::new()
+  let store = test_store()
   store.register_task("t-1", "", [], "", status="running")
   match store.tasks.val.get("t-1") {
     Some(record) => {
@@ -507,7 +507,7 @@ fn assert_goal_progress(
 /// A cancelled goal is fully terminal: no running step and nothing remaining.
 /// It must not claim work is still pending.
 test "a cancelled goal has no current step and no remaining work" {
-  let store = TaskStore::new()
+  let store = test_store()
   seed_two_step_goal(store, "g-1", "cancelled", "cancelled")
   match store.goal_json("g-1") {
     Some(goal) => assert_goal_progress(goal, 2.0, "", 0.0)
@@ -525,7 +525,7 @@ test "a cancelled goal has no current step and no remaining work" {
 /// A failed goal is fully terminal too: the failure is reported and no step is
 /// presented as current or remaining.
 test "a failed goal has no current step and no remaining work" {
-  let store = TaskStore::new()
+  let store = test_store()
   seed_two_step_goal(store, "g-1", "failed", "failed")
   match store.goal_json("g-1") {
     Some(goal) => assert_goal_progress(goal, 2.0, "", 0.0)
@@ -541,7 +541,7 @@ test "a failed goal has no current step and no remaining work" {
 /// A blocked step is not terminal: it counts as remaining, and the blocked
 /// step is the next thing the user can expect.
 test "a blocked goal counts the waiting step as remaining and names it" {
-  let store = TaskStore::new()
+  let store = test_store()
   seed_two_step_goal(store, "g-1", "completed", "blocked")
   match store.goal_json("g-1") {
     Some(goal) => assert_goal_progress(goal, 2.0, "第 2 步 [s2]", 1.0)
@@ -557,7 +557,7 @@ test "a blocked goal counts the waiting step as remaining and names it" {
 /// A queued goal names the same current step in speech as the machine field,
 /// without claiming a step is running when none is.
 test "a queued goal names the same current step in both views" {
-  let store = TaskStore::new()
+  let store = test_store()
   seed_two_step_goal(store, "g-2", "completed", "queued")
   match store.goal_json("g-2") {
     Some(goal) => assert_goal_progress(goal, 2.0, "第 2 步 [s2]", 1.0)
@@ -574,7 +574,7 @@ test "a queued goal names the same current step in both views" {
 /// the current step, the remaining count and at most three short titles;
 /// machine queries still carry every step.
 test "long plans get a compact spoken summary" {
-  let store = TaskStore::new()
+  let store = test_store()
   store.begin_planning("g-long", "长计划")
   let steps : Array[@ports.PlanStep] = []
   let task_ids : Array[String] = []
@@ -625,7 +625,7 @@ test "long plans get a compact spoken summary" {
 
 ///|
 test "graceful cancel seals a snapshot at the cancel instant" {
-  let store = TaskStore::new()
+  let store = test_store()
   seed_two_step_goal(store, "g-1", "running", "queued")
   let _ = store.task_store(
     "t-1", "running", "partial answer", "正在读文件",
@@ -669,7 +669,7 @@ test "graceful cancel seals a snapshot at the cancel instant" {
 
 ///|
 test "forced cancel seals the scene at once and reports unknown residue" {
-  let store = TaskStore::new()
+  let store = test_store()
   let _ = store.task_store("t-1", "running", "partial", "动作")
   match store.cancel_task("t-1", "forced", "forced: immediate seal") {
     Some(record) => {
@@ -691,7 +691,7 @@ test "forced cancel seals the scene at once and reports unknown residue" {
 
 ///|
 test "cancelled records are capped and unreferenced archives are pruned" {
-  let store = TaskStore::new()
+  let store = test_store()
   for i in 0..<6 {
     let id = "t-" + i.to_string()
     let _ = store.task_store(id, "running", "", "")
@@ -708,7 +708,7 @@ test "cancelled records are capped and unreferenced archives are pruned" {
 
 ///|
 test "status_json reads a cancelled task summary and the goal archive" {
-  let store = TaskStore::new()
+  let store = test_store()
   seed_two_step_goal(store, "g-1", "running", "queued")
   let _ = store.task_store("t-1", "running", "partial", "动作")
   ignore(store.cancel_task("t-1", "forced", "forced: immediate seal"))
@@ -762,7 +762,7 @@ test "status_json reads a cancelled task summary and the goal archive" {
 
 ///|
 test "a planning goal cancel is honest about having no steps" {
-  let store = TaskStore::new()
+  let store = test_store()
   store.begin_planning("g-1", "先改接口")
   assert_true(store.cancel_planning_goal("g-1"))
   match store.goal_json("g-1") {

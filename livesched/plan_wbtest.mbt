@@ -1,6 +1,6 @@
 ///|
 test "register_task keeps the plan node id" {
-  let store = TaskStore::new()
+  let store = test_store()
   store.register_task("t-1", "g-1", [], "", plan_step_id="api")
   match store.tasks.val.get("t-1") {
     Some(record) => assert_eq(record.plan_step_id, "api")
@@ -11,7 +11,7 @@ test "register_task keeps the plan node id" {
 ///|
 async test "a plan with two roots and a join is accepted atomically" {
   let sink = RecordingSink::new()
-  let sched = Scheduler::new("s-1", 8, true)
+  let sched = test_scheduler("s-1", 8, true)
   let plan : @ports.Plan = {
     goal_id: "g-1",
     revision: 1,
@@ -78,7 +78,7 @@ async test "a plan with two roots and a join is accepted atomically" {
 ///|
 async test "an illegal plan is rejected without residue" {
   let sink = RecordingSink::new()
-  let sched = Scheduler::new("s-1", 8, true)
+  let sched = test_scheduler("s-1", 8, true)
   let cases : Array[@ports.Plan] = [
     {
       goal_id: "g-1",
@@ -128,7 +128,7 @@ async test "an illegal plan is rejected without residue" {
 ///|
 async test "a failed goal is reported as stalled once" {
   let sink = RecordingSink::new()
-  let sched = Scheduler::new("s-1", 8, true)
+  let sched = test_scheduler("s-1", 8, true)
   let plan : @ports.Plan = {
     goal_id: "g-1",
     revision: 1,
@@ -158,7 +158,7 @@ async test "a failed goal is reported as stalled once" {
 
 ///|
 async test "two delegations in one goal keep every task in current_plan" {
-  let sched = Scheduler::new("s-1", 8, true)
+  let sched = test_scheduler("s-1", 8, true)
   // The gateway registers both tasks the same way `delegate_task` does: a goal
   // record with no revision, then one task per delegation.
   sched.store.ensure_goal("g-1", "目标", "t-1")
@@ -196,7 +196,7 @@ async test "two delegations in one goal keep every task in current_plan" {
 ///|
 async test "a plan with duplicate task ids is rejected without residue" {
   let sink = RecordingSink::new()
-  let sched = Scheduler::new("s-1", 8, true)
+  let sched = test_scheduler("s-1", 8, true)
   let plan : @ports.Plan = {
     goal_id: "g-1",
     revision: 1,
@@ -219,7 +219,7 @@ async test "a plan with duplicate task ids is rejected without residue" {
 ///|
 async test "a task id that already exists is rejected without residue" {
   let sink = RecordingSink::new()
-  let sched = Scheduler::new("s-1", 8, true)
+  let sched = test_scheduler("s-1", 8, true)
   sched.store.register_task("t-1", "g-1", [], "", plan_step_id="a")
   let plan : @ports.Plan = {
     goal_id: "g-2",
@@ -238,7 +238,7 @@ async test "a task id that already exists is rejected without residue" {
 ///|
 async test "roots over the admission quota reject the whole plan" {
   let sink = RecordingSink::new()
-  let sched = Scheduler::new("s-1", 2, true)
+  let sched = test_scheduler("s-1", 2, true)
   let plan : @ports.Plan = {
     goal_id: "g-1",
     revision: 1,
@@ -264,7 +264,7 @@ async test "roots over the admission quota reject the whole plan" {
 ///|
 async test "a dependency on another goal is rejected" {
   let sink = RecordingSink::new()
-  let sched = Scheduler::new("s-1", 8, true)
+  let sched = test_scheduler("s-1", 8, true)
   let first : @ports.Plan = {
     goal_id: "g-1",
     revision: 1,
@@ -291,7 +291,7 @@ async test "a dependency on another goal is rejected" {
 ///|
 async test "a revision cannot reuse or depend on a failed step" {
   let sink = RecordingSink::new()
-  let sched = Scheduler::new("s-1", 8, true)
+  let sched = test_scheduler("s-1", 8, true)
   let plan : @ports.Plan = {
     goal_id: "g-1",
     revision: 1,
@@ -345,7 +345,7 @@ async test "a revision cannot reuse or depend on a failed step" {
 ///|
 async test "a purely completed goal is not reported as stalled" {
   let sink = RecordingSink::new()
-  let sched = Scheduler::new("s-1", 8, true)
+  let sched = test_scheduler("s-1", 8, true)
   let plan : @ports.Plan = {
     goal_id: "g-1",
     revision: 1,
@@ -365,7 +365,7 @@ async test "a purely completed goal is not reported as stalled" {
 ///|
 async test "a user cancel does not stall the goal" {
   let sink = RecordingSink::new()
-  let sched = Scheduler::new("s-1", 8, true)
+  let sched = test_scheduler("s-1", 8, true)
   let plan : @ports.Plan = {
     goal_id: "g-1",
     revision: 1,
@@ -395,7 +395,7 @@ async test "a user cancel does not stall the goal" {
 /// stalled, or the gateway would replan and resurrect the cancelled work.
 async test "cancel all does not replan a goal that also has a failed task" {
   let sink = RecordingSink::new()
-  let sched = Scheduler::new("s-1", 8, true)
+  let sched = test_scheduler("s-1", 8, true)
   let plan : @ports.Plan = {
     goal_id: "g-1",
     revision: 1,
@@ -424,7 +424,7 @@ async test "cancel all does not replan a goal that also has a failed task" {
 /// Even without any failure, cancel all is a user stop: no stall signal.
 async test "cancel all on running tasks does not stall the goal" {
   let sink = RecordingSink::new()
-  let sched = Scheduler::new("s-1", 8, true)
+  let sched = test_scheduler("s-1", 8, true)
   let plan : @ports.Plan = {
     goal_id: "g-1",
     revision: 1,
@@ -454,7 +454,7 @@ async test "cancel all on running tasks does not stall the goal" {
 /// user stopped it, no terminal transition may report it as stalled again.
 async test "a user-stopped goal stays out of replan after another failure" {
   let sink = RecordingSink::new()
-  let sched = Scheduler::new("s-1", 8, true)
+  let sched = test_scheduler("s-1", 8, true)
   let plan : @ports.Plan = {
     goal_id: "g-1",
     revision: 1,
@@ -483,7 +483,7 @@ async test "a user-stopped goal stays out of replan after another failure" {
 /// wins over the failure, so the gateway never replans the stopped goal.
 async test "a cascade cancel after a sibling failure does not replan the goal" {
   let sink = RecordingSink::new()
-  let sched = Scheduler::new("s-1", 8, true)
+  let sched = test_scheduler("s-1", 8, true)
   let plan : @ports.Plan = {
     goal_id: "g-1",
     revision: 1,
@@ -517,7 +517,7 @@ async test "a cascade cancel after a sibling failure does not replan the goal" {
 /// queued backlog without any further terminal event, and only once.
 async test "a stalled goal is queued behind a backlog exactly once" {
   let sink = RecordingSink::new()
-  let sched = Scheduler::new("s-1", 8, true)
+  let sched = test_scheduler("s-1", 8, true)
   let plan : @ports.Plan = {
     goal_id: "g-1",
     revision: 1,
@@ -553,7 +553,7 @@ async test "a stalled goal is queued behind a backlog exactly once" {
 /// any goal or task record is created.
 async test "a zero revision is rejected without residue" {
   let sink = RecordingSink::new()
-  let sched = Scheduler::new("s-1", 8, true)
+  let sched = test_scheduler("s-1", 8, true)
   let plan : @ports.Plan = {
     goal_id: "g-1",
     revision: 0,
@@ -573,7 +573,7 @@ async test "a zero revision is rejected without residue" {
 /// A duplicate or regressing revision must not overwrite the stored plan.
 async test "a duplicate or regressing revision is rejected" {
   let sink = RecordingSink::new()
-  let sched = Scheduler::new("s-1", 8, true)
+  let sched = test_scheduler("s-1", 8, true)
   let plan : @ports.Plan = {
     goal_id: "g-1",
     revision: 1,
@@ -625,7 +625,7 @@ async test "a duplicate or regressing revision is rejected" {
 /// handed to `replan` name the same steps.
 async test "replan input matches current_plan on an explicit revision" {
   let sink = RecordingSink::new()
-  let sched = Scheduler::new("s-1", 8, true)
+  let sched = test_scheduler("s-1", 8, true)
   let plan : @ports.Plan = {
     goal_id: "g-1",
     revision: 1,
@@ -656,7 +656,7 @@ async test "replan input matches current_plan on an explicit revision" {
 /// must stay the last accepted one.
 async test "a revision past the per-goal cap is rejected without residue" {
   let sink = RecordingSink::new()
-  let sched = Scheduler::new("s-1", 64, true)
+  let sched = test_scheduler("s-1", 64, true)
   for revision in 1..<=max_plan_revisions {
     let plan : @ports.Plan = {
       goal_id: "g-1",
@@ -704,7 +704,7 @@ async test "a revision past the per-goal cap is rejected without residue" {
 ///|
 async test "a stalled goal is reported only once" {
   let sink = RecordingSink::new()
-  let sched = Scheduler::new("s-1", 8, true)
+  let sched = test_scheduler("s-1", 8, true)
   let plan : @ports.Plan = {
     goal_id: "g-1",
     revision: 1,
@@ -729,7 +729,7 @@ async test "a stalled goal is reported only once" {
 ///|
 async test "a replan revision skips terminal steps and keeps the rest" {
   let sink = RecordingSink::new()
-  let sched = Scheduler::new("s-1", 8, true)
+  let sched = test_scheduler("s-1", 8, true)
   let plan : @ports.Plan = {
     goal_id: "g-1",
     revision: 1,
@@ -801,7 +801,7 @@ async test "a replan revision skips terminal steps and keeps the rest" {
 /// outline as steps change and aggregates the terminal state.
 async test "goal.updated covers planning, outline, and failed aggregation" {
   let sink = RecordingSink::new()
-  let sched = Scheduler::new("s-1", 8, true)
+  let sched = test_scheduler("s-1", 8, true)
   sched.store.begin_planning("g-1", "先改接口，再改页面")
   sched.emit_goal_updated(sink as &EventSink, "g-1")
   let plan : @ports.Plan = {
@@ -869,7 +869,7 @@ async test "goal.updated covers planning, outline, and failed aggregation" {
 /// reported as a failure, even if a sibling already failed.
 async test "goal.updated aggregates cancelled over failed" {
   let sink = RecordingSink::new()
-  let sched = Scheduler::new("s-1", 8, true)
+  let sched = test_scheduler("s-1", 8, true)
   let plan : @ports.Plan = {
     goal_id: "g-1",
     revision: 1,
@@ -906,7 +906,7 @@ async test "goal.updated aggregates cancelled over failed" {
 /// the task/target pair on its routing facade.
 async test "routed steps keep their targets while gating and injection still work" {
   let sink = RecordingSink::new()
-  let sched = Scheduler::new("s-1", 4, true)
+  let sched = test_scheduler("s-1", 4, true)
   let plan : @ports.Plan = {
     goal_id: "g-1",
     revision: 1,

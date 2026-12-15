@@ -18,13 +18,14 @@ pub(all) struct TaskJob {
 }
 
 ///|
-/// One text waiting to be injected into the voice conversation.
+/// One typed announcement waiting for the output path.
 ///
-/// `kind` is `progress` for a periodic note about a running task or `result`
-/// for a terminal outcome. An interrupt may drop progress, which is stale by
-/// definition, but a result is kept.
+/// `kind` distinguishes progress, result and plan semantically. The presenter
+/// path decides how progress and result are presented; a plan is context for
+/// the model and never starts a spoken response. An interrupt may drop
+/// progress, which is stale by definition, but a result is kept.
 pub(all) struct Announcement {
-  kind : String
+  kind : @ports.AnnouncementKind
   text : String
 }
 
@@ -99,6 +100,11 @@ pub(all) struct Scheduler {
   /// snapshots are then never built or emitted, so the old-client path keeps
   /// exactly the 0.8.0 event stream and timing.
   expose_goals : Bool
+  /// Semantic input state at the single modality-neutral entry: current user
+  /// turn, finalized text and the latest semantic event seen.
+  semantic : Ref[SemanticState]
+  /// The application layer that supplies every announcement and status wording.
+  profile : &@ports.ApplicationProfile
 }
 
 ///|
@@ -106,11 +112,12 @@ pub fn Scheduler::new(
   session_id : String,
   task_capacity : Int32,
   can_ask : Bool,
+  profile : &@ports.ApplicationProfile,
   expose_goals~ : Bool = true,
 ) -> Scheduler {
   {
     session_id,
-    store: TaskStore::new(),
+    store: TaskStore::new(profile),
     jobs: @aqueue.Queue(kind=Blocking(task_capacity)),
     blocked: Ref(Map([])),
     queued_count: Ref(0),
@@ -127,6 +134,15 @@ pub fn Scheduler::new(
     goal_stalls: @aqueue.Queue(kind=Unbounded),
     goal_snapshots: Ref(Map([])),
     expose_goals,
+    semantic: Ref({
+      current_turn: 0,
+      finalized_turns: 0,
+      phase: SemanticTurnPhase::Idle,
+      turn_id: "",
+      final_text: "",
+      latest: None,
+    }),
+    profile,
   }
 }
 
@@ -176,7 +192,7 @@ pub async fn Scheduler::close_jobs(self : Scheduler) -> Unit {
 /// progress queued earlier, so the model sees the plan before it narrates an
 /// outcome.
 pub async fn Scheduler::announce_plan(self : Scheduler, text : String) -> Unit {
-  self.announcements.put(Some({ kind: "plan", text, }))
+  self.announcements.put(Some({ kind: @ports.AnnouncementKind::Plan, text, }))
 }
 
 ///|

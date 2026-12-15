@@ -131,7 +131,7 @@ pub fn Scheduler::validate_plan(
   // Reuse the existing dependency validator on a temporary table. Existing
   // records and the projection are visible together, so a step cannot point at
   // another goal and a cycle through accepted tasks is still caught.
-  let temp = TaskStore::new()
+  let temp = TaskStore::new(self.store.profile)
   let temp_tasks : Map[String, TaskRecord] = Map([])
   for entry in self.store.tasks.val {
     temp_tasks.set(entry.0, entry.1)

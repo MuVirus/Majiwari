@@ -12,22 +12,36 @@
 
 | 术语 | 意思 | 更多 |
 | --- | --- | --- |
-| 网关（gateway） | 单一北向协议入口：终止客户端会话、按能力协商，把归一化事件路由到可替换的上游（provider 与 backend）。判据是「管边界、不管内容」：不做媒体转码或混流；模型推理与 agent 执行都在上游，网关只做编排 | [../architecture/](../architecture/) |
+| 网关（gateway） | 分离式部署下的一种传输实现：HTTP 路由、WS 接入与 `WebSocketNorthbound` 适配器，把北向连接交给会话核心；判据是「管边界、不管内容」，不碰任务状态与上游实现。逻辑会话本身在 `session/` | [../architecture/layers.md](../architecture/layers.md) |
+| 会话核心（`session/`） | 不含传输的逻辑会话模块：握手、能力协商、各项泵、任务与语义路由、内建实时输出与呈现层的接线；依赖里没有 HTTP、WebSocket 或 socket | [../architecture/session.md](../architecture/session.md) |
+| `NorthboundChannel` | 逻辑会话与传输外壳之间的北向接缝（`recv_text` / `send_text` / `close`），收发与契约同形的 JSON 文本帧；网关与嵌入式进程内通道各提供一种实现 | [../architecture/session.md](../architecture/session.md) |
+| `presentation/`（呈现层） | 唯一的北向输出出口：仲裁同一时刻的在播源、按优先级与 epoch 丢弃迟到输出、打断时清空，并把内部 `OutputEvent` 映射回现有北向事件 | [../architecture/layers.md](../architecture/layers.md) |
+| `OutputPresenter` | 呈现层的仲裁器：管理 stream 的在播权与 epoch、把语义内容扇出给输出部件、把内部事件映射为北向事件 | [../architecture/layers.md](../architecture/layers.md) |
+| `outputs/`（输出部件） | 包装输出端口的具体部件：`TtsOutputPart`（包 `TtsPort`）、`StreamingTextOutputPart`、`TextOutputPart`；不直接构造北向事件 | [../architecture/layers.md](../architecture/layers.md) |
+| `OutputPort` | 输出部件实现的接口：`present` 接收语义内容、`interrupt` 取消在播流、`next_event` 产出内部 `OutputEvent`、`capability` 自报能力 | [../architecture/layers.md](../architecture/layers.md) |
+| `OutputContent` | 交给输出部件的语义内容：类型（助手回复、带类型的公告、结构化事件、动作提示）、流/轮次标识、文本或结构化载荷、优先级、生命周期与关联 id；描述「表达什么」，不描述音频块或 wire 事件 | [../architecture/layers.md](../architecture/layers.md) |
+| `OutputEvent` | 输出部件的内部事件（Delta / Done / Cancelled / Failed），只在 `ports/` 与呈现层之间流动，不进入 `protocol/` | [../architecture/layers.md](../architecture/layers.md) |
+| `AnnouncementKind` | 播报的语义类别：`Progress`、`Result`、`Plan`；区别由类型保证，不靠文案约定 | [../architecture/scheduling.md](../architecture/scheduling.md) |
+| `assembly/`（装配层） | 按部件自报的能力域决定语音管线（直通实时模型或 ASR→LLM→TTS 分段）与输出形态，缺件时列出缺项；不按厂商名或形态名分支 | [../architecture/layers.md](../architecture/layers.md) |
+| 能力域（`Capability`） | 部件自报的能力声明：方向（`Input` / `Output` / `Duplex`）、模态、流式与增量、可打断、工具、媒体格式与输入/输出专属字段；装配器只读它做判断 | [../architecture/layers.md](../architecture/layers.md) |
+| `MediaFormat` | 显式描述媒体形状的类型：`Audio`、`Image`、`Video`；图像与视频格式只预留形状，未实现 | [../architecture/layers.md](../architecture/layers.md) |
+| 语义事件（`SemanticEvent`） | 模态无关的输入语义内容（文本、是否终稿、时间戳、置信度、模态与流/轮次标识）；转写、图像描述、手语文本与文字输入都以它进入 livesched | [../architecture/session.md](../architecture/session.md) |
 | 编排框架（orchestration framework） | 产品类别：提供会话、任务、权限、播报的编排骨架与扩展点（ports），以单个网关进程交付，客户端通过协议接入 | [../architecture/](../architecture/) |
 | livesched（会话调度器） | 会话内实时任务调度器：管任务生命周期、权限仲裁与播报调度，不碰音频、不跑模型；是「主编排 agent」这个目标角色的当前承载模块，组件不等于角色 | [../architecture/scheduling.md](../architecture/scheduling.md) |
 | 主编排 agent（orchestrator agent） | 目标角色：把一次请求拆成任务、驱动子 agent、跟踪任务状态与进度、仲裁权限并调度播报；推理由实时模型发起，执行落在 backend；当前承载模块是 livesched，规划经端口接入，路由尚未实现 | [../architecture/scheduling.md](../architecture/scheduling.md) |
 | 规划者（planner） | 把一个目标拆成 Plan 的可替换组件，经 `PlannerPort` 接入；目标态由后台文本模型承担，单步还是多步也由它决定 | [0012](../decisions/0012-planner-port.md) |
-| 文本模型（text model） | 请求-响应式的聊天模型，经厂商中立的 `LlmPort` 接入，只描述 OpenAI 兼容的 chat completions；在后台把目标拆成 Plan，不参与实时对话回路，端点和厂商由部署配置决定 | [0013](../decisions/0013-async-text-planner.md) |
+| 文本模型（text model） | 经厂商中立的 `LlmPort` 接入的 OpenAI 兼容 chat completions 客户端：后台规划用 `complete` 把目标拆成 Plan，分段语音管线用 `stream`（流式、工具调用、取消）承担对话；不在直通实时模型的回路里。端点和厂商由部署配置决定 | [0013](../decisions/0013-async-text-planner.md) |
+| 分段管线（segmented） | 把 ASR、文本模型与 TTS 组成同一个 `RealtimeProvider` 的三段流式级联；`asr/`、`tts/`、`llm/` 各自封装端口，`segmented/` 负责轮次、工具多轮、注入与打断。仍是实时语音框架，不是离线批处理 | [../architecture/upstream.md](../architecture/upstream.md) |
 | 子 agent（sub-agent） | 被委派执行任务的上游 agent：会话选定的 ACP agent；任务在其上执行，上下文不跨会话共享 | [../architecture/upstream.md](../architecture/upstream.md) |
 | `protocol/` | 事件类型与 JSON 编解码所在包，不含 IO，必须能编译到 native 和 wasm | [../architecture/](../architecture/) |
 | `ports/`（接口定义包） | 只放接口（trait）的包：规定网关能向上游要求什么，具体实现放在各适配器里 | [../architecture/](../architecture/) |
 | 应用层（application layer） | 决定产品面的那一层：工具叫什么、描述怎么写、受理怎么回话、助手是谁；住在 `app/`，只依赖 `ports/`。框架层永远不 import 它，换人设或换工具名不必改框架 | [0015](../decisions/0015-framework-application-layer.md) |
-| `ApplicationProfile` | 应用层与框架层之间的接口（trait），住在 `ports/`：工具表、按名字找能力、回执措辞、系统提示词；`cmd/` 构造实现并注入网关 | [0015](../decisions/0015-framework-application-layer.md) |
-| provider | 上游实时语音服务的适配器，住在 `realtime/`；当前是 DashScope Realtime | [../measured/dashscope.md](../measured/dashscope.md) |
+| `ApplicationProfile` | 应用层与框架层之间的接口（trait），住在 `ports/`：工具表、按名字找能力、回执措辞、系统提示词，以及结果/进展/计划就绪/任务与目标状态/取消等播报与状态措辞钩子；`cmd/` 构造实现并注入网关 | [0015](../decisions/0015-framework-application-layer.md) |
+| provider | 上游实时语音接口 `RealtimeProvider` 的实现：直通模型在 `realtime/`，分段管线在 `segmented/`；当前直通实现是 DashScope Realtime | [../architecture/upstream.md](../architecture/upstream.md) |
 | backend | 处理委派任务的后端适配器（ACP），住在 `backend/`；`none` 是不处理任务的纯语音降级 | [../architecture/upstream.md](../architecture/upstream.md) |
 | `BackendPort` | 所有 backend 实现的统一接口（trait）：`submit` / `cancel` / `respond_tool` / `respond_permission` / `next_event` / `close` | [../architecture/upstream.md](../architecture/upstream.md) |
 | 归一化事件 | provider 原始 JSON 翻译成的统一事件（`ProviderEvent`），与北向服务端事件同名同形 | [../architecture/upstream.md](../architecture/upstream.md) |
-| 泵（pump） | `bridge` 里驱动一个会话的常驻协程：client / provider / writer / announcer / flusher / ticker / tool_runner | [../architecture/session.md](../architecture/session.md) |
+| 泵（pump） | `session/` 逻辑会话里驱动一个会话的常驻协程：client / provider / writer / announcer / flusher / ticker / 规划泵 / 停滞泵 / tool_runner | [../architecture/session.md](../architecture/session.md) |
 | 上游 wire | provider 或 backend 的原始 JSON 协议；只出现在适配器里，不外泄 | [../contract/](../contract/) |
 | 北向 | 从网关流向外部客户端的方向；「北向事件」「北向契约」指客户端能依赖的部分 | [../contract/](../contract/) |
 
@@ -36,10 +50,10 @@
 | 术语 | 意思 | 更多 |
 | --- | --- | --- |
 | 契约（contract） | 客户端唯一可以依赖的承诺清单，每条由测试锁定 | [../contract/](../contract/) |
-| 会话（session） | 一条 WS 连接从 `session.hello` 到关闭的完整生命周期；一个会话绑定一个上游连接 | [../contract/](../contract/) |
+| 会话（session） | 一条逻辑会话从 `session.hello` 到关闭的完整生命周期；会话独占自己的上游连接（可多于一条），不跨会话共享。分离式部署另有传输会话（WS 连接与适配器），两者由 `NorthboundChannel` 连接；嵌入式只有逻辑会话 | [../architecture/session.md](../architecture/session.md) |
 | 握手（handshake） | 连接后客户端先发 `session.hello`、服务端回 `session.ready` 的固定流程 | [../contract/](../contract/) |
 | 能力 ID | `realtime.audio-in` 这样的稳定字符串；客户端按它分支，不比较版本号 | [../contract/](../contract/) |
-| 上游（upstream） | 网关为会话连接的另一端：实时 provider（语音）或 backend 背后的 agent（任务） | [../architecture/](../architecture/) |
+| 上游（upstream） | 网关为会话连接的另一端：实时 provider、ASR / 文本模型 / TTS，或 backend 背后的 agent（任务） | [../architecture/](../architecture/) |
 | `transcript.partial` | 当前片段的累计文本（不是增量），客户端整行替换 | [../contract/](../contract/) |
 | `retryable` | 错误事件上的布尔字段，客户端决定要不要重连的唯一依据 | [../contract/](../contract/) |
 | Locked by | 契约表的一列，写锁定该承诺的测试文件；没有测试的行为不算承诺 | [../contract/](../contract/) |
@@ -88,7 +102,7 @@
 | 术语 | 意思 | 更多 |
 | --- | --- | --- |
 | 交互形态（modality） | 客户端与 agent 交互的输入形态：文本与实时语音已实现，图像、实时音视频流与手语识别在规划中 | [../plan/roadmap.md](../plan/roadmap.md) |
-| 语义通道（semantic channel） | 把原始媒体变成带时间戳语义事件（转写、手语文本）的通道；与媒体面分离，livesched 只消费语义事件 | [../plan/roadmap.md](../plan/roadmap.md) |
+| 语义通道（semantic channel） | 把原始媒体变成带时间戳语义事件（转写、手语文本）的通道；与媒体面分离，livesched 只经唯一语义入口消费语义事件 | [../architecture/session.md](../architecture/session.md) |
 | 手语识别（sign language recognition） | 视频帧 → 文本或手语 gloss 的识别器，经独立识别端口接入，输出与 ASR 转写同级 | [../plan/roadmap.md](../plan/roadmap.md) |
 
 ## 工具与流程
@@ -99,5 +113,5 @@
 | native-first | 网关主目标编译到 native，浏览器做音频前端 | [../decisions/0001-native-first.md](../decisions/0001-native-first.md) |
 | P0–P4 | 旧 roadmap 的阶段编号（spike → 网关 MVP → backend 与权限 → 产品化 → 扩展），已废弃：现行路线图按功能组织，不再使用；仅存留于早期 ADR 的历史表述 | [../decisions/0001-native-first.md](../decisions/0001-native-first.md) |
 | clean-room | 只参考外部项目的设计，不包含其源码 | [sources.md](sources.md) |
-| 冒烟工具（smoke） | `cmd/` 下三个只读进程环境变量的验证程序，各验一条上游链路 | [../guides/getting-started.md](../guides/getting-started.md) |
+| 冒烟工具（smoke） | `cmd/` 下只读进程环境变量、各验一条上游链路的验证程序，包括 `dashscope-smoke`、`dashscope-tools-probe` 与 `segmented-smoke` | [../guides/getting-started.md](../guides/getting-started.md) |
 | `SessionLimiter` | 网关内的并发会话计数器；`session.hello` 通过校验后占用名额，连接关闭释放 | [../architecture/](../architecture/) |

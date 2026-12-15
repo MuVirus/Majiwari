@@ -58,6 +58,59 @@ test "unknown models fall back to the conservative profile" {
 }
 
 ///|
+/// The declaration the core will read to pick a pipeline. Tools and the
+/// turn-detection preset follow the model; everything else is family-wide.
+test "realtime capability declares the DashScope voice shape" {
+  let plus = @realtime.dashscope_model_capability(
+    "qwen-audio-3.1-realtime-plus",
+  )
+  assert_eq(plus.direction, @ports.Direction::Duplex)
+  assert_eq(plus.modality, @ports.Modality::Voice)
+  assert_true(plus.streaming.enabled)
+  assert_true(plus.streaming.incremental)
+  assert_true(plus.interim_results)
+  assert_eq(plus.vad_owner, @ports.VadOwner::Server)
+  assert_eq(plus.vad_preset, Some("smart_turn_v2"))
+  assert_eq(plus.timestamps, @ports.TimestampGranularity::NoTimestamps)
+  assert_true(plus.tools)
+  assert_true(plus.interruptible)
+  assert_eq(
+    plus.input_format,
+    Some(
+      @ports.MediaFormat::Audio({
+        sample_rate: 16000,
+        channels: 1,
+        encoding: "pcm16",
+        chunk_duration_ms: None,
+      }),
+    ),
+  )
+  assert_eq(
+    plus.output_format,
+    Some(
+      @ports.MediaFormat::Audio({
+        sample_rate: 24000,
+        channels: 1,
+        encoding: "pcm16",
+        chunk_duration_ms: None,
+      }),
+    ),
+  )
+  assert_true(plus.supports_live_pipeline())
+
+  // A tool-less model must not advertise tools, or the gateway would attach
+  // them and every generation would fail.
+  let flash = @realtime.dashscope_model_capability(
+    "qwen-audio-3.1-realtime-flash",
+  )
+  assert_false(flash.tools)
+
+  let omni = @realtime.dashscope_model_capability("qwen3.8-omni-flash-realtime")
+  assert_eq(omni.vad_preset, Some("semantic_vad"))
+  assert_true(omni.tools)
+}
+
+///|
 test "session update uses the profile turn detection" {
   let provider = @realtime.DashScopeProvider::new(@realtime.ProviderConfig::{
     api_key: "k",

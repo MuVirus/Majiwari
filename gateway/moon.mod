@@ -12,10 +12,10 @@ preferred_target = "native"
 
 supported_targets = "native"
 
-description = "HTTP/WS server, session lifecycle, and event routing"
+description = "HTTP/WS transport and WebSocket northbound adapter"
 
 import {
-  "MuVirus/livesched@0.1.1",
   "MuVirus/ports@0.1.1",
   "MuVirus/protocol@0.1.1",
+  "MuVirus/session@0.1.1",
 }
