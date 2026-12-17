@@ -165,7 +165,13 @@ pub fn apply_event(state : ClientState, event : ServerEvent) -> Unit {
       result_ref~,
       plan_step_id~,
     ) => {
-      add_event_log(state, "task \{task_id} \{status}")
+      // A failure's reason travels in the text field; keep it in the event
+      // log so a dead task is diagnosable from the client side too.
+      if status == "failed" && text != "" {
+        add_event_log(state, "task \{task_id} \{status}: \{text}")
+      } else {
+        add_event_log(state, "task \{task_id} \{status}")
+      }
       upsert_task(
         state, task_id, status, step, text, goal_id, depends_on, blocked_by, result_ref,
         plan_step_id,

@@ -77,14 +77,26 @@ fn acp_config_for(
   agent_name : String,
   cwd : String,
   session_model? : String,
+  fallback_model? : String,
 ) -> @backend.AcpConfig? {
   let profile = match @backend.acp_profile_named(agent_name) {
     Some(profile) => profile
     None => return None
   }
+  // Precedence: the session's explicit choice, then the deployment override,
+  // then the catalog default. The agent CLI's own default is used only when
+  // the deployment declares none at all.
   let model_override = match session_model {
     Some(value) if value != "" => Some(value)
-    _ => env_override(loaded, "MAJIWARI_ACP_MODEL")
+    _ =>
+      match env_override(loaded, "MAJIWARI_ACP_MODEL") {
+        Some(value) if value != "" => Some(value)
+        _ =>
+          match fallback_model {
+            Some(value) if value != "" => Some(value)
+            _ => None
+          }
+      }
   }
   Some(
     @backend.AcpConfig::from_profile(
@@ -202,12 +214,78 @@ fn deficits_message(deficits : Array[@assembly.Deficit]) -> String {
 }
 
 ///|
+/// Collect the parts that keep a pipeline from assembling.
+fn assembly_deficits(
+  parts : Array[@ports.Capability],
+) -> Array[@assembly.Deficit] {
+  match @assembly.assemble(parts) {
+    @assembly.AssemblyOutcome::Unassemblable(deficits) => deficits
+    _ => []
+  }
+}
+
+///|
+/// Why the direct realtime pipeline cannot open, or `None` when it can.
+fn realtime_pipeline_error(
+  realtime_parts : Array[@ports.Capability],
+) -> String? {
+  match @assembly.assemble(realtime_parts) {
+    @assembly.AssemblyOutcome::Direct(_) => None
+    @assembly.AssemblyOutcome::Segmented(_) =>
+      Some("VOICE_PIPELINE=realtime requires a direct realtime model")
+    @assembly.AssemblyOutcome::Unassemblable(deficits) =>
+      Some("VOICE_PIPELINE=realtime: " + deficits_message(deficits))
+  }
+}
+
+///|
+/// Why the segmented pipeline cannot open, or `None` when it can. Includes the
+/// output form check the open path performs before connecting upstream.
+fn segmented_pipeline_error(
+  segmented_parts : Array[@ports.Capability],
+) -> String? {
+  match @assembly.assemble(segmented_parts) {
+    @assembly.AssemblyOutcome::Segmented(_) =>
+      match
+        validate_segmented_outputs([
+          @tts.dashscope_tts_capability(),
+          @outputs.text_output_capability(),
+        ]) {
+        Ok(_) => None
+        Err(message) => Some("VOICE_PIPELINE=segmented: " + message)
+      }
+    @assembly.AssemblyOutcome::Direct(_) =>
+      Some(
+        "VOICE_PIPELINE=segmented requires separate ASR, dialogue and TTS parts",
+      )
+    @assembly.AssemblyOutcome::Unassemblable(deficits) =>
+      Some("VOICE_PIPELINE=segmented: " + deficits_message(deficits))
+  }
+}
+
+///|
+/// Pipelines this deployment can actually open, in a stable order.
+fn available_voice_pipelines(
+  realtime_parts : Array[@ports.Capability],
+  segmented_parts : Array[@ports.Capability],
+) -> Array[String] {
+  let result : Array[String] = []
+  if realtime_pipeline_error(realtime_parts) is None {
+    result.push("realtime")
+  }
+  if segmented_pipeline_error(segmented_parts) is None {
+    result.push("segmented")
+  }
+  result
+}
+
+///|
 /// Choose the voice pipeline from capability declarations.
 ///
 /// `auto` prefers the segmented ASR -> text model -> TTS pipeline whenever
 /// its parts assemble and falls back to a direct realtime model otherwise.
-/// `realtime` and `segmented` force one path but still require that path to
-/// assemble on its own. The returned string is the resolved pipeline kind.
+/// `realtime` and `segmented` require that path to assemble on its own. The
+/// returned string is the resolved default pipeline kind.
 fn decide_voice_pipeline(
   mode : String,
   realtime_parts : Array[@ports.Capability],
@@ -215,42 +293,28 @@ fn decide_voice_pipeline(
 ) -> Result[String, String] {
   match mode {
     "realtime" =>
-      match @assembly.assemble(realtime_parts) {
-        @assembly.AssemblyOutcome::Direct(_) => Ok("realtime")
-        @assembly.AssemblyOutcome::Segmented(_) =>
-          Err("VOICE_PIPELINE=realtime requires a direct realtime model")
-        @assembly.AssemblyOutcome::Unassemblable(deficits) =>
-          Err("VOICE_PIPELINE=realtime: " + deficits_message(deficits))
+      match realtime_pipeline_error(realtime_parts) {
+        None => Ok("realtime")
+        Some(message) => Err(message)
       }
     "segmented" =>
-      match @assembly.assemble(segmented_parts) {
-        @assembly.AssemblyOutcome::Segmented(_) => Ok("segmented")
-        @assembly.AssemblyOutcome::Direct(_) =>
-          Err(
-            "VOICE_PIPELINE=segmented requires separate ASR, dialogue and TTS parts",
-          )
-        @assembly.AssemblyOutcome::Unassemblable(deficits) =>
-          Err("VOICE_PIPELINE=segmented: " + deficits_message(deficits))
+      match segmented_pipeline_error(segmented_parts) {
+        None => Ok("segmented")
+        Some(message) => Err(message)
       }
-    _ => {
-      let segmented_outcome = @assembly.assemble(segmented_parts)
-      match segmented_outcome {
-        @assembly.AssemblyOutcome::Segmented(_) => Ok("segmented")
-        _ => {
-          let realtime_outcome = @assembly.assemble(realtime_parts)
-          match realtime_outcome {
-            @assembly.AssemblyOutcome::Direct(_) => Ok("realtime")
-            _ => {
+    _ =>
+      match segmented_pipeline_error(segmented_parts) {
+        None => Ok("segmented")
+        Some(_) =>
+          match realtime_pipeline_error(realtime_parts) {
+            None => Ok("realtime")
+            Some(_) => {
               let deficits : Array[@assembly.Deficit] = []
-              for outcome in [segmented_outcome, realtime_outcome] {
-                match outcome {
-                  @assembly.AssemblyOutcome::Unassemblable(missing) =>
-                    for deficit in missing {
-                      if !deficits.contains(deficit) {
-                        deficits.push(deficit)
-                      }
-                    }
-                  _ => ()
+              for parts in [segmented_parts, realtime_parts] {
+                for deficit in assembly_deficits(parts) {
+                  if !deficits.contains(deficit) {
+                    deficits.push(deficit)
+                  }
                 }
               }
               Err(
@@ -259,10 +323,49 @@ fn decide_voice_pipeline(
               )
             }
           }
-        }
       }
-    }
   }
+}
+
+///|
+/// Resolve the pipeline for one session. An explicit per-session value wins
+/// over the deployment default, but an unavailable pipeline is an error and
+/// never silently falls back.
+fn select_session_pipeline(
+  requested : String,
+  default_pipeline : String,
+  pipeline_error : String?,
+  available : Array[String],
+  realtime_error : String?,
+  segmented_error : String?,
+) -> Result[String, String] {
+  let target = if requested == "" { default_pipeline } else { requested }
+  if target != "realtime" && target != "segmented" {
+    let message = match pipeline_error {
+      Some(message) => message
+      None =>
+        "voice pipeline " +
+        target +
+        " is not available; choose one of the pipelines from GET /api/health"
+    }
+    return Err(message)
+  }
+  if available.contains(target) {
+    return Ok(target)
+  }
+  let detail = match target {
+    "realtime" =>
+      match realtime_error {
+        Some(message) => message
+        None => "realtime voice pipeline is not available"
+      }
+    _ =>
+      match segmented_error {
+        Some(message) => message
+        None => "segmented voice pipeline is not available"
+      }
+  }
+  Err(detail)
 }
 
 ///|
@@ -370,6 +473,34 @@ fn tts_provider_failure(error : @tts.TtsError) -> @ports.ProviderFailure {
 }
 
 ///|
+/// Read the text-model config. `LLM_*` wins per key; a missing key falls back
+/// to the equivalent `OPENROUTER_*` key, so an existing config does not need
+/// manual duplication.
+fn resolve_llm_config(
+  loaded : @config.LoadedConfig,
+) -> (String, String, String) {
+  (
+    loaded.get_or("LLM_BASE_URL", loaded.get_or("OPENROUTER_BASE_URL", "")),
+    loaded.get_or("LLM_MODEL", loaded.get_or("OPENROUTER_MODEL", "")),
+    loaded.get_or("LLM_API_KEY", loaded.get_or("OPENROUTER_API_KEY", "")),
+  )
+}
+
+///|
+/// Parse a comma-separated model list: trim each entry, drop empties, keep
+/// the first occurrence of each id.
+fn parse_model_list(text : String) -> Array[String] {
+  let models : Array[String] = []
+  for part in text.split(",") {
+    let model = part.trim().to_owned()
+    if model != "" && !models.contains(model) {
+      models.push(model)
+    }
+  }
+  models
+}
+
+///|
 /// Client-facing model catalogue. Only tool-capable profiles are advertised;
 /// the process default is published separately with its `supportsTools` flag
 /// so an explicitly configured tool-less model stays usable in pure voice mode.
@@ -377,6 +508,12 @@ fn selection_catalog(
   model : String,
   voice : String,
   pipeline_supports_tools~ : Bool = false,
+  voice_pipeline~ : String = "",
+  voice_pipelines~ : Array[String] = [],
+  asr_model~ : String = "",
+  tts_model~ : String = "",
+  tts_voice~ : String = "",
+  extra_tts_models~ : Array[String] = [],
 ) -> @gateway.SelectionCatalog {
   let realtime_models : Array[@gateway.RealtimeModelEntry] = []
   for profile in @realtime.dashscope_model_profiles() {
@@ -389,14 +526,40 @@ fn selection_catalog(
     }
   }
   let profile = @realtime.resolve_model_profile(model)
+  // The process defaults and the non-realtime HTTP model list double as the
+  // segmented suggestion lists: the lists are suggestions, not whitelists —
+  // a client may send any charset-safe id and the provider reports an
+  // unknown one.
+  let tts_models : Array[String] = if tts_model == "" {
+    []
+  } else {
+    [tts_model]
+  }
+  for extra in extra_tts_models {
+    if !tts_models.contains(extra) {
+      tts_models.push(extra)
+    }
+  }
+  let acp_models = ["opencode/deepseek-v4.1-flash-free"]
   @gateway.SelectionCatalog::new(
     realtime_models~,
-    // Verified in docs/decisions/0007-acp-client-fork.md; a suggestion only.
-    acp_models=["opencode/deepseek-v4.1-flash-free"],
+    // Verified in docs/decisions/0007-acp-client-fork.md; the first entry is
+    // also the deployment default, so a session that selects nothing never
+    // falls back to the agent CLI's own (often rate-limited) default model.
+    acp_models~,
+    default_acp_model=acp_models[0],
     default_model=model,
     default_voice=voice,
     default_supports_tools=profile.supports_tools,
     pipeline_supports_tools~,
+    voice_pipeline~,
+    voice_pipelines~,
+    asr_models=if asr_model == "" { [] } else { [asr_model] },
+    tts_models~,
+    tts_voices=if tts_voice == "" { [] } else { [tts_voice] },
+    default_asr_model=asr_model,
+    default_tts_model=tts_model,
+    default_tts_voice=tts_voice,
   )
 }
 
@@ -447,9 +610,15 @@ async fn main {
   let tts_endpoint = loaded.get_or("TTS_ENDPOINT", @tts.dashscope_tts_endpoint)
   let tts_model = loaded.get_or("TTS_MODEL", @tts.dashscope_tts_model)
   let tts_voice = loaded.get_or("TTS_VOICE", @tts.tts_default_voice)
-  let llm_base_url = loaded.get_or("LLM_BASE_URL", "")
-  let llm_model = loaded.get_or("LLM_MODEL", "")
-  let llm_api_key = loaded.get_or("LLM_API_KEY", "")
+  // Non-realtime TTS models the segmented pipeline serves over the HTTP
+  // adapter instead of the realtime WebSocket one. Dispatch is explicit: a
+  // model id in this list opens the HTTP adapter; every other id keeps the
+  // realtime adapter.
+  let http_tts_models = parse_model_list(loaded.get_or("TTS_HTTP_MODELS", ""))
+  let http_tts_endpoint = loaded.get_or(
+    "TTS_HTTP_ENDPOINT", @tts.dashscope_http_tts_endpoint,
+  )
+  let (llm_base_url, llm_model, llm_api_key) = resolve_llm_config(loaded)
   let pipeline_mode = match
     resolve_voice_pipeline(env_override(loaded, "VOICE_PIPELINE")) {
     Ok(kind) => kind
@@ -481,6 +650,11 @@ async fn main {
       (pipeline_mode, Some(message))
     }
   }
+  let available_pipelines = available_voice_pipelines(
+    realtime_parts, segmented_parts,
+  )
+  let realtime_pipeline_message = realtime_pipeline_error(realtime_parts)
+  let segmented_pipeline_message = segmented_pipeline_error(segmented_parts)
   let bind = loaded.get_or("MAJIWARI_BIND", "127.0.0.1:8787")
   let _ = @socket.Addr::parse(bind) catch {
     _ => {
@@ -540,6 +714,22 @@ async fn main {
         }
       }
     None => @gateway.default_max_running_tasks
+  }
+  let task_silence_ms = match loaded.get("MAJIWARI_TASK_SILENCE_MS") {
+    // 0 explicitly disables the bound.
+    Some("0") => 0
+    Some(text) =>
+      match @config.parse_positive_int(text) {
+        Some(value) => value
+        None => {
+          println(
+            "[gateway] MAJIWARI_TASK_SILENCE_MS must be a non-negative integer, got " +
+            text,
+          )
+          return
+        }
+      }
+    None => @gateway.default_task_silence_ms
   }
   let progress_announce_ms = match
     loaded.get("MAJIWARI_TASK_PROGRESS_SECONDS") {
@@ -663,7 +853,19 @@ async fn main {
   let selections = selection_catalog(
     config.model,
     config.voice,
-    pipeline_supports_tools=voice_pipeline == "segmented",
+    pipeline_supports_tools=voice_pipeline == "segmented" &&
+      pipeline_error is None,
+    voice_pipeline=if pipeline_error is None &&
+      (voice_pipeline == "segmented" || voice_pipeline == "realtime") {
+      voice_pipeline
+    } else {
+      ""
+    },
+    voice_pipelines=available_pipelines,
+    asr_model~,
+    tts_model~,
+    tts_voice~,
+    extra_tts_models=http_tts_models,
   )
   println("[gateway] pipeline=" + voice_pipeline)
   println("[gateway] model=" + config.model)
@@ -677,6 +879,21 @@ async fn main {
       " LLM model=" +
       (if llm_model == "" { "unset" } else { llm_model }),
     )
+    if !http_tts_models.is_empty() {
+      let mut listed = ""
+      for id in http_tts_models {
+        if listed != "" {
+          listed = listed + ","
+        }
+        listed = listed + id
+      }
+      println(
+        "[gateway] segmented http tts models=" +
+        listed +
+        " endpoint=" +
+        http_tts_endpoint,
+      )
+    }
   }
   if voice_pipeline != "segmented" &&
     !@realtime.resolve_model_profile(config.model).supports_tools {
@@ -716,23 +933,40 @@ async fn main {
     }) +
     (if auth_token == "" { " auth=off" } else { " auth=on" }),
   )
+  println(
+    "[gateway] acp model=" +
+    (match env_override(loaded, "MAJIWARI_ACP_MODEL") {
+      Some(value) if value != "" => value
+      _ => selections.default_acp_model
+    }) +
+    " task silence=" +
+    (if task_silence_ms == 0 {
+      "off"
+    } else {
+      (task_silence_ms / 1000).to_string() + "s"
+    }),
+  )
   let open_provider : @gateway.ProviderFactory = async fn(
     session_id,
     tools,
-    model,
-    voice,
+    selection,
     session_instructions,
+    requested_pipeline,
   ) {
-    match pipeline_error {
-      Some(message) =>
+    let chosen_pipeline = match
+      select_session_pipeline(
+        requested_pipeline, voice_pipeline, pipeline_error, available_pipelines,
+        realtime_pipeline_message, segmented_pipeline_message,
+      ) {
+      Ok(kind) => kind
+      Err(message) =>
         return Err(@ports.ProviderFailure::{
           code: @protocol.ErrorCode::ProviderUnavailable,
           message,
           retryable: false,
         })
-      None => ()
     }
-    if voice_pipeline == "segmented" {
+    if chosen_pipeline == "segmented" {
       let output_parts : Array[@ports.Capability] = [
         @tts.dashscope_tts_capability(),
         @outputs.text_output_capability(),
@@ -747,27 +981,59 @@ async fn main {
           })
       }
       // Key and endpoints stay process-wide; the typed text pipeline ignores
-      // the realtime model/voice overrides and uses its own ASR/TTS/LLM config.
+      // the realtime model/voice overrides and uses its own ASR/TTS/LLM
+      // config. A per-session override replaces the process default; an
+      // empty override keeps it.
+      let session_asr_model = if selection.asr_model != "" {
+        selection.asr_model
+      } else {
+        asr_model
+      }
+      let session_tts_model = if selection.tts_model != "" {
+        selection.tts_model
+      } else {
+        tts_model
+      }
+      let session_tts_voice = if selection.tts_voice != "" {
+        selection.tts_voice
+      } else {
+        tts_voice
+      }
       let asr = @asr.DashScopeAsr::open(
         @asr.AsrConfig::new(
           api_key=config.api_key,
           endpoint=asr_endpoint,
-          model=asr_model,
+          model=session_asr_model,
         ),
       ) catch {
         error => return Err(asr_provider_failure(error))
       }
-      let tts = @tts.DashScopeTts::open(
-        @tts.TtsConfig::new(
-          api_key=config.api_key,
-          endpoint=tts_endpoint,
-          model=tts_model,
-          voice=tts_voice,
-        ),
-      ) catch {
-        error => {
-          asr.close()
-          return Err(tts_provider_failure(error))
+      // A model id listed in `TTS_HTTP_MODELS` opens the non-realtime HTTP
+      // adapter; everything else keeps the realtime WebSocket adapter. Both
+      // implement the same port and the same capability shape.
+      let tts : &@ports.TtsPort = if http_tts_models.contains(session_tts_model) {
+        @tts.DashScopeHttpTts::new(
+          @tts.HttpTtsConfig::new(
+            api_key=config.api_key,
+            endpoint=http_tts_endpoint,
+            model=session_tts_model,
+            voice=session_tts_voice,
+          ),
+        )
+        as &@ports.TtsPort
+      } else {
+        @tts.DashScopeTts::open(
+          @tts.TtsConfig::new(
+            api_key=config.api_key,
+            endpoint=tts_endpoint,
+            model=session_tts_model,
+            voice=session_tts_voice,
+          ),
+        ) catch {
+          error => {
+            asr.close()
+            return Err(tts_provider_failure(error))
+          }
         }
       }
       let llm = @llm.ChatClient::new(
@@ -792,14 +1058,14 @@ async fn main {
     // support and worded by the application layer, so it arrives ready to use.
     let session_config = @realtime.ProviderConfig::{
       api_key: config.api_key,
-      model: if model != "" {
-        model
+      model: if selection.realtime_model != "" {
+        selection.realtime_model
       } else {
         config.model
       },
       endpoint: config.endpoint,
-      voice: if voice != "" {
-        voice
+      voice: if selection.realtime_voice != "" {
+        selection.realtime_voice
       } else {
         config.voice
       },
@@ -844,7 +1110,13 @@ async fn main {
       let name = if agent_id == "" { agent_name } else { agent_id }
       let cwd = if workspace != "" { workspace } else { acp_cwd }
       let session_config = match
-        acp_config_for(loaded, name, cwd, session_model=acp_model) {
+        acp_config_for(
+          loaded,
+          name,
+          cwd,
+          session_model=acp_model,
+          fallback_model=selections.default_acp_model,
+        ) {
         Some(config) => config
         None =>
           return Err(@ports.ProviderFailure::{
@@ -897,6 +1169,7 @@ async fn main {
     max_tasks_per_session~,
     max_running_tasks~,
     progress_announce_ms~,
+    task_silence_ms~,
     auth_token~,
     workspaces~,
     backends~,

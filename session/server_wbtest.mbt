@@ -793,8 +793,7 @@ async test "provider_pump feeds transcripts through livesched and forwards them 
     }
     None => fail("the transcript must reach the semantic entry")
   }
-  // The northbound events keep the existing shape produced by the
-  // presentation mapping (which defaults role to "assistant").
+  // The northbound events keep their existing shape and the user role.
   let first = outbound.try_get() catch { _ => None }
   assert_eq(
     first,
@@ -802,7 +801,7 @@ async test "provider_pump feeds transcripts through livesched and forwards them 
       Some(
         @protocol.ServerEvent::TranscriptPartial(
           session_id="s-1",
-          role="assistant",
+          role="user",
           text="你好",
         ),
       ),
@@ -815,7 +814,7 @@ async test "provider_pump feeds transcripts through livesched and forwards them 
       Some(
         @protocol.ServerEvent::TranscriptFinal(
           session_id="s-1",
-          role="assistant",
+          role="user",
           text="你好世界",
         ),
       ),

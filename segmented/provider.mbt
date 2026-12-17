@@ -62,8 +62,6 @@ pub struct SegmentedProvider {
   asr_epoch : Ref[Int64]
   active_stream : Ref[&@ports.LlmStreamPort?]
   current_stream_id : Ref[String]
-  /// Number of TTS responses committed but not yet completed.
-  pending_tts : Ref[Int32]
   /// Tool call id -> name for building `ToolResult` turns.
   tool_call_names : Ref[Map[String, String]]
   /// Calls of the current assistant tool-call turn waiting for a result.
@@ -114,7 +112,6 @@ pub fn SegmentedProvider::new(
     asr_epoch: Ref(0L),
     active_stream: Ref(None),
     current_stream_id: Ref(""),
-    pending_tts: Ref(0),
     tool_call_names: Ref(Map([])),
     pending_tool_calls: Ref(Map([])),
     turn_seq: Ref(0L),
@@ -324,13 +321,21 @@ pub async fn SegmentedProvider::send_tool_result(
     Some(value) => value
     None => ""
   }
+  // A result whose turn was already cancelled (an interrupt or a server VAD
+  // barge-in cleared the pending set) is recorded for history but must not
+  // start a reply: the user talked over that turn, and continuing it would
+  // speak a stale confirmation. It also must never keep the pending set
+  // non-empty, or every later tool call would stop continuing the turn.
+  let was_pending = self.pending_tool_calls.val.contains(call_id)
   self.turns.val.push(
     @ports.LlmTurn::ToolResult(call_id~, name~, content=output),
   )
-  self.pending_tool_calls.val.remove(call_id)
+  if was_pending {
+    self.pending_tool_calls.val.remove(call_id)
+  }
   // With several calls in one assistant turn, wait until every call has a
   // result before asking the model to continue.
-  if continue_turn && self.pending_tool_calls.val.is_empty() {
+  if continue_turn && was_pending && self.pending_tool_calls.val.is_empty() {
     let gen = self.generation.val
     self.turn_requests.put(
       Some(TurnRequest::{
@@ -371,8 +376,7 @@ pub async fn SegmentedProvider::close(self : SegmentedProvider) -> Unit {
     return
   }
   self.closed.val = true
-  self.generation.val = self.generation.val + 1
-  // Cancel the pump tasks first and wait for them to unwind while the
+  self.generation.val = self.generation.val + 1 // Cancel the pump tasks first and wait for them to unwind while the
   // upstream sockets are still open: a blocking receive can otherwise be
   // stranded when another task closes the socket underneath it.
   let pumps : Array[@async.Task[Unit]] = []
@@ -406,7 +410,6 @@ pub async fn SegmentedProvider::close(self : SegmentedProvider) -> Unit {
     }
   }
   self.cancel_stream_locked()
-  self.pending_tts.val = 0
   self.current_stream_id.val = ""
   let tts_part = self.tts_part
   let tts_port : &@ports.OutputPort = tts_part as &@ports.OutputPort
@@ -510,8 +513,7 @@ async fn SegmentedProvider::asr_loop(self : SegmentedProvider) -> Unit {
 
 ///|
 /// Read TTS output events and route them through the presenter. Reading the
-/// blocking port happens outside the lock; routing and state changes happen
-/// inside it.
+/// blocking port happens outside the lock; routing happens inside it.
 async fn SegmentedProvider::tts_loop(self : SegmentedProvider) -> Unit {
   let tts_part = self.tts_part
   let port : &@ports.OutputPort = tts_part as &@ports.OutputPort
@@ -529,14 +531,6 @@ async fn SegmentedProvider::tts_loop(self : SegmentedProvider) -> Unit {
             // Late audio from a stream that was interrupted or superseded.
             ()
           } else {
-            match event {
-              @ports.OutputEvent::Done(..) =>
-                if self.pending_tts.val > 0 {
-                  self.pending_tts.val = self.pending_tts.val - 1
-                }
-              @ports.OutputEvent::Failed(..) => self.pending_tts.val = 0
-              _ => ()
-            }
             for mapped in self.presenter.route_event(event) {
               self.emit(mapped)
             }
@@ -615,7 +609,7 @@ fn SegmentedProvider::is_assistant_active_locked(
   self : SegmentedProvider,
 ) -> Bool {
   self.active_stream.val is Some(_) ||
-  self.pending_tts.val > 0 ||
+  self.tts_part.pending() > 0 ||
   self.presenter.active_stream() is Some(_)
 }
 
@@ -650,15 +644,32 @@ async fn SegmentedProvider::barge_in_locked(
   self.cancel_stream_locked()
   // Drop output events of the cancelled reply that the consumer has not read
   // yet; only the new confirmation (when emitted) and later events follow.
+  //
+  // A queued `ToolCall` is not stale output: the session must still answer it,
+  // or the accepted task never starts and the gateway's history diverges from
+  // the model's. Keep those in order ahead of the new confirmation.
+  let kept : Array[@ports.RealtimeEvent] = []
   for ;; {
     let item = self.events.try_get() catch { _ => break }
     match item {
-      Some(_) => ()
+      Some(Some(event)) =>
+        match event {
+          @ports.RealtimeEvent::ToolCall(..) => kept.push(event)
+          _ => ()
+        }
+      Some(None) => ()
       None => break
     }
   }
+  // Calls of the cancelled turn will never be continued by the model: the
+  // interrupt ended that turn. A late result is still recorded, but the empty
+  // set is what keeps a later call able to continue its own turn.
+  self.pending_tool_calls.val = Map([])
+  self.tool_call_names.val = Map([])
+  for event in kept {
+    self.events.put(Some(event))
+  }
   let clears = self.presenter.interrupt(self.parts(), reason)
-  self.pending_tts.val = 0
   self.current_stream_id.val = ""
   if emit_clear {
     for event in clears {

@@ -111,12 +111,12 @@ async test "presenter fans content out to TTS and text parts" {
   let text_port : &@ports.OutputPort = text_part as &@ports.OutputPort
   let parts : Array[&@ports.OutputPort] = [tts_port, text_port]
   let presenter = @presentation.OutputPresenter::new("s-1")
-  match presenter.present(parts, test_text_content("reply-1", "你好")) {
+  match presenter.present(parts, test_text_content("reply-1", "你好。")) {
     @presentation.OutputAdmission::Started(stream_id~, ..) =>
       assert_eq(stream_id, "reply-1")
     _ => fail("the content should start on both parts")
   }
-  assert_eq(fake.sent.val, ["你好"])
+  assert_eq(fake.sent.val, ["你好。"])
   assert_eq(fake.commits.val, 1)
 
   let tts_events : Array[@ports.OutputEvent] = []
@@ -151,12 +151,12 @@ async test "presenter fans content out to TTS and text parts" {
       stream_id="reply-1",
       turn_id="turn-1",
       sequence=0,
-      delta=@ports.OutputDelta::Text(text="你好"),
+      delta=@ports.OutputDelta::Text(text="你好。"),
     ),
     @ports.OutputEvent::Done(
       stream_id="reply-1",
       turn_id="turn-1",
-      final_text=Some("你好"),
+      final_text=Some("你好。"),
     ),
   ])
 
@@ -182,12 +182,12 @@ async test "presenter fans content out to TTS and text parts" {
     @protocol.ServerEvent::TranscriptPartial(
       session_id="s-1",
       role="assistant",
-      text="你好",
+      text="你好。",
     ),
     @protocol.ServerEvent::TranscriptFinal(
       session_id="s-1",
       role="assistant",
-      text="你好",
+      text="你好。",
     ),
   ])
 }
@@ -240,7 +240,7 @@ async test "fan-out keeps one active source and interrupt clears both parts" {
   let text_port : &@ports.OutputPort = text_part as &@ports.OutputPort
   let parts : Array[&@ports.OutputPort] = [tts_port, text_port]
   let presenter = @presentation.OutputPresenter::new("s-1")
-  match presenter.present(parts, test_text_content("stream-a", "你好")) {
+  match presenter.present(parts, test_text_content("stream-a", "你好。")) {
     @presentation.OutputAdmission::Started(stream_id~, ..) =>
       assert_eq(stream_id, "stream-a")
     _ => fail("the first content should start")
@@ -278,7 +278,7 @@ async test "fan-out keeps one active source and interrupt clears both parts" {
       assert_eq(active_stream_id, "stream-a")
     _ => fail("a lower-priority stream should be blocked")
   }
-  assert_eq(fake.sent.val, ["你好"])
+  assert_eq(fake.sent.val, ["你好。"])
   assert_eq(fake.commits.val, 1)
 
   assert_eq(presenter.interrupt(parts, "user_interrupt"), [

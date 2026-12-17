@@ -304,6 +304,72 @@ async test "builtin realtime output round-trips every forwarded event shape" {
 }
 
 ///|
+/// User transcripts are input-side semantics. They pass through unchanged
+/// with role `user` and do not arbitrate or end the assistant output stream.
+async test "builtin realtime output passes user transcripts through with their role" {
+  let provider = NullProvider::new()
+  let adapter = @presentation.BuiltinRealtimeOutput::new(
+    provider as &@ports.RealtimeProvider,
+  )
+  let presenter = @presentation.OutputPresenter::new("s-1")
+  adapter.feed_forward(
+    @protocol.ServerEvent::AudioDelta(
+      session_id="s-1",
+      data="AAAA",
+      format="pcm16",
+      sample_rate=24000,
+      channels=1,
+    ),
+  )
+  adapter.feed_forward(
+    @protocol.ServerEvent::TranscriptPartial(
+      session_id="s-1",
+      role="user",
+      text="你",
+    ),
+  )
+  adapter.feed_forward(
+    @protocol.ServerEvent::TranscriptFinal(
+      session_id="s-1",
+      role="user",
+      text="你好",
+    ),
+  )
+  adapter.feed_forward(
+    @protocol.ServerEvent::TranscriptPartial(
+      session_id="s-1",
+      role="assistant",
+      text="在",
+    ),
+  )
+  let mapped = presenter.drain_adapter(adapter)
+  assert_eq(mapped, [
+    @protocol.ServerEvent::AudioDelta(
+      session_id="s-1",
+      data="AAAA",
+      format="pcm16",
+      sample_rate=24000,
+      channels=1,
+    ),
+    @protocol.ServerEvent::TranscriptPartial(
+      session_id="s-1",
+      role="user",
+      text="你",
+    ),
+    @protocol.ServerEvent::TranscriptFinal(
+      session_id="s-1",
+      role="user",
+      text="你好",
+    ),
+    @protocol.ServerEvent::TranscriptPartial(
+      session_id="s-1",
+      role="assistant",
+      text="在",
+    ),
+  ])
+}
+
+///|
 /// Only one source may be on the air: output from another stream is dropped
 /// until the active stream reaches a terminal event.
 test "presenter keeps a single active output source" {

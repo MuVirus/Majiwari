@@ -225,6 +225,10 @@ pub fn encode_client_event(event : ClientEvent) -> Json {
       realtime_model~,
       realtime_voice~,
       acp_model~,
+      voice_pipeline~,
+      asr_model~,
+      tts_model~,
+      tts_voice~,
     ) => {
       let fields = [
         ("type", Json::string("session.hello")),
@@ -238,6 +242,10 @@ pub fn encode_client_event(event : ClientEvent) -> Json {
       add_optional_string(fields, "realtimeModel", realtime_model)
       add_optional_string(fields, "realtimeVoice", realtime_voice)
       add_optional_string(fields, "acpModel", acp_model)
+      add_optional_string(fields, "voicePipeline", voice_pipeline)
+      add_optional_string(fields, "asrModel", asr_model)
+      add_optional_string(fields, "ttsModel", tts_model)
+      add_optional_string(fields, "ttsVoice", tts_voice)
       make_object(fields)
     }
     AudioAppend(data~, format~, sample_rate~, channels~) =>
@@ -298,6 +306,10 @@ pub fn decode_client_event(input : String) -> ClientEvent? raise ProtocolError {
           realtime_model=optional_string_opt(map, "realtimeModel"),
           realtime_voice=optional_string_opt(map, "realtimeVoice"),
           acp_model=optional_string_opt(map, "acpModel"),
+          voice_pipeline=optional_string_opt(map, "voicePipeline"),
+          asr_model=optional_string_opt(map, "asrModel"),
+          tts_model=optional_string_opt(map, "ttsModel"),
+          tts_voice=optional_string_opt(map, "ttsVoice"),
         ),
       )
     }

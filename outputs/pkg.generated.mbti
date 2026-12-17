@@ -38,9 +38,13 @@ pub struct TtsOutputPart {
   stream_id : @ref.Ref[String]
   turn_id : @ref.Ref[String]
   sequence : @ref.Ref[Int32]
+  buffered : @ref.Ref[String]
+  pending : @ref.Ref[Int32]
   closed : @ref.Ref[Bool]
 }
+pub async fn TtsOutputPart::flush(Self, String) -> Unit
 pub fn TtsOutputPart::new(&@ports.TtsPort) -> Self
+pub fn TtsOutputPart::pending(Self) -> Int32
 pub impl @ports.OutputPort for TtsOutputPart
 
 // Type aliases

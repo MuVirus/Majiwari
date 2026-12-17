@@ -524,6 +524,7 @@ fn test_scheduler(
   task_capacity : Int32,
   can_ask : Bool,
   expose_goals~ : Bool = true,
+  task_silence_ms~ : Int32 = default_task_silence_ms,
 ) -> Scheduler {
   let profile = TestProfile::new()
   Scheduler::new(
@@ -532,6 +533,7 @@ fn test_scheduler(
     can_ask,
     profile as &@ports.ApplicationProfile,
     expose_goals~,
+    task_silence_ms~,
   )
 }
 

@@ -4,7 +4,7 @@
 /// While 0.x: patch is an internal fix with no wire change; minor is any
 /// client-visible change, including breaking removals (migration documented in
 /// `docs/contract/`); major is reserved for a stable 1.0.
-pub let protocol_version : String = "0.10.0"
+pub let protocol_version : String = "0.14.0"
 
 ///|
 /// Capability IDs are the only stable feature check for clients.
@@ -72,12 +72,28 @@ pub let capability_agent_select : String = "realtime.agent-select"
 pub let capability_model_select : String = "realtime.model-select"
 
 ///|
+/// The client may select the voice pipeline per session in `session.hello`.
+/// Values are only honored when this capability is declared; an omitted value
+/// keeps the deployment default. The available pipelines come from
+/// `GET /api/health`'s `voicePipelines`.
+pub let capability_pipeline_select : String = "realtime.pipeline-select"
+
+///|
+/// The client may select the segmented pipeline's ASR model, TTS model, and
+/// TTS voice per session in `session.hello` (`asrModel` / `ttsModel` /
+/// `ttsVoice`). Values are only honored when this capability is declared;
+/// omitted or empty values keep the process defaults. Suggestions and the
+/// process defaults come from `GET /api/health`.
+pub let capability_segmented_select : String = "realtime.segmented-select"
+
+///|
 pub fn all_capabilities() -> Array[String] {
   [
     capability_session, capability_audio_in, capability_audio_out, capability_text_in,
     capability_interrupt, capability_playback_clear, capability_task, capability_task_graph,
     capability_plan_graph, capability_permission, capability_workspace, capability_backend,
-    capability_agent_select, capability_model_select,
+    capability_agent_select, capability_model_select, capability_pipeline_select,
+    capability_segmented_select,
   ]
 }
 
@@ -167,6 +183,13 @@ pub(all) enum ClientEvent {
   /// `realtime_model` / `realtime_voice` / `acp_model` are optional per-session
   /// overrides. A missing or empty value asks for the process default. They are
   /// honored only when `realtime.model-select` is declared.
+  /// `voice_pipeline` selects the voice pipeline for this session; a missing or
+  /// empty value asks for the deployment default. It is honored only when
+  /// `realtime.pipeline-select` is declared.
+  /// `asr_model` / `tts_model` / `tts_voice` are optional per-session overrides
+  /// for the segmented pipeline. A missing or empty value asks for the process
+  /// default. They are honored only when `realtime.segmented-select` is
+  /// declared and ignored by the realtime pipeline.
   Hello(
     request_id~ : String,
     protocol_version~ : String,
@@ -177,6 +200,10 @@ pub(all) enum ClientEvent {
     realtime_model~ : String?,
     realtime_voice~ : String?,
     acp_model~ : String?,
+    voice_pipeline~ : String?,
+    asr_model~ : String?,
+    tts_model~ : String?,
+    tts_voice~ : String?,
   )
   AudioAppend(
     data~ : String,

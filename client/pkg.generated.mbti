@@ -23,7 +23,7 @@ pub fn decode_server_event(String) -> ServerEvent
 
 pub fn encode_audio_append(data~ : String, sample_rate~ : Int32, channels~ : Int32) -> @json.Json
 
-pub fn encode_hello(request_id~ : String, capabilities~ : Array[String], backend~ : String, workspace~ : String, agent~ : String?, realtime_model? : String?, realtime_voice? : String?, acp_model? : String?) -> @json.Json
+pub fn encode_hello(request_id~ : String, capabilities~ : Array[String], backend~ : String, workspace~ : String, agent~ : String?, realtime_model? : String?, realtime_voice? : String?, acp_model? : String?, voice_pipeline? : String?, asr_model? : String?, tts_model? : String?, tts_voice? : String?) -> @json.Json
 
 pub fn encode_interrupt() -> @json.Json
 
@@ -69,6 +69,10 @@ pub(all) struct ClientState {
   mut realtime_model : String
   mut realtime_voice : String
   mut acp_model : String
+  mut voice_pipeline : String
+  mut asr_model : String
+  mut tts_model : String
+  mut tts_voice : String
   mut tasks : Array[TaskEntry]
   mut goals : Array[GoalEntry]
   mut transcript : Array[TranscriptEntry]

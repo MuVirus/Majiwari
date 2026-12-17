@@ -27,6 +27,10 @@ pub fn encode_hello(
   realtime_model~ : String? = None,
   realtime_voice~ : String? = None,
   acp_model~ : String? = None,
+  voice_pipeline~ : String? = None,
+  asr_model~ : String? = None,
+  tts_model~ : String? = None,
+  tts_voice~ : String? = None,
 ) -> Json {
   // A gateway that does not advertise `realtime.model-select` must receive the
   // exact hello it used to get, even if the shell kept a value on screen.
@@ -34,6 +38,23 @@ pub fn encode_hello(
   let model = if supported { realtime_model } else { None }
   let voice = if supported { realtime_voice } else { None }
   let acp = if supported { acp_model } else { None }
+  // Pipeline selection has its own capability: an older gateway keeps its
+  // deployment default even when the shell has a pipeline on screen.
+  let pipeline = if capabilities.contains(@protocol.capability_pipeline_select) {
+    voice_pipeline
+  } else {
+    None
+  }
+  // Segmented-pipeline selections have their own capability too: an older
+  // gateway keeps the process defaults even when the shell has values on
+  // screen.
+  let segmented = if capabilities.contains(
+      @protocol.capability_segmented_select,
+    ) {
+    (asr_model, tts_model, tts_voice)
+  } else {
+    (None, None, None)
+  }
   let encoded = @protocol.encode_client_event(
     @protocol.ClientEvent::Hello(
       request_id~,
@@ -45,6 +66,10 @@ pub fn encode_hello(
       realtime_model=model,
       realtime_voice=voice,
       acp_model=acp,
+      voice_pipeline=pipeline,
+      asr_model=segmented.0,
+      tts_model=segmented.1,
+      tts_voice=segmented.2,
     ),
   )
   match (encoded, agent) {

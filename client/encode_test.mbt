@@ -88,6 +88,37 @@ test "hello drops model selections when the capability is absent" {
 }
 
 ///|
+test "hello includes the pipeline selection only with the capability" {
+  let supported = [@protocol.capability_pipeline_select]
+  let wire = @client.encode_hello(
+    request_id="c-3",
+    capabilities=supported,
+    backend="acp",
+    workspace="",
+    agent=None,
+    voice_pipeline=Some("segmented"),
+  ).stringify()
+  assert_true(wire.contains("\"voicePipeline\":\"segmented\""))
+  let unsupported = @client.encode_hello(
+    request_id="c-3",
+    capabilities=[],
+    backend="acp",
+    workspace="",
+    agent=None,
+    voice_pipeline=Some("segmented"),
+  ).stringify()
+  assert_false(unsupported.contains("voicePipeline"))
+  let omitted = @client.encode_hello(
+    request_id="c-3",
+    capabilities=supported,
+    backend="acp",
+    workspace="",
+    agent=None,
+  ).stringify()
+  assert_false(omitted.contains("voicePipeline"))
+}
+
+///|
 test "hello omits model selections when no values are selected" {
   let wire = @client.encode_hello(
     request_id="c-2",
@@ -99,6 +130,47 @@ test "hello omits model selections when no values are selected" {
   assert_false(wire.contains("realtimeModel"))
   assert_false(wire.contains("realtimeVoice"))
   assert_false(wire.contains("acpModel"))
+}
+
+///|
+test "hello includes segmented selections only when the capability is present" {
+  let supported = [@protocol.capability_segmented_select]
+  let wire = @client.encode_hello(
+    request_id="c-4",
+    capabilities=supported,
+    backend="acp",
+    workspace="",
+    agent=None,
+    asr_model=Some("qwen3-asr-flash-realtime"),
+    tts_model=Some("qwen3-tts-flash-realtime"),
+    tts_voice=Some("Cherry"),
+  ).stringify()
+  assert_true(wire.contains("\"asrModel\":\"qwen3-asr-flash-realtime\""))
+  assert_true(wire.contains("\"ttsModel\":\"qwen3-tts-flash-realtime\""))
+  assert_true(wire.contains("\"ttsVoice\":\"Cherry\""))
+  let unsupported = @client.encode_hello(
+    request_id="c-4",
+    capabilities=[],
+    backend="acp",
+    workspace="",
+    agent=None,
+    asr_model=Some("qwen3-asr-flash-realtime"),
+    tts_model=Some("qwen3-tts-flash-realtime"),
+    tts_voice=Some("Cherry"),
+  ).stringify()
+  assert_false(unsupported.contains("asrModel"))
+  assert_false(unsupported.contains("ttsModel"))
+  assert_false(unsupported.contains("ttsVoice"))
+  let omitted = @client.encode_hello(
+    request_id="c-4",
+    capabilities=supported,
+    backend="acp",
+    workspace="",
+    agent=None,
+  ).stringify()
+  assert_false(omitted.contains("asrModel"))
+  assert_false(omitted.contains("ttsModel"))
+  assert_false(omitted.contains("ttsVoice"))
 }
 
 ///|

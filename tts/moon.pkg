@@ -1,5 +1,6 @@
 import {
   "moonbitlang/core/async",
+  "moonbitlang/core/async/aqueue",
   "moonbitlang/core/async/http",
   "moonbitlang/core/async/io",
   "moonbitlang/core/async/websocket",
@@ -11,6 +12,7 @@ import {
   "moonbitlang/core/async/aqueue",
   "moonbitlang/core/async/socket",
   "moonbitlang/core/json",
+  "moonbitlang/core/encoding/utf8",
 } for "wbtest"
 
 options(

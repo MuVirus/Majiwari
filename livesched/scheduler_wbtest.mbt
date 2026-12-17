@@ -1285,3 +1285,106 @@ async test "graceful cancel asks the backend to stop and seals the scene at once
     None => fail("the record must remain")
   }
 }
+
+///|
+/// A backend that never answers. `next_event` parks forever, which is how a
+/// stalled agent looks to the kernel: the prompt was accepted and nothing else
+/// ever arrives.
+struct SilentBackend {
+  cancelled : Ref[Array[String]]
+  closed : Ref[Bool]
+}
+
+///|
+fn SilentBackend::new() -> SilentBackend {
+  { cancelled: Ref([]), closed: Ref(false), }
+}
+
+///|
+pub impl @ports.BackendPort for SilentBackend with fn warmup(_self) {
+
+}
+
+///|
+pub impl @ports.BackendPort for SilentBackend with fn run(_self) {
+
+}
+
+///|
+pub impl @ports.BackendPort for SilentBackend with fn submit(
+  _self,
+  _task_id,
+  _instruction,
+) {
+
+}
+
+///|
+pub impl @ports.BackendPort for SilentBackend with fn cancel(self, task_id) {
+  self.cancelled.val.push(task_id)
+}
+
+///|
+pub impl @ports.BackendPort for SilentBackend with fn respond_tool(
+  _self,
+  _call_id,
+  _output,
+) {
+
+}
+
+///|
+pub impl @ports.BackendPort for SilentBackend with fn respond_permission(
+  _self,
+  _request_id,
+  _decision,
+) {
+
+}
+
+///|
+pub impl @ports.BackendPort for SilentBackend with fn next_event(
+  _self,
+  _task_id,
+) {
+  @async.sleep(60000)
+  None
+}
+
+///|
+pub impl @ports.BackendPort for SilentBackend with fn close(self) {
+  self.closed.val = true
+}
+
+///|
+/// A stalled agent must not leave the task `running` forever: after the silence
+/// bound the kernel fails it, announces why, and asks the agent to stop.
+async test "a silent agent is failed after the silence bound and told to stop" {
+  let sink = RecordingSink::new()
+  let sched = test_scheduler("s-1", 4, true, task_silence_ms=40)
+  let backend = SilentBackend::new()
+  sched.store.register_task("t-1", "g-1", [], "weather", instruction="weather")
+  assert_true(
+    sched.try_submit({ task_id: "t-1", instruction: "weather", target: "", }),
+  )
+  @async.with_task_group() <| group => {
+    group.spawn_bg(no_wait=true) <| () => {
+      sched.tool_runner(sink as &EventSink, backend as &@ports.BackendPort)
+    }
+    let mut tries = 0
+    while sched.store.task_status("t-1") != Some("failed") && tries < 400 {
+      @async.sleep(5)
+      tries = tries + 1
+    }
+    sched.close_jobs()
+  }
+  assert_eq(sched.store.task_status("t-1"), Some("failed"))
+  assert_eq(backend.cancelled.val, ["t-1"])
+  let announcement = @async.with_timeout_opt(200, () => {
+    sched.take_announcement()
+  })
+  match announcement {
+    Some(Some(value)) => assert_eq(value.kind, @ports.AnnouncementKind::Result)
+    _ => fail("the stalled task must announce its failure")
+  }
+}

@@ -54,7 +54,7 @@ session/cancel    { sessionId }                     // 通知，取消该任务�
 
 - `cwd` 来自本会话握手时选定的工作目录；子进程的启动目录与 `session/new` 的 `cwd` 始终是同一个值。
 - 路由到其它 `target` 时，`BackendFactory` 以目标 agent id 重新解析 profile 与目录，因此不同目标可落在不同 cwd/model，但单个进程内两者始终一致。
-- 模型由 `MAJIWARI_ACP_MODEL` 经 `session/set_config_option` 选择；未设置时跳过这一步，使用 agent 自身的默认模型。
+- 模型按 `session.hello.acpModel` → `MAJIWARI_ACP_MODEL` → catalog 的 `acpModelDefault` 的顺序解析，解析结果非空时经 `session/set_config_option` 选择；三者都不存在才跳过这一步，使用 agent 自身的默认模型。
 - `session/prompt` 不设超时：长任务可以跑几分钟，由用户显式取消（`cancel_agent_task`）结束。
 
 ## 功能：通知与 `sessionUpdate` 映射

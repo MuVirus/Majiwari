@@ -208,6 +208,149 @@ test "segmented output planning validates voice, text and subtitles" {
 }
 
 ///|
+test "available pipelines list every assembler-accepted path" {
+  assert_eq(
+    available_voice_pipelines(test_realtime_parts(), test_segmented_parts()),
+    ["realtime", "segmented"],
+  )
+  assert_eq(
+    available_voice_pipelines(
+      test_realtime_parts(),
+      test_segmented_parts(llm=false),
+    ),
+    ["realtime"],
+  )
+  assert_eq(available_voice_pipelines([], test_segmented_parts()), ["segmented"])
+  assert_eq(available_voice_pipelines([], test_segmented_parts(llm=false)), [])
+}
+
+///|
+test "session pipeline request overrides the default only when available" {
+  let available = ["realtime", "segmented"]
+  let realtime_error = None
+  let segmented_error = None
+  // An explicit client selection wins over the deployment default.
+  assert_eq(
+    select_session_pipeline(
+      "segmented",
+      "realtime",
+      None,
+      available,
+      realtime_error,
+      segmented_error,
+    ),
+    Ok("segmented"),
+  )
+  assert_eq(
+    select_session_pipeline(
+      "realtime",
+      "segmented",
+      None,
+      available,
+      realtime_error,
+      segmented_error,
+    ),
+    Ok("realtime"),
+  )
+  // An omitted request keeps the default.
+  assert_eq(
+    select_session_pipeline(
+      "",
+      "realtime",
+      None,
+      available,
+      realtime_error,
+      segmented_error,
+    ),
+    Ok("realtime"),
+  )
+  // An unavailable explicit request is an error, never a silent fallback.
+  match
+    select_session_pipeline(
+      "segmented",
+      "realtime",
+      None,
+      ["realtime"],
+      None,
+      Some("VOICE_PIPELINE=segmented: missing dialogue"),
+    ) {
+    Ok(_) => fail("an unavailable pipeline must not fall back")
+    Err(message) => assert_true(message.contains("missing dialogue"))
+  }
+  // A failed default returns the assembly error instead of an unknown name.
+  match
+    select_session_pipeline(
+      "",
+      "auto",
+      Some("voice pipeline cannot be assembled: missing audio input"),
+      [],
+      Some("VOICE_PIPELINE=realtime: missing audio input"),
+      Some("VOICE_PIPELINE=segmented: missing dialogue"),
+    ) {
+    Ok(_) => fail("a failed default must not open a pipeline")
+    Err(message) =>
+      assert_true(message.contains("voice pipeline cannot be assembled"))
+  }
+}
+
+///|
+test "llm config falls back to OPENROUTER keys per key" {
+  let loaded = @config.LoadedConfig::{
+    root: "",
+    files: [],
+    values: Map([
+      ("OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1"),
+      ("OPENROUTER_MODEL", "or-model"),
+      ("OPENROUTER_API_KEY", "or-key"),
+    ]),
+  }
+  let (base_url, model, api_key) = resolve_llm_config(loaded)
+  assert_eq(base_url, "https://openrouter.ai/api/v1")
+  assert_eq(model, "or-model")
+  assert_eq(api_key, "or-key")
+  let mixed = @config.LoadedConfig::{
+    root: "",
+    files: [],
+    values: Map([
+      ("LLM_BASE_URL", "https://llm.example/v1"),
+      ("OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1"),
+      ("OPENROUTER_MODEL", "or-model"),
+      ("OPENROUTER_API_KEY", "or-key"),
+    ]),
+  }
+  let (base_url, model, api_key) = resolve_llm_config(mixed)
+  assert_eq(base_url, "https://llm.example/v1")
+  assert_eq(model, "or-model")
+  assert_eq(api_key, "or-key")
+}
+
+///|
+test "selection catalog publishes the resolved voice pipeline" {
+  let segmented = selection_catalog(
+    "qwen-audio-3.1-realtime-plus",
+    "longanqian_v3.1",
+    pipeline_supports_tools=true,
+    voice_pipeline="segmented",
+    voice_pipelines=["realtime", "segmented"],
+  )
+  let health = @gateway.health_json(selections=segmented)
+  assert_true(health.contains("\"voicePipeline\":\"segmented\""))
+  assert_true(
+    health.contains("\"voicePipelines\":[\"realtime\",\"segmented\"]"),
+  )
+  let realtime = selection_catalog(
+    "qwen-audio-3.1-realtime-plus",
+    "longanqian_v3.1",
+    voice_pipeline="realtime",
+  )
+  assert_true(
+    @gateway.health_json(selections=realtime).contains(
+      "\"voicePipeline\":\"realtime\"",
+    ),
+  )
+}
+
+///|
 test "segmented pipeline selection always supports tools" {
   let catalog = selection_catalog(
     "qwen-audio-3.1-realtime-flash",
@@ -219,6 +362,18 @@ test "segmented pipeline selection always supports tools" {
   assert_true(catalog.supports_tools("unknown-model"))
   assert_true(
     @gateway.health_json(selections=catalog).contains("\"supportsTools\":true"),
+  )
+  // Per-session pipeline gates tools independent of the deployment default:
+  // segmented always supports them, while an explicit realtime selection
+  // follows the selected realtime model.
+  assert_true(
+    catalog.supports_tools_for("qwen-audio-3.1-realtime-flash", "segmented"),
+  )
+  assert_false(
+    catalog.supports_tools_for("qwen-audio-3.1-realtime-flash", "realtime"),
+  )
+  assert_true(
+    catalog.supports_tools_for("qwen-audio-3.1-realtime-plus", "realtime"),
   )
 }
 
@@ -247,4 +402,40 @@ test "llm_tools_from_json converts gateway tool definitions" {
   assert_true(converted[0].parameters.contains("\"object\""))
   assert_true(converted[0].parameters.contains("\"goal\""))
   assert_eq(llm_tools_from_json(None).length(), 0)
+}
+
+///|
+test "parse_model_list trims, drops empties and dedups" {
+  let models = parse_model_list(" qwen-tts , ,qwen-tts,cosyvoice-v2 ")
+  assert_eq(models.length(), 2)
+  assert_eq(models[0], "qwen-tts")
+  assert_eq(models[1], "cosyvoice-v2")
+  assert_eq(parse_model_list("").length(), 0)
+  assert_eq(parse_model_list(" , ").length(), 0)
+}
+
+///|
+test "the catalogue merges http tts models into the tts suggestions" {
+  let catalog = selection_catalog(
+    "qwen-audio-3.1-realtime-flash",
+    "longanqian_v3.1",
+    tts_model="qwen3-tts-flash-realtime",
+    tts_voice="Cherry",
+    extra_tts_models=["qwen-tts", "qwen3-tts-flash-realtime"],
+  )
+  let health = @gateway.health_json(selections=catalog)
+  assert_true(
+    health.contains("\"ttsModels\":[\"qwen3-tts-flash-realtime\",\"qwen-tts\"]"),
+  )
+}
+
+///|
+test "the catalogue lists http tts models even without a realtime tts default" {
+  let catalog = selection_catalog(
+    "qwen-audio-3.1-realtime-flash",
+    "longanqian_v3.1",
+    extra_tts_models=["qwen-tts"],
+  )
+  let health = @gateway.health_json(selections=catalog)
+  assert_true(health.contains("\"ttsModels\":[\"qwen-tts\"]"))
 }

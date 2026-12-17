@@ -1,12 +1,13 @@
 ///|
 /// Audio goes in through ASR; user partials/finals leave before the model
-/// starts; assistant text and TTS audio stream interleaved, and the final
-/// transcript is emitted only after the model completes.
+/// starts; assistant text streams immediately while TTS commits whole
+/// sentences, and the final transcript is emitted only after the model
+/// completes.
 async test "streaming voice pipeline fans out ASR, model text and TTS audio" {
   let asr = FakeAsr::new()
   asr.script_audio([transcript("你", false), transcript("你好", true)])
   let tts = FakeTts::new()
-  let llm = FakeLlm::new([[@ports.LlmStreamEvent::TextDelta(text="hel")]])
+  let llm = FakeLlm::new([[@ports.LlmStreamEvent::TextDelta(text="今天")]])
   @async.with_task_group() <| group => {
     let provider = SegmentedProvider::new(
       asr as &@ports.AsrPort,
@@ -21,19 +22,29 @@ async test "streaming voice pipeline fans out ASR, model text and TTS audio" {
     assert_eq(expect_forward(provider), user_final("你好"))
 
     let stream = wait_for_stream(llm, 1)
-    // First token is enough to emit a partial and drive TTS, before the
-    // model stream completes.
-    assert_eq(expect_forward(provider), assistant_partial("hel"))
-    assert_eq(expect_forward(provider), audio_delta("audio:hel"))
+    // The first token streams the partial immediately; TTS holds the text
+    // until the sentence closes instead of synthesizing a fragment.
+    assert_eq(expect_forward(provider), assistant_partial("今天"))
+    assert_true(tts.sent.val.is_empty())
+    assert_eq(tts.commits.val, 0)
 
-    // The second token extends the cumulative partial and drives TTS again.
-    stream.push(@ports.LlmStreamEvent::TextDelta(text="lo"))
-    assert_eq(expect_forward(provider), assistant_partial("hello"))
-    assert_eq(expect_forward(provider), audio_delta("audio:lo"))
+    // The sentence closes: one commit synthesizes it whole.
+    stream.push(@ports.LlmStreamEvent::TextDelta(text="天气很好。"))
+    assert_eq(
+      expect_forward(provider),
+      assistant_partial("今天天气很好。"),
+    )
+    assert_eq(
+      expect_forward(provider),
+      audio_delta("audio:今天天气很好。"),
+    )
 
     // Only completion emits the single final.
     stream.push(@ports.LlmStreamEvent::Completed(model=None))
-    assert_eq(expect_forward(provider), assistant_final("hello"))
+    assert_eq(
+      expect_forward(provider),
+      assistant_final("今天天气很好。"),
+    )
 
     assert_eq(llm.requests.val.length(), 1)
     let request = llm.requests.val[0]
@@ -49,8 +60,8 @@ async test "streaming voice pipeline fans out ASR, model text and TTS audio" {
       @ports.LlmTurn::Text(role=@ports.LlmRole::User, content="你好"),
     )
     assert_eq(request.tools.length(), 1)
-    assert_eq(tts.sent.val, ["hel", "lo"])
-    assert_true(tts.commits.val >= 2)
+    assert_eq(tts.sent.val, ["今天天气很好。"])
+    assert_eq(tts.commits.val, 1)
     provider.close()
   }
 }
@@ -191,7 +202,7 @@ async test "interrupt cancels all stages and drops late output" {
   let asr = FakeAsr::new()
   let tts = FakeTts::new()
   let llm = FakeLlm::new([
-    [@ports.LlmStreamEvent::TextDelta(text="第一段")],
+    [@ports.LlmStreamEvent::TextDelta(text="第一段。")],
     [
       @ports.LlmStreamEvent::TextDelta(text="新回复"),
       @ports.LlmStreamEvent::Completed(model=None),
@@ -207,8 +218,8 @@ async test "interrupt cancels all stages and drops late output" {
     provider.start(group)
     provider.send_text("开始")
     let stream = wait_for_stream(llm, 1)
-    assert_eq(expect_forward(provider), assistant_partial("第一段"))
-    assert_eq(expect_forward(provider), audio_delta("audio:第一段"))
+    assert_eq(expect_forward(provider), assistant_partial("第一段。"))
+    assert_eq(expect_forward(provider), audio_delta("audio:第一段。"))
 
     provider.interrupt()
     assert_eq(asr.interrupts.val, 1)
@@ -238,7 +249,7 @@ async test "server VAD speech start clears playback and starts the next turn" {
   let asr = FakeAsr::new()
   let tts = FakeTts::new()
   let llm = FakeLlm::new([
-    [@ports.LlmStreamEvent::TextDelta(text="回答")],
+    [@ports.LlmStreamEvent::TextDelta(text="回答。")],
     [
       @ports.LlmStreamEvent::TextDelta(text="新回答"),
       @ports.LlmStreamEvent::Completed(model=None),
@@ -254,8 +265,8 @@ async test "server VAD speech start clears playback and starts the next turn" {
     provider.start(group)
     provider.send_text("问题")
     let stream = wait_for_stream(llm, 1)
-    assert_eq(expect_forward(provider), assistant_partial("回答"))
-    assert_eq(expect_forward(provider), audio_delta("audio:回答"))
+    assert_eq(expect_forward(provider), assistant_partial("回答。"))
+    assert_eq(expect_forward(provider), audio_delta("audio:回答。"))
 
     asr.push(@ports.AsrEvent::SpeechStarted)
     match expect_forward(provider) {
@@ -506,5 +517,88 @@ async test "concurrent gateway-style calls are safe" {
     assert_eq(asr.sent_audio.val.length(), 4)
     provider.close()
     assert_eq(asr.closes.val, 1)
+  }
+}
+
+///|
+/// An interrupt must not drop a tool call the consumer has not read yet: the
+/// session still has to answer it and the accepted work must start. The
+/// cancelled turn must also leave no pending call behind, or every later
+/// receipt would stop continuing its own turn and the session would go silent.
+async test "an interrupt keeps a queued tool call and never poisons later turns" {
+  let asr = FakeAsr::new()
+  let tts = FakeTts::new()
+  let llm = FakeLlm::new([
+    [
+      @ports.LlmStreamEvent::ToolCallDelta(
+        id=Some("call_1"),
+        name=Some("delegate_goal"),
+        arguments_delta="{}",
+      ),
+      @ports.LlmStreamEvent::Completed(model=None),
+    ],
+    [
+      @ports.LlmStreamEvent::ToolCallDelta(
+        id=Some("call_2"),
+        name=Some("delegate_goal"),
+        arguments_delta="{}",
+      ),
+      @ports.LlmStreamEvent::Completed(model=None),
+    ],
+    [
+      @ports.LlmStreamEvent::TextDelta(text="已交办"),
+      @ports.LlmStreamEvent::Completed(model=None),
+    ],
+  ])
+  @async.with_task_group() <| group => {
+    let provider = SegmentedProvider::new(
+      asr as &@ports.AsrPort,
+      llm as &@ports.LlmPort,
+      tts as &@ports.TtsPort,
+      test_config(tools=[test_tool()]),
+    )
+    provider.start(group)
+    provider.send_text("帮我查")
+    let stream = wait_for_stream(llm, 1)
+    stream.push(
+      @ports.LlmStreamEvent::ToolCallDelta(
+        id=Some("call_1"),
+        name=Some("delegate_goal"),
+        arguments_delta="{}",
+      ),
+    )
+    stream.push(@ports.LlmStreamEvent::Completed(model=None))
+    // Let the round finish so the call sits unread in the event queue.
+    @async.sleep(20)
+
+    // The interrupt arrives before the consumer read the queued tool call.
+    provider.interrupt()
+    match expect_event(provider) {
+      @ports.RealtimeEvent::ToolCall(call_id~, name~, ..) => {
+        assert_eq(call_id, "call_1")
+        assert_eq(name, "delegate_goal")
+      }
+      _ => fail("the queued tool call must survive an interrupt")
+    }
+
+    // The turn was cancelled: the late result is recorded but starts no reply.
+    provider.send_tool_result("call_1", "accepted", true)
+    @async.sleep(20)
+    assert_eq(llm.streams.val.length(), 1)
+    expect_no_event(provider)
+
+    // A later call still continues its own turn: the cancelled call left
+    // nothing pending.
+    provider.send_text("再办")
+    let _ = wait_for_stream(llm, 2)
+    match expect_event(provider) {
+      @ports.RealtimeEvent::ToolCall(call_id~, ..) =>
+        assert_eq(call_id, "call_2")
+      _ => fail("expected the second tool call")
+    }
+    provider.send_tool_result("call_2", "accepted", true)
+    let _ = wait_for_stream(llm, 3)
+    expect_single_token_reply(provider, "已交办")
+    provider.close()
   }
 }

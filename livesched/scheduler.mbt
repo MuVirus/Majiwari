@@ -30,6 +30,15 @@ pub(all) struct Announcement {
 }
 
 ///|
+/// How long one running task may stay silent before the kernel stops it.
+///
+/// An agent can hang inside its own model call: the provider retries without
+/// ever answering, so no `session/update` arrives and the task would otherwise
+/// stay `running` forever. The kernel bounds that silence and reports a
+/// failure, so a stalled backend is visible instead of looking like progress.
+pub let default_task_silence_ms : Int32 = 180000
+
+///|
 /// A client answer to one `permission.request`.
 pub(all) struct PermissionAnswer {
   request_id : String
@@ -105,6 +114,10 @@ pub(all) struct Scheduler {
   semantic : Ref[SemanticState]
   /// The application layer that supplies every announcement and status wording.
   profile : &@ports.ApplicationProfile
+  /// Bound on how long a running task may produce no backend event. `0`
+  /// disables the bound, which keeps deployments that run unbounded work
+  /// working; a positive value fails the task and announces why.
+  task_silence_ms : Int32
 }
 
 ///|
@@ -114,6 +127,7 @@ pub fn Scheduler::new(
   can_ask : Bool,
   profile : &@ports.ApplicationProfile,
   expose_goals~ : Bool = true,
+  task_silence_ms~ : Int32 = default_task_silence_ms,
 ) -> Scheduler {
   {
     session_id,
@@ -143,6 +157,7 @@ pub fn Scheduler::new(
       latest: None,
     }),
     profile,
+    task_silence_ms,
   }
 }
 

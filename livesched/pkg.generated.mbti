@@ -12,6 +12,8 @@ import {
 }
 
 // Values
+pub let default_task_silence_ms : Int32
+
 pub fn keep_on_drain(@protocol.ServerEvent) -> Bool
 
 pub let permission_timeout_ms : Int32
@@ -73,6 +75,7 @@ pub(all) struct Scheduler {
   expose_goals : Bool
   semantic : @ref.Ref[SemanticState]
   profile : &@ports.ApplicationProfile
+  task_silence_ms : Int32
 }
 pub async fn Scheduler::accept_plan(Self, &EventSink, String, String, @ports.Plan, Array[String]) -> Result[Array[String], String]
 pub async fn Scheduler::announce_plan(Self, String) -> Unit
@@ -88,7 +91,7 @@ pub async fn Scheduler::emit_goal_updated(Self, &EventSink, String) -> Unit
 pub async fn Scheduler::flush_progress_announcement(Self) -> Unit
 pub fn Scheduler::ingest_semantic(Self, @ports.SemanticEvent) -> Unit
 pub fn Scheduler::latest_active_task_id(Self) -> String?
-pub fn Scheduler::new(String, Int32, Bool, &@ports.ApplicationProfile, expose_goals? : Bool) -> Self
+pub fn Scheduler::new(String, Int32, Bool, &@ports.ApplicationProfile, expose_goals? : Bool, task_silence_ms? : Int32) -> Self
 pub async fn Scheduler::next_announcement(Self) -> String?
 pub async fn Scheduler::next_goal_stall(Self) -> String?
 pub async fn Scheduler::next_job(Self) -> TaskJob?

@@ -85,6 +85,12 @@ pub(all) struct ClientState {
   mut realtime_model : String
   mut realtime_voice : String
   mut acp_model : String
+  /// Selected voice pipeline override; empty means the deployment default.
+  mut voice_pipeline : String
+  /// Selected segmented-pipeline overrides; empty means the process default.
+  mut asr_model : String
+  mut tts_model : String
+  mut tts_voice : String
   mut tasks : Array[TaskEntry]
   mut goals : Array[GoalEntry]
   mut transcript : Array[TranscriptEntry]
@@ -105,6 +111,10 @@ pub fn initial_state() -> ClientState {
     realtime_model: "",
     realtime_voice: "",
     acp_model: "",
+    voice_pipeline: "",
+    asr_model: "",
+    tts_model: "",
+    tts_voice: "",
     tasks: [],
     goals: [],
     transcript: [],
@@ -128,6 +138,10 @@ pub fn copy_state(state : ClientState) -> ClientState {
     realtime_model: state.realtime_model,
     realtime_voice: state.realtime_voice,
     acp_model: state.acp_model,
+    voice_pipeline: state.voice_pipeline,
+    asr_model: state.asr_model,
+    tts_model: state.tts_model,
+    tts_voice: state.tts_voice,
     tasks: state.tasks.map(fn(entry) { entry }),
     goals: state.goals.map(fn(goal) {
       {

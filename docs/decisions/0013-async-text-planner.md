@@ -35,7 +35,7 @@
 10. `get_agent_task_status` 扩展已有输出而不新增语音工具：规划中没有任务时，它返回目标状态与规划大纲；规划完成后同时给出大纲与各步骤对应的任务。`cancel_agent_task` 在规划中取消目标而不是任务，目标转 `cancelled`，迟到的 Plan 直接丢弃。
 11. 文本模型端口厂商中立：`ports/llm.mbt` 的 `LlmPort` 只定义 OpenAI 兼容的 chat completions 抽象——消息、回复、失败与超时，不出现任何厂商名、端点或鉴权方式。端口方法是最小请求-响应：`async fn complete(Self, request) -> Result[LlmReply, LlmFailure]`。`LlmMessage` 只有角色枚举（`system` / `user` / `assistant`）与 `content`，`LlmReply` 只有 `text` 与可选 `model`；`LlmFailure` 只有 `code`、`message`、`retryable`，`timeout` 是 `code` 的一个稳定取值，与 `ProviderFailure` 同形。`code` 不上 wire，也不复用北向错误码。工具、流式输出与多轮会话都不进第一版。
 12. 适配器放在新模块 `llm/`，只接受三个部署参数：base URL、API key、model id。OpenRouter、DashScope 兼容模式与其他 OpenAI 兼容端点都只是部署配置，不是代码分支；模块名、类型名与默认常量里不出现厂商名。
-13. 配置键厂商中立：`LLM_API_KEY`、`LLM_BASE_URL`、`LLM_MODEL`。三者缺一即视为未配置文本模型，所有目标走单步退化；不内置默认 base URL，避免把某家厂商的地址写成默认常量。文档可以拿 OpenRouter 的地址作示例，但示例不是默认值。不使用 `OPENROUTER_*`，也不引入 `MAJIWARI_PLANNER` 之类的规划器选择键。
+13. 配置键厂商中立：`LLM_API_KEY`、`LLM_BASE_URL`、`LLM_MODEL`。三者缺一即视为未配置文本模型，所有目标走单步退化；不内置默认 base URL，避免把某家厂商的地址写成默认常量。文档可以拿 OpenRouter 的地址作示例，但示例不是默认值。主键仍是 `LLM_*`，也不引入 `MAJIWARI_PLANNER` 之类的规划器选择键；为兼容既有配置，读取时每个键缺失或为空会回退到对应的 `OPENROUTER_*`（`LLM_*` 优先），见 [../reference/configuration.md](../reference/configuration.md)。
 14. 传输用 core async 的 `moonbitlang/core/async/http`，放在 `llm/` 模块内；规划协程在 gateway 现有的 core async task group 里启动。根 [AGENTS.md](../../AGENTS.md) 的 async 规则不变：默认 core async，`moonbitlang/async` 仍只在 `acp/`。落地时在 `moon.work` 与 `cmd/moon.mod` 加入 `MuVirus/llm`，并在根 `AGENTS.md` 的架构表补一行，声明它依赖 `MuVirus/protocol`、`MuVirus/ports` 与 core async HTTP；这是模块清单变化，不是 async 规则变化。
 15. 与 0009 的边界：本决定不恢复被删除的 `llm` backend、`backend/llm.mbt` 或 `MAJIWARI_BACKEND=llm`。文本模型只服务规划，不进 `GET /api/backends`，不执行任务，也不产生北向枚举。
 

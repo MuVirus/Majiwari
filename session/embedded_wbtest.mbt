@@ -131,9 +131,9 @@ async test "session runs over an in-process channel without a socket" {
   let open_provider : ProviderFactory = fn(
     _session_id,
     _tools,
-    _model,
-    _voice,
+    _selection,
     _instructions,
+    _pipeline,
   ) {
     Ok(provider as &@ports.RealtimeProvider)
   }
@@ -177,6 +177,10 @@ async test "session runs over an in-process channel without a socket" {
         realtime_model=None,
         realtime_voice=None,
         acp_model=None,
+        voice_pipeline=None,
+        asr_model=None,
+        tts_model=None,
+        tts_voice=None,
       ),
     )
     match channel.recv_event() {

@@ -10,6 +10,10 @@ test "hello round trip" {
     realtime_model=None,
     realtime_voice=None,
     acp_model=None,
+    voice_pipeline=None,
+    asr_model=None,
+    tts_model=None,
+    tts_voice=None,
   )
   let decoded = @protocol.decode_client_event(
     @protocol.encode_client_event_string(event),
@@ -29,6 +33,10 @@ test "hello with a selected agent round trips" {
     realtime_model=None,
     realtime_voice=None,
     acp_model=None,
+    voice_pipeline=None,
+    asr_model=None,
+    tts_model=None,
+    tts_voice=None,
   )
   let wire = @protocol.encode_client_event(event)
   let sent = match wire {
@@ -58,6 +66,10 @@ test "hello without backend or workspace decodes as defaults" {
         realtime_model=None,
         realtime_voice=None,
         acp_model=None,
+        voice_pipeline=None,
+        asr_model=None,
+        tts_model=None,
+        tts_voice=None,
       ),
     ),
   )
@@ -75,6 +87,10 @@ test "hello with all model selections round trips" {
     realtime_model=Some("qwen-audio-3.1-realtime-plus"),
     realtime_voice=Some("longanqian_v3.1"),
     acp_model=Some("opencode/deepseek-v4.1-flash-free"),
+    voice_pipeline=Some("segmented"),
+    asr_model=None,
+    tts_model=None,
+    tts_voice=None,
   )
   let wire = @protocol.encode_client_event(event)
   match wire {
@@ -91,6 +107,7 @@ test "hello with all model selections round trips" {
         map.get("acpModel"),
         Some(@json.Json::string("opencode/deepseek-v4.1-flash-free")),
       )
+      assert_eq(map.get("voicePipeline"), Some(@json.Json::string("segmented")))
     }
     _ => fail("hello must be an object")
   }
@@ -110,17 +127,22 @@ test "hello without model selections omits the keys and decodes as None" {
     realtime_model=None,
     realtime_voice=None,
     acp_model=None,
+    voice_pipeline=None,
+    asr_model=None,
+    tts_model=None,
+    tts_voice=None,
   )
   let wire = @protocol.encode_client_event_string(event)
   assert_false(wire.contains("realtimeModel"))
   assert_false(wire.contains("realtimeVoice"))
   assert_false(wire.contains("acpModel"))
+  assert_false(wire.contains("voicePipeline"))
   assert_eq(@protocol.decode_client_event(wire), Some(event))
 }
 
 ///|
 test "hello with empty model fields normalizes to None" {
-  let raw = "{\"type\":\"session.hello\",\"requestId\":\"c-5\",\"protocolVersion\":\"0.7.0\",\"capabilities\":[],\"realtimeModel\":\"\",\"realtimeVoice\":\"\",\"acpModel\":\"\",\"futureKey\":true}"
+  let raw = "{\"type\":\"session.hello\",\"requestId\":\"c-5\",\"protocolVersion\":\"0.7.0\",\"capabilities\":[],\"realtimeModel\":\"\",\"realtimeVoice\":\"\",\"acpModel\":\"\",\"voicePipeline\":\"\",\"asrModel\":\"\",\"ttsModel\":\"\",\"ttsVoice\":\"\",\"futureKey\":true}"
   let expected = @protocol.ClientEvent::Hello(
     request_id="c-5",
     protocol_version="0.7.0",
@@ -131,6 +153,10 @@ test "hello with empty model fields normalizes to None" {
     realtime_model=None,
     realtime_voice=None,
     acp_model=None,
+    voice_pipeline=None,
+    asr_model=None,
+    tts_model=None,
+    tts_voice=None,
   )
   // Unknown keys are ignored, not fatal.
   assert_eq(@protocol.decode_client_event(raw), Some(expected))
@@ -145,16 +171,141 @@ test "hello with empty model fields normalizes to None" {
       realtime_model=Some(""),
       realtime_voice=Some(""),
       acp_model=Some(""),
+      voice_pipeline=Some(""),
+      asr_model=Some(""),
+      tts_model=Some(""),
+      tts_voice=Some(""),
     ),
   )
   assert_eq(@protocol.decode_client_event(encoded.stringify()), Some(expected))
 }
 
 ///|
-test "model select capability is advertised" {
+test "model select and pipeline select capabilities are advertised" {
   assert_true(
     @protocol.all_capabilities().contains(@protocol.capability_model_select),
   )
+  assert_true(
+    @protocol.all_capabilities().contains(@protocol.capability_pipeline_select),
+  )
+}
+
+///|
+test "hello with a pipeline selection round trips" {
+  let event = @protocol.ClientEvent::Hello(
+    request_id="c-6",
+    protocol_version=@protocol.protocol_version,
+    capabilities=[
+      @protocol.capability_model_select, @protocol.capability_pipeline_select,
+    ],
+    backend="acp",
+    workspace="",
+    agent="",
+    realtime_model=None,
+    realtime_voice=None,
+    acp_model=None,
+    voice_pipeline=Some("segmented"),
+    asr_model=None,
+    tts_model=None,
+    tts_voice=None,
+  )
+  let wire = @protocol.encode_client_event(event)
+  match wire {
+    @json.Json::Object(map) =>
+      assert_eq(map.get("voicePipeline"), Some(@json.Json::string("segmented")))
+    _ => fail("hello must be an object")
+  }
+  assert_eq(@protocol.decode_client_event(wire.stringify()), Some(event))
+}
+
+///|
+test "hello without voicePipeline decodes as None and ignores unknown keys" {
+  let raw = "{\"type\":\"session.hello\",\"requestId\":\"c-7\",\"protocolVersion\":\"0.12.0\",\"capabilities\":[\"realtime.pipeline-select\"],\"futurePipelineKey\":\"x\"}"
+  let expected = @protocol.ClientEvent::Hello(
+    request_id="c-7",
+    protocol_version="0.12.0",
+    capabilities=[@protocol.capability_pipeline_select],
+    backend="",
+    workspace="",
+    agent="",
+    realtime_model=None,
+    realtime_voice=None,
+    acp_model=None,
+    voice_pipeline=None,
+    asr_model=None,
+    tts_model=None,
+    tts_voice=None,
+  )
+  assert_eq(@protocol.decode_client_event(raw), Some(expected))
+}
+
+///|
+test "segmented select capability is advertised" {
+  assert_true(
+    @protocol.all_capabilities().contains(@protocol.capability_segmented_select),
+  )
+}
+
+///|
+test "hello with segmented selections round trips" {
+  let event = @protocol.ClientEvent::Hello(
+    request_id="c-8",
+    protocol_version=@protocol.protocol_version,
+    capabilities=[
+      @protocol.capability_model_select, @protocol.capability_segmented_select,
+    ],
+    backend="acp",
+    workspace="",
+    agent="",
+    realtime_model=None,
+    realtime_voice=None,
+    acp_model=None,
+    voice_pipeline=None,
+    asr_model=Some("qwen3-asr-flash-realtime"),
+    tts_model=Some("qwen3-tts-flash-realtime"),
+    tts_voice=Some("Cherry"),
+  )
+  let wire = @protocol.encode_client_event(event)
+  match wire {
+    @json.Json::Object(map) => {
+      assert_eq(
+        map.get("asrModel"),
+        Some(@json.Json::string("qwen3-asr-flash-realtime")),
+      )
+      assert_eq(
+        map.get("ttsModel"),
+        Some(@json.Json::string("qwen3-tts-flash-realtime")),
+      )
+      assert_eq(map.get("ttsVoice"), Some(@json.Json::string("Cherry")))
+    }
+    _ => fail("hello must be an object")
+  }
+  let decoded = @protocol.decode_client_event(wire.stringify())
+  assert_eq(decoded, Some(event))
+}
+
+///|
+test "hello without segmented selections omits the keys and decodes as None" {
+  let event = @protocol.ClientEvent::Hello(
+    request_id="c-9",
+    protocol_version=@protocol.protocol_version,
+    capabilities=[],
+    backend="",
+    workspace="",
+    agent="",
+    realtime_model=None,
+    realtime_voice=None,
+    acp_model=None,
+    voice_pipeline=None,
+    asr_model=None,
+    tts_model=None,
+    tts_voice=None,
+  )
+  let wire = @protocol.encode_client_event_string(event)
+  assert_false(wire.contains("asrModel"))
+  assert_false(wire.contains("ttsModel"))
+  assert_false(wire.contains("ttsVoice"))
+  assert_eq(@protocol.decode_client_event(wire), Some(event))
 }
 
 ///|

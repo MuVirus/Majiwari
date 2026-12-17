@@ -2,7 +2,7 @@
 
 本文件是外部客户端（Web、桌面、CLI、第三方集成）**唯一**可以依赖的承诺清单。未列出的内容——内部模块路径、数据库结构、配置目录里的文件、日志格式——都不是契约，可以随时改变。
 
-状态：`v0.10.0`。之后的协议变更必须升版本并更新此表；项目进度见 [../plan/roadmap.md](../plan/roadmap.md)。
+状态：`v0.14.0`。之后的协议变更必须升版本并更新此表；项目进度见 [../plan/roadmap.md](../plan/roadmap.md)。
 
 范围：当前契约只覆盖实时音频。视频复用同一会话与事件模型，尚未进入契约。
 
@@ -14,8 +14,8 @@
 
 ```json
 {
-  "protocolVersion": "0.10.0",
-  "capabilities": ["realtime.audio-in", "realtime.audio-out", "realtime.model-select"],
+  "protocolVersion": "0.14.0",
+  "capabilities": ["realtime.audio-in", "realtime.audio-out", "realtime.model-select", "realtime.pipeline-select", "realtime.segmented-select"],
   "status": "ok",
   "sessions": 1,
   "maxSessions": 16,
@@ -28,12 +28,26 @@
     "voice": "longanqian_v3.1",
     "supportsTools": true
   },
-  "acpModels": ["opencode/deepseek-v4.1-flash-free"]
+  "acpModels": ["opencode/deepseek-v4.1-flash-free"],
+  "voicePipeline": "realtime",
+  "voicePipelines": ["realtime", "segmented"],
+  "asrModels": ["qwen3-asr-flash-realtime"],
+  "ttsModels": ["qwen3-tts-flash-realtime"],
+  "ttsVoices": ["Cherry"],
+  "segmentedDefault": {
+    "asrModel": "qwen3-asr-flash-realtime",
+    "ttsModel": "qwen3-tts-flash-realtime",
+    "ttsVoice": "Cherry"
+  }
 }
 ```
 
 - `sessions` 是当前已准入的客户端会话数，`maxSessions` 是本次进程的并发上限。两者都是聚合值，不包含会话 ID、用户或来源信息。
 - 0.x 阶段的版本策略：patch 是内部修复、不产生 wire 变化；minor 是任何客户端可见变化，包括破坏性移除，迁移路径写在本文件；major 只在宣布稳定 1.0 时升。
+- `v0.14.0` 的迁移：`GET /api/health` 新增 `acpModelDefault`（string），表示客户端不发送 `acpModel` 时服务端实际使用的 agent 模型；未选择 `acpModel` 的会话不再回落到 agent CLI 自身的默认模型。这是纯增量变更：不读该字段的旧客户端继续工作，只是不再自己预选。任务长时间没有任何后台进展时会被标记为 `failed` 并播报原因（默认 180 秒无任何事件，`MAJIWARI_TASK_SILENCE_MS` 可调，`0` 关闭），不再无限期停在 `running`。协议版本常量从 `0.13.0` 升到 `0.14.0`。由 `gateway/gateway_test.mbt`、`gateway/integration_test.mbt`、`livesched/scheduler_wbtest.mbt` 锁定。
+- `v0.13.0` 的迁移：新增能力 `realtime.segmented-select` 与 `session.hello` 的可选字段 `asrModel`、`ttsModel`、`ttsVoice`，客户端可声明能力后按会话覆盖分段管线的 ASR 模型、TTS 模型与 TTS 音色；`GET /api/health` 新增 `asrModels` / `ttsModels` / `ttsVoices`（建议值，不是白名单）与 `segmentedDefault`（进程默认）。这是纯增量变更：旧客户端不发这些字段或未声明能力时继续使用进程默认，行为与 `0.12.0` 相同；字段值只做保守字符集校验（字母、数字、`.`、`_`、`-`），非法字符返回 `invalid_event`，不创建会话，白名单外的合法值交给上游、由其按 provider 失败上报。协议版本常量从 `0.12.0` 升到 `0.13.0`。由 `protocol/codec_test.mbt`、`client/encode_test.mbt`、`gateway/gateway_test.mbt`、`gateway/integration_test.mbt` 锁定。
+- `v0.12.0` 的迁移：新增能力 `realtime.pipeline-select` 与 `session.hello` 的可选字段 `voicePipeline`（`"realtime"` 或 `"segmented"`），客户端可声明能力后按会话选择语音管线；`GET /api/health` 新增 `voicePipelines` 数组，只列出本部署实际装配成立的管线（空数组表示旧网关/未知，客户端按只有 `voicePipeline` 默认值处理）。这是纯增量变更：旧客户端不发 `voicePipeline` 或未声明能力时继续使用服务端默认管线，行为与 `0.11.0` 相同；未知管线值返回 `invalid_event`，不创建会话。协议版本常量从 `0.11.0` 升到 `0.12.0`。由 `protocol/codec_test.mbt`、`client/encode_test.mbt`、`gateway/gateway_test.mbt`、`gateway/integration_test.mbt`、`cmd/main/main_wbtest.mbt` 锁定。
+- `v0.11.0` 的迁移：`GET /api/health` 新增 `voicePipeline` 字段，取值 `"realtime"`（直通实时模型）或 `"segmented"`（分段 ASR→文本模型→TTS）。这是纯增量变更：旧客户端忽略未知字段即可，旧部署可能省略该字段或返回空串，客户端应把未知值当作"未提供"而不是报错。协议版本常量从 `0.10.0` 升到 `0.11.0`。由 `gateway/gateway_test.mbt`、`cmd/main/main_wbtest.mbt` 锁定。
 - `v0.10.0` 的迁移：`session.ready.capabilities` 现在按**本次会话实际使用的实时模型**过滤。模型不支持工具时，握手不再协商 `realtime.task`、`realtime.task-graph`、`realtime.plan-graph`、`realtime.permission`，因此客户端收不到任务、目标与权限事件，相关 UI 自动留空；语音、文本、打断与重连照旧。`GET /api/health` 的 `realtimeModels[]` 新增 `supportsTools`，`realtimeDefault` 新增 `supportsTools`，默认是 `true`；旧客户端忽略这两个新字段即可，未知能力仍须降级。`realtimeModels` 默认只列出支持工具的模型；显式配置 tool-less 模型仍可启动，但不会出现在可选列表，只在 `realtimeDefault.supportsTools = false` 标明纯语音模式。由 `gateway/integration_test.mbt`、`gateway/gateway_test.mbt`、`cmd/main/main_wbtest.mbt` 锁定。
 - `v0.9.0` 的迁移：新增服务端事件 `goal.updated`、能力 `realtime.plan-graph`，以及 `task.updated` 的可选 `planStepId`。未声明 `realtime.plan-graph` 的旧客户端完全收不到 `goal.updated`，规划期间只有语音回执，其余行为回到 `v0.8.0`；`planStepId` 是纯增量字段，旧客户端忽略即可，网关始终发送（不按能力省略），这样声明大纲能力但未声明任务图能力的客户端也能把任务正文挂回节点。未知事件仍须忽略，未知能力仍须降级。
 - `v0.8.0` 的迁移：`task.updated` 新增可选的 `goalId`、`dependsOn`、`blockedBy`、`resultRef` 字段和 `blocked` 状态值，并新增能力 `realtime.task-graph`。这是纯增量变更：旧客户端忽略未知字段即可；未声明 `realtime.task-graph` 的客户端不会收到 `blocked`，网关把该状态降级为 `queued` 并清空 `blockedBy`。终态 `completed` / `failed` / `cancelled` 和既有字段语义不变。
@@ -56,16 +70,18 @@
 | `realtime.backend` | 客户端可在 `session.hello` 中从 `GET /api/backends` 选择后端 | `gateway/integration_test.mbt` |
 | `realtime.agent-select` | 客户端可在 `session.hello.agent` 中从 `GET /api/backends` 选择 ACP agent profile | `gateway/integration_test.mbt` |
 | `realtime.model-select` | 客户端可在 `session.hello` 中按会话选择实时模型、音色和 ACP 模型 | `protocol/codec_test.mbt`、`gateway/integration_test.mbt` |
+| `realtime.pipeline-select` | 客户端可在 `session.hello.voicePipeline` 中按会话选择语音管线，可选列表来自 `GET /api/health.voicePipelines` | `protocol/codec_test.mbt`、`client/encode_test.mbt`、`gateway/integration_test.mbt` |
+| `realtime.segmented-select` | 客户端可在 `session.hello` 中按会话覆盖分段管线的 `asrModel`、`ttsModel`、`ttsVoice`；建议值来自 `GET /api/health` 的 `asrModels` / `ttsModels` / `ttsVoices`，默认值来自 `segmentedDefault` | `protocol/codec_test.mbt`、`client/encode_test.mbt`、`gateway/integration_test.mbt` |
 
 `realtime.task`、`realtime.task-graph`、`realtime.plan-graph`、`realtime.permission` 只在会话的实时模型支持工具时出现在 `session.ready.capabilities`；tool-less 模型下即使客户端声明了这些能力也不会协商进来。`GET /api/health.capabilities` 列的是协议支持的全部能力，不按会话过滤，客户端必须以握手结果为准。由 `gateway/gateway_test.mbt`、`gateway/integration_test.mbt` 锁定。
 
-事件的 JSON 形状由 `protocol/codec_test.mbt` 锁定（含 `session.hello.agent`、`task.updated` 的 `goalId`/`dependsOn`/`blockedBy`/`resultRef`/`planStepId` 与缺省字段降级，以及 `goal.updated` 的全量大纲与缺省字段）；`GET /api/health` 的响应形状（含 `sessions` / `maxSessions`）由 `gateway/gateway_test.mbt` 锁定；token 解析与 `SessionLimiter` 由 `gateway/server_wbtest.mbt` 锁定，超限拒绝对端的行为由 `gateway/integration_test.mbt` 锁定。工作目录的路径解析与目录枚举由 `gateway/server_wbtest.mbt` 锁定，agent id 的校验与 `GET /api/backends` 的 agent 列表由 `gateway/server_wbtest.mbt` 锁定，`GET /api/backends`、`GET /api/fs/roots` 与 `GET /api/fs/list` 的鉴权、响应和错误码由 `gateway/integration_test.mbt` 锁定。默认后端 `acp` 与无 agent 时降级 `none` 由 `cmd/main/main_wbtest.mbt` 和 `gateway/server_wbtest.mbt` 锁定。三个选择字段的编解码（含缺失与空串归一化为未提供）由 `protocol/codec_test.mbt` 锁定，`GET /api/health` 的枚举和未知模型/音色的 `invalid_event` 拒绝由 `gateway/gateway_test.mbt` 与 `gateway/integration_test.mbt` 锁定。
+事件的 JSON 形状由 `protocol/codec_test.mbt` 锁定（含 `session.hello.agent`、`task.updated` 的 `goalId`/`dependsOn`/`blockedBy`/`resultRef`/`planStepId` 与缺省字段降级，以及 `goal.updated` 的全量大纲与缺省字段）；`GET /api/health` 的响应形状（含 `sessions` / `maxSessions`、`voicePipeline`、`voicePipelines`、`asrModels` / `ttsModels` / `ttsVoices` 与 `segmentedDefault`）由 `gateway/gateway_test.mbt` 锁定；token 解析与 `SessionLimiter` 由 `gateway/server_wbtest.mbt` 锁定，超限拒绝对端的行为由 `gateway/integration_test.mbt` 锁定。工作目录的路径解析与目录枚举由 `gateway/server_wbtest.mbt` 锁定，agent id 的校验与 `GET /api/backends` 的 agent 列表由 `gateway/server_wbtest.mbt` 锁定，`GET /api/backends`、`GET /api/fs/roots` 与 `GET /api/fs/list` 的鉴权、响应和错误码由 `gateway/integration_test.mbt` 锁定。默认后端 `acp` 与无 agent 时降级 `none` 由 `cmd/main/main_wbtest.mbt` 和 `gateway/server_wbtest.mbt` 锁定。选择字段的编解码（含缺失与空串归一化为未提供、`voicePipeline` 与能力门控）由 `protocol/codec_test.mbt` 与 `client/encode_test.mbt` 锁定，`GET /api/health` 的枚举和未知模型/音色/管线的 `invalid_event` 拒绝由 `gateway/gateway_test.mbt` 与 `gateway/integration_test.mbt` 锁定。
 
 ## 端点
 
 ### `GET /api/health`
 
-无需认证。返回 `protocolVersion`、`capabilities`、`status`、`sessions`、`maxSessions`，以及 `realtimeModels`（`{id, voices, supportsTools}[]`）、`realtimeDefault`（`{model, voice, supportsTools}`）与 `acpModels`（`string[]`）。`realtimeDefault` 是本进程在客户端不发送覆盖值时实际使用的模型与音色，客户端应据此预选，不能拿 `realtimeModels[0]` 当默认。`supportsTools` 为 `false` 的模型是纯语音模式：后台任务、规划与权限不可用，客户端应隐藏相关入口；缺省时按 `true` 处理。`realtimeModels` 只列出支持工具的模型，显式配置的 tool-less 默认模型只在 `realtimeDefault.supportsTools = false` 标明，不作为可选项。用于客户端启动时探测，不能用于判断某个具体会话的功能是否可用——那要看 `session.ready.capabilities`。枚举只含 id；不含 API key、上游地址、ACP 命令/参数或工作目录。`acpModels` 只是建议值，不是校验白名单；旧部署可能省略枚举字段，客户端应降级为空数组/空串。
+无需认证。返回 `protocolVersion`、`capabilities`、`status`、`sessions`、`maxSessions`，以及 `realtimeModels`（`{id, voices, supportsTools}[]`）、`realtimeDefault`（`{model, voice, supportsTools}`）、`acpModels`（`string[]`）、`acpModelDefault`（string，未发送 `acpModel` 时实际使用的 agent 模型）、`voicePipeline`（`"realtime"` 或 `"segmented"`）与 `voicePipelines`（`string[]`，本部署实际可打开的管线，例如 `["realtime", "segmented"]`；旧部署可能省略或为空数组，客户端按只有默认管线处理），以及分段管线的 `asrModels` / `ttsModels` / `ttsVoices`（`string[]`，输入建议，不是校验白名单）与 `segmentedDefault`（`{asrModel, ttsModel, ttsVoice}`，客户端不发送覆盖值时实际使用的进程默认）。`voicePipeline` 是本进程默认管线：`"segmented"` 时实时模型/音色选择会被忽略，客户端不应把实时模型/音色选择器当作生效配置展示；客户端声明 `realtime.pipeline-select` 后可用 `voicePipelines` 做会话级选择。`realtimeDefault` 是本进程在客户端不发送覆盖值时实际使用的模型与音色，客户端应据此预选，不能拿 `realtimeModels[0]` 当默认。`supportsTools` 为 `false` 的模型是纯语音模式：后台任务、规划与权限不可用，客户端应隐藏相关入口；缺省时按 `true` 处理。`realtimeModels` 只列出支持工具的模型，显式配置的 tool-less 默认模型只在 `realtimeDefault.supportsTools = false` 标明，不作为可选项。用于客户端启动时探测，不能用于判断某个具体会话的功能是否可用——那要看 `session.ready.capabilities`。枚举只含 id；不含 API key、上游地址、ACP 命令/参数或工作目录。`acpModels` 只是建议值，不是校验白名单；旧部署可能省略枚举字段，客户端应降级为空数组/空串。
 
 ### `GET /api/backends`
 
@@ -165,25 +181,29 @@
 {
   "type": "session.hello",
   "requestId": "c-1",
-  "protocolVersion": "0.10.0",
+  "protocolVersion": "0.14.0",
   "capabilities": ["realtime.audio-in", "realtime.audio-out", "realtime.task-graph", "realtime.plan-graph"],
   "backend": "acp",
   "workspace": "D:\\work\\beta",
   "agent": "codebuddy",
   "realtimeModel": "qwen3.5-omni-flash-realtime",
   "realtimeVoice": "Ethan",
-  "acpModel": "opencode/deepseek-v4.1-flash-free"
+  "acpModel": "opencode/deepseek-v4.1-flash-free",
+  "voicePipeline": "segmented",
+  "asrModel": "qwen3-asr-flash-realtime",
+  "ttsModel": "qwen3-tts-flash-realtime",
+  "ttsVoice": "Cherry"
 }
 ```
 
-`backend` 可以省略或为空字符串，表示使用 `GET /api/backends` 的 `default`。`workspace` 同样可以省略，表示使用 `GET /api/fs/roots` 的 `default`。`agent` 可以省略或为空字符串，表示使用 `GET /api/backends` 的 `agentDefault`；旧客户端不发送该字段时，继续使用服务端配置的默认 profile。`realtimeModel`、`realtimeVoice`、`acpModel` 可以省略或为空字符串，表示使用进程默认；它们只在客户端声明 `realtime.model-select` 时被读取。服务端回复：
+`backend` 可以省略或为空字符串，表示使用 `GET /api/backends` 的 `default`。`workspace` 同样可以省略，表示使用 `GET /api/fs/roots` 的 `default`。`agent` 可以省略或为空字符串，表示使用 `GET /api/backends` 的 `agentDefault`；旧客户端不发送该字段时，继续使用服务端配置的默认 profile。`realtimeModel`、`realtimeVoice` 可以省略或为空字符串，表示使用进程默认；`acpModel` 省略或为空字符串时使用 `GET /api/health` 的 `acpModelDefault`。它们只在客户端声明 `realtime.model-select` 时被读取。`voicePipeline` 可以省略或为空字符串，表示使用服务端默认管线；它只在客户端声明 `realtime.pipeline-select` 时被读取。`asrModel`、`ttsModel`、`ttsVoice` 可以省略或为空字符串，表示使用分段管线的进程默认；它们只在客户端声明 `realtime.segmented-select` 时被读取，且只对 `"segmented"` 管线生效。服务端回复：
 
 ```json
 {
   "type": "session.ready",
   "requestId": "c-1",
   "sessionId": "s-1",
-  "protocolVersion": "0.10.0",
+  "protocolVersion": "0.14.0",
   "capabilities": ["realtime.audio-in", "realtime.audio-out", "realtime.plan-graph"],
   "backend": "acp",
   "workspace": "D:\\work\\beta"
@@ -200,7 +220,9 @@
 - `session.ready.backend` 和 `session.ready.workspace` 是服务端**解析后**的值。未请求时应使用这里的值，而不是假设它们为空。
 - `agent` 只在 `backend = "acp"` 时有意义；其他 backend 忽略它。服务端公布了 agent 列表时，未知 id 收到 `error`（`code = "invalid_event"`，`retryable = false`）并关闭；未公布列表的部署忽略该字段，保持旧行为。
 - `realtimeModel` / `realtimeVoice` / `acpModel` 只在客户端声明 `realtime.model-select` 时生效；未声明时服务端完全忽略这三个字段，行为与旧版本一致。未知的实时模型、不属于该模型的音色、以及只给音色不给模型，均返回 `error`（`code = "invalid_event"`，`retryable = false`），不创建会话。
-- `session.ready` 不回传这三个选择值；它们只影响本次会话的上游连接。进程默认仍由配置决定，见 [../reference/configuration.md](../reference/configuration.md)。
+- `voicePipeline` 只在客户端声明 `realtime.pipeline-select` 时生效；未声明时服务端忽略该字段并使用默认管线，行为与 `v0.11.0` 一致。值必须是 `GET /api/health.voicePipelines` 列出的管线之一；未知或本部署不可用的管线返回 `error`（`code = "invalid_event"`，`retryable = false`），不创建会话。`voicePipelines` 为空（旧网关或自定义部署）时字段原样交给服务端工厂判断。显式环境变量只决定默认管线，客户端选择可用管线时以客户端为准；被选管线不可用时打开上游返回 `provider_unavailable`，不回退到另一条管线。
+- `asrModel` / `ttsModel` / `ttsVoice` 只在客户端声明 `realtime.segmented-select` 时生效；未声明时服务端完全忽略这三个字段，行为与旧版本一致。非空值只做保守字符集校验（字母、数字、`.`、`_`、`-`），含其他字符返回 `error`（`code = "invalid_event"`，`retryable = false`），不创建会话；校验通过的值不查目录，交由上游打开时判断，未知模型或音色按 provider 失败上报。这三个字段只对 `"segmented"` 管线生效，`"realtime"` 管线忽略它们。
+- `session.ready` 不回传这些选择值；它们只影响本次会话的上游连接。进程默认仍由配置决定，见 [../reference/configuration.md](../reference/configuration.md)。
 
 ### 后端选择
 
@@ -229,9 +251,30 @@ ACP agent profile 决定启动哪个 agent、用什么命令与模型。选择�
 
 - `GET /api/health` 的 `realtimeModels` 列出可选实时模型及其已验证音色，`realtimeDefault` 给出进程默认的模型与音色。`realtimeModel` 必须是其中一个 id，`realtimeVoice` 必须是所选模型的 `voices` 之一；不合法时返回 `invalid_event`。默认目录只收录 `supportsTools = true` 的模型；显式配置为默认的 tool-less 模型仍可启动并进入纯语音模式，但不在可选列表里，只在 `realtimeDefault.supportsTools = false` 标明。
 - 省略或空字符串使用进程默认。客户端未修改选择时不应发送这两个字段；用户显式选择后才发送覆盖值。切换模型时，客户端应把音色重置为该模型列出的值，避免把旧模型的音色发给新模型。
-- `acpModel` 直接传给 ACP 的 `session/set_config_option`（`config_id = "model"`）。没有可校验的 ACP 模型目录，`acpModels` 只是输入建议，不校验也不拒绝其他值。
+- `acpModel` 直接传给 ACP 的 `session/set_config_option`（`config_id = "model"`）。没有可校验的 ACP 模型目录，`acpModels` 只是输入建议，不校验也不拒绝其他值；省略或为空时服务端使用 `GET /api/health` 的 `acpModelDefault`，而不是 agent CLI 自身的默认模型。
 - 当前只有 DashScope 有实时适配器，提供商不可按会话选择；API key、上游地址、ACP 命令/参数/工作目录、任务上限与提示词都是进程级配置，不上 wire。
 - 由 `protocol/codec_test.mbt`、`gateway/gateway_test.mbt`、`gateway/integration_test.mbt` 锁定。
+
+### 语音管线选择
+
+客户端声明 `realtime.pipeline-select` 后，可在 `session.hello.voicePipeline` 按会话选择语音管线；一个会话固定一条管线，要换就关闭重连。
+
+- `GET /api/health` 的 `voicePipelines` 列出本部署实际装配成立的管线（当前可为 `"realtime"` 与 `"segmented"`），`voicePipeline` 是默认管线。空数组表示旧部署未公布可选列表，客户端只按默认管线展示、不提供选择。
+- `voicePipeline` 省略或空串使用默认管线；非空值必须在 `voicePipelines` 中，否则返回 `invalid_event`。客户端未修改选择时可以不发送；用户显式选择后发送覆盖值，重连后沿用。
+- `"segmented"` 走 ASR → 文本模型 → TTS，始终支持工具，`realtimeModel` / `realtimeVoice` 对本次会话不生效；`"realtime"` 直通实时模型，工具支持按所选实时模型判断。管线选择与模型、音色、backend 等设置正交，仍由服务端决定可用集合。
+- 密钥、上游地址与进程命令仍是进程级配置，不上 wire，也不能由客户端传入。
+- 由 `protocol/codec_test.mbt`、`client/encode_test.mbt`、`gateway/gateway_test.mbt`、`gateway/integration_test.mbt`、`cmd/main/main_wbtest.mbt` 锁定。
+
+### 分段语音选择
+
+客户端声明 `realtime.segmented-select` 后，可在 `session.hello` 按会话覆盖分段管线的 ASR 模型（`asrModel`）、TTS 模型（`ttsModel`）与 TTS 音色（`ttsVoice`）；一个会话固定一组值，要换就关闭重连。
+
+- `GET /api/health` 的 `asrModels` / `ttsModels` / `ttsVoices` 是输入建议，不是校验白名单；`segmentedDefault` 给出客户端不发送覆盖值时实际使用的进程默认，客户端应把它作为占位提示展示。
+- 省略或空字符串使用进程默认。客户端未修改选择时不应发送这三个字段；用户显式选择后才发送覆盖值，重连后沿用。
+- 三个字段只做保守字符集校验（字母、数字、`.`、`_`、`-`）：非法字符返回 `invalid_event`，不创建会话；白名单外的合法值不拒绝，由上游打开时判断，未知模型或音色按 provider 失败上报。
+- 覆盖只对 `"segmented"` 管线生效；本会话走 `"realtime"` 管线时服务端忽略这三个字段。
+- 进程默认仍由 `ASR_MODEL`、`TTS_MODEL`、`TTS_VOICE` 等环境变量决定，见 [../reference/configuration.md](../reference/configuration.md)；本节只覆盖这三个键的会话级覆盖语义。
+- 由 `protocol/codec_test.mbt`、`client/encode_test.mbt`、`gateway/gateway_test.mbt`、`gateway/integration_test.mbt` 锁定。
 
 ### 工作目录选择
 
@@ -329,6 +372,8 @@ ACP agent profile 决定启动哪个 agent、用什么命令与模型。选择�
 `delegate_task` 受理后，网关立即让实时模型回一句简短的受理确认；任务完成后，网关再以一个新的语音轮次播报结果。因此最终答案通常出现在 `task.updated(status=completed)` 之后的 `audio.delta` / `transcript.final` 中，而不是受理那一轮。任务失败时同样会有一个语音轮次说明原因；用户显式取消导致 `cancelled` 时不再播报。客户端不能假设受理确认和最终结果是同一个回复。
 
 任务长时间运行时，网关按固定间隔（部署配置，默认 60 秒，可关闭）把该任务的最新进展作为一条背景消息注入语音对话，模型会用一句话转达进展。进展注入与结果播报共用同一条通道，不会同时发生；有未回答的权限提示时暂停注入。由 `gateway/integration_test.mbt` 的“running tasks get periodic progress announcements” 锁定。
+
+任务长时间没有任何后台事件（默认 180 秒，`MAJIWARI_TASK_SILENCE_MS` 可调，`0` 关闭）时，网关把它标记为 `failed`、请求 agent 停止，并按失败播报原因，因此一个卡住的后台代理不会让任务无限期停在 `running`，也不会有无声的永久等待。由 `livesched/scheduler_wbtest.mbt` 的 “a silent agent is failed after the silence bound and told to stop” 锁定。
 
 配置了 backend 时，网关还向实时模型提供两个工具：
 

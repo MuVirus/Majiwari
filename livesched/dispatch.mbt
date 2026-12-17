@@ -755,12 +755,36 @@ async fn Scheduler::handle_tool_call(
   let mut step = ""
   let mut text = ""
   let mut failure = ""
+  let mut silent = false
   @async.with_task_group() <| group => {
     group.spawn_bg(no_wait=true) <| () => {
       backend.submit(task_id, instruction)
     }
     for ;; {
-      match backend.next_event(task_id) {
+      let incoming = if self.task_silence_ms <= 0 {
+        backend.next_event(task_id)
+      } else {
+        let bounded = try
+          @async.with_timeout_opt(self.task_silence_ms) <| () => {
+            backend.next_event(task_id)
+          }
+        catch {
+          _ => None
+        }
+        match bounded {
+          Some(event) => event
+          None => {
+            // The agent stopped producing anything: no text, no step, no
+            // completion. Its own model call is stuck and would never end.
+            silent = true
+            failure = "the agent produced no output for " +
+              (self.task_silence_ms / 1000).to_string() +
+              "s, so the task was stopped"
+            break
+          }
+        }
+      }
+      match incoming {
         // The backend was closed; end the task instead of waiting forever.
         None => {
           failure = "the backend stopped before the task finished"
@@ -812,6 +836,11 @@ async fn Scheduler::handle_tool_call(
     backend.finish_task(task_id)
     Cancelled
   } else if failure != "" {
+    if silent {
+      // Ask the agent to stop before the turn is forgotten; an agent that
+      // answers the cancel ends its prompt instead of running on unobserved.
+      backend.cancel(task_id)
+    }
     self.task_updated(sink, task_id, "failed", failure, step)
     backend.finish_task(task_id)
     Failed(message=failure)

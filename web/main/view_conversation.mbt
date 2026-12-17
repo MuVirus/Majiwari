@@ -3,8 +3,13 @@
 ///|
 fn message_html(line : TranscriptLine) -> Html {
   let user = line.role == "user"
+  let bubble : Array[Html] = [text(line.text)]
+  if user && !line.closed {
+    // User transcript partials come from ASR and are still open until final.
+    bubble.push(@html.span(class="hint", [text(" 识别中…")]))
+  }
   @html.div(class=if user { "msg user" } else { "msg assistant" }, [
-    @html.div(class="bubble", [text(line.text)]),
+    @html.div(class="bubble", bubble),
   ])
 }
 

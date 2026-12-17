@@ -29,6 +29,34 @@ test "text deltas update the open line and a final closes it" {
 }
 
 ///|
+test "user ASR partials update one open line until final" {
+  let state = @client.initial_state()
+  feed(
+    state, "{\"type\":\"transcript.partial\",\"role\":\"user\",\"text\":\"你\"}",
+  )
+  feed(
+    state, "{\"type\":\"transcript.partial\",\"role\":\"user\",\"text\":\"你好\"}",
+  )
+  assert_eq(state.transcript.length(), 1)
+  assert_eq(state.transcript[0].role, "user")
+  assert_eq(state.transcript[0].text, "你好")
+  assert_false(state.transcript[0].closed)
+  feed(
+    state, "{\"type\":\"transcript.final\",\"role\":\"user\",\"text\":\"你好。\"}",
+  )
+  assert_eq(state.transcript.length(), 1)
+  assert_eq(state.transcript[0].text, "你好。")
+  assert_true(state.transcript[0].closed)
+  // A closed user line is not rewritten by the assistant reply.
+  feed(
+    state, "{\"type\":\"transcript.partial\",\"role\":\"assistant\",\"text\":\"在\"}",
+  )
+  assert_eq(state.transcript.length(), 2)
+  assert_eq(state.transcript[0].text, "你好。")
+  assert_eq(state.transcript[1].role, "assistant")
+}
+
+///|
 test "task progress upserts one entry per task id" {
   let state = @client.initial_state()
   feed(

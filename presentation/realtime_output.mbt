@@ -67,19 +67,33 @@ pub fn BuiltinRealtimeOutput::translate(
           }),
         ),
       )
-    @protocol.ServerEvent::TranscriptPartial(text~, ..) =>
-      Some(
-        @ports.OutputEvent::Delta(
-          stream_id~,
-          turn_id="",
-          sequence=0,
-          delta=@ports.OutputDelta::Text(text~),
-        ),
-      )
-    @protocol.ServerEvent::TranscriptFinal(text~, ..) =>
-      Some(
-        @ports.OutputEvent::Done(stream_id~, turn_id="", final_text=Some(text)),
-      )
+    @protocol.ServerEvent::TranscriptPartial(role~, text~, ..) =>
+      if role == "assistant" {
+        Some(
+          @ports.OutputEvent::Delta(
+            stream_id~,
+            turn_id="",
+            sequence=0,
+            delta=@ports.OutputDelta::Text(text~),
+          ),
+        )
+      } else {
+        // User transcripts are input-side semantics: pass them through with
+        // their role intact instead of turning them into assistant output.
+        None
+      }
+    @protocol.ServerEvent::TranscriptFinal(role~, text~, ..) =>
+      if role == "assistant" {
+        Some(
+          @ports.OutputEvent::Done(
+            stream_id~,
+            turn_id="",
+            final_text=Some(text),
+          ),
+        )
+      } else {
+        None
+      }
     @protocol.ServerEvent::PlaybackClear(reason~, ..) =>
       Some(@ports.OutputEvent::Cancelled(stream_id="", turn_id="", reason~))
     @protocol.ServerEvent::Error(code~, message~, retryable~) =>

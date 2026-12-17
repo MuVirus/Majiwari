@@ -44,7 +44,6 @@ pub struct SegmentedProvider {
   asr_epoch : @ref.Ref[Int64]
   active_stream : @ref.Ref[&@ports.LlmStreamPort?]
   current_stream_id : @ref.Ref[String]
-  pending_tts : @ref.Ref[Int32]
   tool_call_names : @ref.Ref[Map[String, String]]
   pending_tool_calls : @ref.Ref[Map[String, String]]
   turn_seq : @ref.Ref[Int64]

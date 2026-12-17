@@ -39,7 +39,7 @@
 
 - [ ] *实时语音框架（ASR+TTS 实现路径）*: 把语音入口换成 ASR → 文本模型（`LlmPort`）→ TTS 的三段流式级联，实时模型不再是默认语音路径；这是实时语音框架的实现路径，不是离线语音处理。
   - [x] `ports/asr.mbt` / `ports/tts.mbt` 定义接口: ASR 覆盖流式识别、时间戳与置信度，区分是否有 partial / 增量输出；TTS 约定合成输出的采样率与编码格式。已落地：`ports/capability.mbt` 声明能力域（模态、流式与增量、VAD 归属、时间戳粒度、中间转写、工具、是否可打断、输入输出音频格式），`ports/asr.mbt` 与 `ports/tts.mbt` 定义 `AsrPort` 与 `TtsPort`，型号与厂商名不进端口。能力域的取值见 [0014](../decisions/0014-segmented-asr-tts-voice.md)。
-  - [x] `asr/` / `tts/` 适配器: 先接云端，沿用厂商中立风格；端点、key 与 model 由配置决定，模块名与常量不写死厂商。端口行为测试放这里：`ports` 只有 trait 里的 `async fn` 声明、没有具体 async 函数，MoonBit 不给这个包链异步运行时，`async test` 在 `ports/` 不可用。已落地 DashScope 实时 ASR/TTS 适配器与能力声明。
+  - [x] `asr/` / `tts/` 适配器: 先接云端，沿用厂商中立风格；端点、key 与 model 由配置决定，模块名与常量不写死厂商。端口行为测试放这里：`ports` 只有 trait 里的 `async fn` 声明、没有具体 async 函数，MoonBit 不给这个包链异步运行时，`async test` 在 `ports/` 不可用。已落地 DashScope 实时 ASR/TTS 适配器与能力声明；TTS 另有非实时 HTTP 适配器（`TTS_HTTP_MODELS` 分派，见 [0018](../decisions/0018-http-tts-adapter.md)），非实时 ASR 因无服务端 VAD 暂不做。
   - [x] 分段编排器: 音频入 → ASR 局部/最终转写（partial 逐行替换）→ 文本模型（复用 `LlmPort` 与已装配的 chat completions 客户端，流式 token 边到边交给 TTS）→ TTS 音频出、按分句播放；对齐现有 `ServerEvent` 与工具的语义事件，不改北向 wire。已落地 `segmented/`：ASR→LLM→输出扇出到 TTS 与流式文字/字幕，经呈现层映射为现有北向事件。
   - [ ] 语音行为等价: VAD/端点检测、barge-in 打断（停 ASR 在途、取消文本在途、停 TTS 在播并清队列）、工具调用与结果、计划就绪注入、progress/result 播报、取消不播报、终态补发、双转写去重逐项对齐现有行为。
   - 判据：一条中文语音经 ASR → 文本模型 → TTS 回到音频；有 partial 转写、回复边生成边播、打断硬要求立即生效、三段延迟（ASR 尾点 + 文本首 token + TTS 首帧）可观测；等价清单每一项与现有行为一致；实时模型不再是默认语音路径。禁止以「等 ASR 最终转写 → 等文本全文 → 再整段合成」的批处理为验收目标。

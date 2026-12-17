@@ -106,7 +106,7 @@ MAJIWARI_ACP_MODEL=<model-id>
 | 症状 | 原因 | 解决 |
 | --- | --- | --- |
 | backend 列表没有 `acp` | 网关没找到 agent 命令 | 先 `opencode --version` 确认装好；仍不行就把 `MAJIWARI_ACP_COMMAND` 设为完整路径（Windows 支持直接指 `.exe` 或 npm 的 `.cmd` 垫片） |
-| 任务长期 `running` 无进展、无结果 | agent 默认模型被限流，停在 provider 重试里 | 显式设置 `MAJIWARI_ACP_MODEL`（见 [../reference/configuration.md](../reference/configuration.md)） |
+| 任务长期 `running` 无进展、无结果 | agent 模型被限流，停在 provider 重试里；超过静默上限后任务会转为 `failed` 并播报原因 | 会话默认已使用 `acpModelDefault`；要换模型用 `MAJIWARI_ACP_MODEL` 或网页里的模型选择（见 [../reference/configuration.md](../reference/configuration.md)） |
 | 权限弹窗消失、任务失败 | 60 秒超时未回答，按 `deny` 处理 | 弹窗出现时尽快决定；重复操作选 `allow_task` 减少弹窗 |
 | agent 写错了目录 | 工作目录是会话级的，`MAJIWARI_ACP_CWD` 只是默认值 | 委派前确认「浏览…」选中的路径；换目录要重连 |
 | 每个任务都「失忆」 | agent 不跨任务记忆（每个任务一个 ACP session） | 指令写全上下文；连续多步并成一个任务说 |

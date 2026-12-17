@@ -604,6 +604,12 @@ struct FakeProvider {
   /// Overrides passed by the gateway at session start.
   mut model : String
   mut voice : String
+  /// Segmented-pipeline overrides passed by the gateway at session start.
+  mut asr_model : String
+  mut tts_model : String
+  mut tts_voice : String
+  /// The pipeline the gateway selected for this session.
+  mut pipeline : String
   /// The system prompt the gateway handed over for this session. The
   /// application layer owns the wording, so the gateway only picks between a
   /// tool-capable prompt and a voice-only one.
@@ -623,6 +629,10 @@ fn FakeProvider::new() -> FakeProvider {
     tools: None,
     model: "",
     voice: "",
+    asr_model: "",
+    tts_model: "",
+    tts_voice: "",
+    pipeline: "",
     instructions: "",
     events: @aqueue.Queue(kind=Blocking(16)),
   }
@@ -758,11 +768,15 @@ pub impl @ports.RealtimeProvider for FakeProvider with fn capability(_self) {
 
 ///|
 fn fake_factory(provider : FakeProvider) -> @gateway.ProviderFactory {
-  fn(_session_id, tools, model, voice, instructions) {
+  fn(_session_id, tools, selection, instructions, pipeline) {
     provider.tools = tools
-    provider.model = model
-    provider.voice = voice
+    provider.model = selection.realtime_model
+    provider.voice = selection.realtime_voice
+    provider.asr_model = selection.asr_model
+    provider.tts_model = selection.tts_model
+    provider.tts_voice = selection.tts_voice
     provider.instructions = instructions
+    provider.pipeline = pipeline
     Ok(provider as &@ports.RealtimeProvider)
   }
 }
@@ -1125,6 +1139,10 @@ async fn hello(ws : @websocket.Conn) -> Unit {
       realtime_model=None,
       realtime_voice=None,
       acp_model=None,
+      voice_pipeline=None,
+      asr_model=None,
+      tts_model=None,
+      tts_voice=None,
     ),
   )
 }
@@ -1147,6 +1165,10 @@ async fn hello_with_permission(ws : @websocket.Conn) -> Unit {
       realtime_model=None,
       realtime_voice=None,
       acp_model=None,
+      voice_pipeline=None,
+      asr_model=None,
+      tts_model=None,
+      tts_voice=None,
     ),
   )
 }
@@ -1171,6 +1193,10 @@ async fn hello_with_task_graph(ws : @websocket.Conn) -> Unit {
       realtime_model=None,
       realtime_voice=None,
       acp_model=None,
+      voice_pipeline=None,
+      asr_model=None,
+      tts_model=None,
+      tts_voice=None,
     ),
   )
 }
@@ -1196,6 +1222,10 @@ async fn hello_with_plan_graph(ws : @websocket.Conn) -> Unit {
       realtime_model=None,
       realtime_voice=None,
       acp_model=None,
+      voice_pipeline=None,
+      asr_model=None,
+      tts_model=None,
+      tts_voice=None,
     ),
   )
 }
@@ -1380,6 +1410,10 @@ async test "unsupported major version is rejected" {
         realtime_model=None,
         realtime_voice=None,
         acp_model=None,
+        voice_pipeline=None,
+        asr_model=None,
+        tts_model=None,
+        tts_voice=None,
       ),
     )
     match read_event(ws) {
@@ -3988,6 +4022,10 @@ async fn hello_in(ws : @websocket.Conn, workspace : String) -> Unit {
       realtime_model=None,
       realtime_voice=None,
       acp_model=None,
+      voice_pipeline=None,
+      asr_model=None,
+      tts_model=None,
+      tts_voice=None,
     ),
   )
 }
@@ -4014,6 +4052,10 @@ async fn hello_pair(
       realtime_model=None,
       realtime_voice=None,
       acp_model=None,
+      voice_pipeline=None,
+      asr_model=None,
+      tts_model=None,
+      tts_voice=None,
     ),
   )
 }
@@ -4342,6 +4384,10 @@ async fn hello_agent(ws : @websocket.Conn, agent : String) -> Unit {
       realtime_model=None,
       realtime_voice=None,
       acp_model=None,
+      voice_pipeline=None,
+      asr_model=None,
+      tts_model=None,
+      tts_voice=None,
     ),
   )
 }
@@ -4424,6 +4470,66 @@ async fn hello_select(
       realtime_model=model,
       realtime_voice=voice,
       acp_model~,
+      voice_pipeline=None,
+      asr_model=None,
+      tts_model=None,
+      tts_voice=None,
+    ),
+  )
+}
+
+///|
+/// Handshake that carries the optional segmented-pipeline selections.
+async fn hello_segmented(
+  ws : @websocket.Conn,
+  capabilities : Array[String],
+  asr_model : String?,
+  tts_model : String?,
+  tts_voice : String?,
+) -> Unit {
+  send_client(
+    ws,
+    @protocol.ClientEvent::Hello(
+      request_id="c-1",
+      protocol_version=@protocol.protocol_version,
+      capabilities~,
+      backend="none",
+      workspace="",
+      agent="",
+      realtime_model=None,
+      realtime_voice=None,
+      acp_model=None,
+      voice_pipeline=None,
+      asr_model~,
+      tts_model~,
+      tts_voice~,
+    ),
+  )
+}
+
+///|
+/// Handshake that carries an optional voice pipeline selection.
+async fn hello_pipeline(
+  ws : @websocket.Conn,
+  capabilities : Array[String],
+  pipeline : String?,
+) -> Unit {
+  send_client(
+    ws,
+    @protocol.ClientEvent::Hello(
+      request_id="c-1",
+      protocol_version=@protocol.protocol_version,
+      capabilities~,
+      backend="acp",
+      workspace="",
+      agent="",
+      realtime_model=None,
+      realtime_voice=None,
+      acp_model=None,
+      voice_pipeline=pipeline,
+      asr_model=None,
+      tts_model=None,
+      tts_voice=None,
     ),
   )
 }
@@ -4568,6 +4674,265 @@ async test "hello rejects a voice not allowed for the selected model" {
     selections=test_selection_catalog(),
   )
   assert_eq(provider.model, "")
+}
+
+///|
+async test "hello selects the voice pipeline per session" {
+  let provider = FakeProvider::new()
+  let catalog = @gateway.SelectionCatalog::new(
+    realtime_models=[],
+    acp_models=[],
+    voice_pipeline="realtime",
+    voice_pipelines=["realtime", "segmented"],
+  )
+  with_gateway_custom(
+    provider,
+    @gateway.Workspaces::disabled(),
+    test_backends("none"),
+    "",
+    async fn(port) {
+      let selected = @websocket.connect("ws://127.0.0.1:\{port}/api/realtime")
+      defer selected.close()
+      hello_pipeline(
+        selected,
+        [@protocol.capability_audio_in, @protocol.capability_pipeline_select],
+        Some("segmented"),
+      )
+      match read_event(selected) {
+        Some(@protocol.ServerEvent::Ready(..)) => ()
+        _ => fail("a valid pipeline selection should reach session.ready")
+      }
+      assert_eq(provider.pipeline, "segmented")
+      // Omitting the field keeps the deployment default.
+      let defaulted = @websocket.connect("ws://127.0.0.1:\{port}/api/realtime")
+      defer defaulted.close()
+      hello_pipeline(
+        defaulted,
+        [@protocol.capability_audio_in, @protocol.capability_pipeline_select],
+        None,
+      )
+      match read_event(defaulted) {
+        Some(@protocol.ServerEvent::Ready(..)) => ()
+        _ => fail("an omitted pipeline should reach session.ready")
+      }
+      assert_eq(provider.pipeline, "realtime")
+      // A client without the capability cannot switch pipelines.
+      let old_client = @websocket.connect("ws://127.0.0.1:\{port}/api/realtime")
+      defer old_client.close()
+      hello_pipeline(
+        old_client,
+        [@protocol.capability_audio_in],
+        Some("segmented"),
+      )
+      match read_event(old_client) {
+        Some(@protocol.ServerEvent::Ready(..)) => ()
+        _ => fail("a client without the capability should still connect")
+      }
+      assert_eq(provider.pipeline, "realtime")
+    },
+    selections=catalog,
+  )
+}
+
+///|
+async test "hello rejects an unavailable voice pipeline" {
+  let provider = FakeProvider::new()
+  let catalog = @gateway.SelectionCatalog::new(
+    realtime_models=[],
+    acp_models=[],
+    voice_pipeline="realtime",
+    voice_pipelines=["realtime", "segmented"],
+  )
+  with_gateway_custom(
+    provider,
+    @gateway.Workspaces::disabled(),
+    test_backends("none"),
+    "",
+    async fn(port) {
+      let ws = @websocket.connect("ws://127.0.0.1:\{port}/api/realtime")
+      defer ws.close()
+      hello_pipeline(
+        ws,
+        [@protocol.capability_audio_in, @protocol.capability_pipeline_select],
+        Some("ghost"),
+      )
+      match read_event(ws) {
+        Some(@protocol.ServerEvent::Error(code~, retryable~, ..)) => {
+          assert_eq(code, @protocol.ErrorCode::InvalidEvent)
+          assert_false(retryable)
+        }
+        _ => fail("an unknown pipeline should be rejected")
+      }
+    },
+    selections=catalog,
+  )
+  assert_eq(provider.pipeline, "")
+}
+
+///|
+async test "hello passes segmented selections to the provider factory" {
+  let provider = FakeProvider::new()
+  with_gateway_custom(
+    provider,
+    @gateway.Workspaces::disabled(),
+    test_backends("none"),
+    "",
+    async fn(port) {
+      let ws = @websocket.connect("ws://127.0.0.1:\{port}/api/realtime")
+      defer ws.close()
+      hello_segmented(
+        ws,
+        [@protocol.capability_audio_in, @protocol.capability_segmented_select],
+        Some("qwen3-asr-flash-realtime"),
+        Some("qwen3-tts-flash-realtime"),
+        Some("Cherry"),
+      )
+      match read_event(ws) {
+        Some(@protocol.ServerEvent::Ready(..)) => ()
+        _ => fail("a valid segmented selection should reach session.ready")
+      }
+      assert_eq(provider.asr_model, "qwen3-asr-flash-realtime")
+      assert_eq(provider.tts_model, "qwen3-tts-flash-realtime")
+      assert_eq(provider.tts_voice, "Cherry")
+      // Omitting the fields keeps the process defaults.
+      let defaulted = @websocket.connect("ws://127.0.0.1:\{port}/api/realtime")
+      defer defaulted.close()
+      hello_segmented(
+        defaulted,
+        [@protocol.capability_audio_in, @protocol.capability_segmented_select],
+        None,
+        None,
+        None,
+      )
+      match read_event(defaulted) {
+        Some(@protocol.ServerEvent::Ready(..)) => ()
+        _ => fail("an omitted segmented selection should reach session.ready")
+      }
+      assert_eq(provider.asr_model, "")
+      assert_eq(provider.tts_model, "")
+      assert_eq(provider.tts_voice, "")
+    },
+    selections=@gateway.SelectionCatalog::disabled(),
+  )
+}
+
+///|
+async test "hello ignores segmented fields without the capability" {
+  let provider = FakeProvider::new()
+  with_gateway_custom(
+    provider,
+    @gateway.Workspaces::disabled(),
+    test_backends("none"),
+    "",
+    async fn(port) {
+      let ws = @websocket.connect("ws://127.0.0.1:\{port}/api/realtime")
+      defer ws.close()
+      hello_segmented(
+        ws,
+        [@protocol.capability_audio_in],
+        Some("qwen3-asr-flash-realtime"),
+        Some("qwen3-tts-flash-realtime"),
+        Some("Cherry"),
+      )
+      match read_event(ws) {
+        Some(@protocol.ServerEvent::Ready(..)) => ()
+        _ => fail("a client without the capability should still connect")
+      }
+    },
+    selections=@gateway.SelectionCatalog::disabled(),
+  )
+  assert_eq(provider.asr_model, "")
+  assert_eq(provider.tts_model, "")
+  assert_eq(provider.tts_voice, "")
+}
+
+///|
+async test "hello rejects a segmented selection with unsafe characters" {
+  let provider = FakeProvider::new()
+  with_gateway_custom(
+    provider,
+    @gateway.Workspaces::disabled(),
+    test_backends("none"),
+    "",
+    async fn(port) {
+      let ws = @websocket.connect("ws://127.0.0.1:\{port}/api/realtime")
+      defer ws.close()
+      hello_segmented(
+        ws,
+        [@protocol.capability_audio_in, @protocol.capability_segmented_select],
+        None,
+        None,
+        Some("Cherry; rm -rf /"),
+      )
+      match read_event(ws) {
+        Some(@protocol.ServerEvent::Error(code~, retryable~, ..)) => {
+          assert_eq(code, @protocol.ErrorCode::InvalidEvent)
+          assert_false(retryable)
+        }
+        _ => fail("an unsafe segmented selection should be rejected")
+      }
+    },
+    selections=@gateway.SelectionCatalog::disabled(),
+  )
+  assert_eq(provider.tts_voice, "")
+}
+
+///|
+async test "segmented pipeline selection keeps tools for a tool-less realtime default" {
+  let base = @fs.tmpdir(prefix="majiwari-pipeline-tools-")
+  let resolved = @fs.realpath(base) catch { _ => base }
+  let provider = FakeProvider::new()
+  let catalog = @gateway.SelectionCatalog::new(
+    realtime_models=[
+      {
+        id: "qwen-audio-3.1-realtime-plus",
+        voices: ["longanqian_v3.1"],
+        supports_tools: true,
+      },
+    ],
+    acp_models=[],
+    default_model="qwen-audio-3.1-realtime-flash",
+    default_voice="longanqian_v3.1",
+    default_supports_tools=false,
+    voice_pipeline="realtime",
+    voice_pipelines=["realtime", "segmented"],
+  )
+  with_gateway_custom(
+    provider,
+    @gateway.Workspaces::new(resolved),
+    test_backends("acp"),
+    "",
+    async fn(port) {
+      let ws = @websocket.connect("ws://127.0.0.1:\{port}/api/realtime")
+      defer ws.close()
+      hello_pipeline(
+        ws,
+        [
+          @protocol.capability_audio_in, @protocol.capability_model_select, @protocol.capability_pipeline_select,
+          @protocol.capability_task, @protocol.capability_permission,
+        ],
+        Some("segmented"),
+      )
+      match read_event(ws) {
+        Some(@protocol.ServerEvent::Ready(capabilities~, ..)) => {
+          assert_true(capabilities.contains(@protocol.capability_task))
+          assert_true(capabilities.contains(@protocol.capability_permission))
+        }
+        _ => fail("a segmented selection should reach session.ready")
+      }
+    },
+    open_backend=fn(_session_id, _backend_id, _workspace, _agent, _model) {
+      Ok(FakeBackend::new() as &@ports.BackendPort)
+    },
+    selections=catalog,
+  )
+  assert_eq(provider.pipeline, "segmented")
+  match provider.tools {
+    None => fail("a segmented pipeline must receive the task tools")
+    Some(_) => ()
+  }
+  assert_true(provider.instructions.contains("tools available"))
+  @fs.remove(base, recursive=true, allow_missing=true)
 }
 
 ///|
@@ -5690,4 +6055,101 @@ async test "per-session tool-capable model keeps tools and capabilities" {
   }
   assert_true(provider.instructions.contains("tools available"))
   @fs.remove(base, recursive=true, allow_missing=true)
+}
+
+///|
+/// A session that requests no agent model still gets the deployment default,
+/// never the agent CLI's own (often rate-limited) default.
+async test "an unselected agent model falls back to the deployment default" {
+  let provider = FakeProvider::new()
+  let seen : Array[String] = []
+  let factory : @gateway.BackendFactory = fn(
+    _session_id,
+    _backend_id,
+    _workspace,
+    _agent,
+    model,
+  ) {
+    seen.push(model)
+    Ok(FakeBackend::new() as &@ports.BackendPort)
+  }
+  let catalog = @gateway.SelectionCatalog::new(
+    realtime_models=[],
+    acp_models=["opencode/free"],
+    default_acp_model="opencode/free",
+  )
+  with_gateway_custom(
+    provider,
+    @gateway.Workspaces::disabled(),
+    test_backends("none"),
+    "",
+    async fn(port) {
+      let ws = @websocket.connect("ws://127.0.0.1:\{port}/api/realtime")
+      defer ws.close()
+      hello_select(
+        ws,
+        [
+          @protocol.capability_audio_in, @protocol.capability_audio_out, @protocol.capability_model_select,
+        ],
+        None,
+        None,
+        None,
+      )
+      match read_event(ws) {
+        Some(@protocol.ServerEvent::Ready(..)) => ()
+        _ => fail("the session should become ready")
+      }
+    },
+    open_backend=factory,
+    selections=catalog,
+  )
+  assert_eq(seen, ["opencode/free"])
+}
+
+///|
+/// An explicit per-session agent model still wins over the deployment default.
+async test "an explicit agent model overrides the deployment default" {
+  let provider = FakeProvider::new()
+  let seen : Array[String] = []
+  let factory : @gateway.BackendFactory = fn(
+    _session_id,
+    _backend_id,
+    _workspace,
+    _agent,
+    model,
+  ) {
+    seen.push(model)
+    Ok(FakeBackend::new() as &@ports.BackendPort)
+  }
+  let catalog = @gateway.SelectionCatalog::new(
+    realtime_models=[],
+    acp_models=["opencode/free", "opencode/pick"],
+    default_acp_model="opencode/free",
+  )
+  with_gateway_custom(
+    provider,
+    @gateway.Workspaces::disabled(),
+    test_backends("none"),
+    "",
+    async fn(port) {
+      let ws = @websocket.connect("ws://127.0.0.1:\{port}/api/realtime")
+      defer ws.close()
+      hello_select(
+        ws,
+        [
+          @protocol.capability_audio_in, @protocol.capability_audio_out, @protocol.capability_model_select,
+        ],
+        None,
+        None,
+        Some("opencode/pick"),
+      )
+      match read_event(ws) {
+        Some(@protocol.ServerEvent::Ready(..)) => ()
+        _ => fail("the session should become ready")
+      }
+    },
+    open_backend=factory,
+    selections=catalog,
+  )
+  assert_eq(seen, ["opencode/pick"])
 }

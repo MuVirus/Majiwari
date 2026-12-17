@@ -99,9 +99,9 @@
 - 文本模型上下文治理仍未完成：历史留在上游、无裁剪无摘要、播报成本随轮次增长，见 [next-steps.md「播报成本与上下文治理」](../plan/next-steps.md#其次)。
 - 已知缺口列清楚：
   - 时间戳缺失：`qwen3-asr-flash-realtime` 官方明确不返回句级或词级时间戳，需要字幕或对齐的能力只能换模型或另做对齐。
-  - TTS 分句：官方 `server_commit` 与 `commit` 两种模式都已确认可用；文本回复由服务端切分还是本地按标点切句、如何排队与合并，尚未定。
+  - TTS 分句：已定为本地按标点切句。文本增量先缓冲在 `outputs/tts_output_part.mbt`，命中句末标点（。！？；…!?; 与换行，ASCII 句点仅在后随空白时算句末）才 `send_text + commit` 一次合成整句；回复结束由分段提供者调用 `flush` 提交无标点尾巴，超过上限的无标点长段整体提交以压住起播延迟。提交模式仍用 `commit`，不用 `server_commit`。
   - VAD 归属能力化：第一版只声明 server，本地 VAD 未实现。
-  - 切换配置：会话级还是部署级选择管线的配置键未定，本次不新增 wire。
+  - 切换配置：已定为默认管线加会话级选择：`VOICE_PIPELINE` 只决定默认管线，客户端声明 `realtime.pipeline-select` 后可用 `session.hello.voicePipeline` 选择 `GET /api/health.voicePipelines` 列出的可用管线，规则见 [../contract/README.md](../contract/README.md)。
   - 价格复核：已完成。ASR 0.00033 元/秒、TTS ¥1 每万字符（均为华北2北京官方原价）已回官方页核对。
   - TTS 下线：`qwen3-tts-flash-realtime` 已确认 2027-03-01 下线，继任的实时型号官方尚未公布；型号必须可配且只留在适配器与配置里。
   - 打断与上游协议：ASR 与 TTS 都没有「取消在途」事件，打断走断开重连还是本地丢弃，待实现选型（见「打断语义」的上游约束）。
@@ -110,8 +110,8 @@
 ## 落地现状
 
 - 三段流式级联已落地：`asr/`、`tts/`、`llm/` 的流式 `stream`、`assembly/` 能力装配与 `segmented/` 分段提供者均已建成，分段回复经呈现层扇出到 TTS 与文字/字幕输出部件；配置键 `VOICE_PIPELINE` 与分段相关键见 [../reference/configuration.md](../reference/configuration.md)。
-- 口径已对齐：默认 `VOICE_PIPELINE=auto` 在分段部件齐全（ASR、文本模型、TTS）时选分段，分段不全但实时模型可用时回退实时；显式 `segmented` / `realtime` 仍强制并校验对应路径。
-- 打断选型：当前采用本地丢弃迟到输出并中断 ASR/TTS 会话，不做断开重连；其余已知缺口中的 TTS 分句与上下文治理仍未决。
+- 口径已对齐：默认 `VOICE_PIPELINE=auto` 在分段部件齐全（ASR、文本模型、TTS）时选分段，分段不全但实时模型可用时回退实时；显式 `segmented` / `realtime` 仍校验对应路径，客户端可在声明 `realtime.pipeline-select` 后按会话覆盖默认管线（所选不可用时报错、不回退）。
+- 打断选型：当前采用本地丢弃迟到输出并中断 ASR/TTS 会话，不做断开重连；TTS 分句已定为本地按标点切句（见「已知缺口」），其余已知缺口中的上下文治理仍未决。
 
 ## 落地顺序
 

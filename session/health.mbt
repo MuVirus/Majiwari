@@ -128,6 +128,11 @@ pub(all) struct RealtimeModelEntry {
 pub(all) struct SelectionCatalog {
   realtime_models : Array[RealtimeModelEntry]
   acp_models : Array[String]
+  /// The ACP model a session uses when it requests none, published as
+  /// `acpModelDefault`. The deployment decides this, so a client that cannot
+  /// or does not select a model still gets the one the deployment tested —
+  /// never the agent CLI's own possibly rate-limited default.
+  default_acp_model : String
   default_realtime_model : String
   default_realtime_voice : String
   /// Tool support of the process-default model. A tool-less default is not in
@@ -138,6 +143,34 @@ pub(all) struct SelectionCatalog {
   /// ASR -> text model -> TTS pipeline) that always supports tools regardless
   /// of the selected realtime model id.
   pipeline_supports_tools : Bool
+  /// The pipeline this deployment actually runs: `"realtime"` for a direct
+  /// realtime model, `"segmented"` for ASR -> text model -> TTS. Empty when
+  /// unknown or not supplied by an older/custom deployment.
+  voice_pipeline : String
+  /// The voice pipelines this deployment can open per session, for example
+  /// `["realtime", "segmented"]`. Empty when unknown or not supplied; clients
+  /// then treat only the default pipeline as available.
+  voice_pipelines : Array[String]
+  /// Suggested ASR model ids for the segmented pipeline, published as
+  /// `asrModels` on `GET /api/health`. Suggestions, not a whitelist: a
+  /// per-session `asrModel` outside this list is passed to the provider, which
+  /// reports an unknown id as a provider failure.
+  asr_models : Array[String]
+  /// Suggested TTS model ids for the segmented pipeline, published as
+  /// `ttsModels` on `GET /api/health`. Suggestions, not a whitelist.
+  tts_models : Array[String]
+  /// Suggested TTS voice ids for the segmented pipeline, published as
+  /// `ttsVoices` on `GET /api/health`. Suggestions, not a whitelist.
+  tts_voices : Array[String]
+  /// The process-default ASR model for the segmented pipeline, published on
+  /// `segmentedDefault`.
+  default_asr_model : String
+  /// The process-default TTS model for the segmented pipeline, published on
+  /// `segmentedDefault`.
+  default_tts_model : String
+  /// The process-default TTS voice for the segmented pipeline, published on
+  /// `segmentedDefault`.
+  default_tts_voice : String
 }
 
 ///|
@@ -147,10 +180,19 @@ pub fn SelectionCatalog::disabled() -> SelectionCatalog {
   {
     realtime_models: [],
     acp_models: [],
+    default_acp_model: "",
     default_realtime_model: "",
     default_realtime_voice: "",
     default_realtime_supports_tools: true,
     pipeline_supports_tools: false,
+    voice_pipeline: "",
+    voice_pipelines: [],
+    asr_models: [],
+    tts_models: [],
+    tts_voices: [],
+    default_asr_model: "",
+    default_tts_model: "",
+    default_tts_voice: "",
   }
 }
 
@@ -162,18 +204,36 @@ pub fn SelectionCatalog::disabled() -> SelectionCatalog {
 pub fn SelectionCatalog::new(
   realtime_models~ : Array[RealtimeModelEntry],
   acp_models~ : Array[String],
+  default_acp_model~ : String = "",
   default_model~ : String = "",
   default_voice~ : String = "",
   default_supports_tools~ : Bool = true,
   pipeline_supports_tools~ : Bool = false,
+  voice_pipeline~ : String = "",
+  voice_pipelines~ : Array[String] = [],
+  asr_models~ : Array[String] = [],
+  tts_models~ : Array[String] = [],
+  tts_voices~ : Array[String] = [],
+  default_asr_model~ : String = "",
+  default_tts_model~ : String = "",
+  default_tts_voice~ : String = "",
 ) -> SelectionCatalog {
   {
     realtime_models,
     acp_models,
+    default_acp_model,
     default_realtime_model: default_model,
     default_realtime_voice: default_voice,
     default_realtime_supports_tools: default_supports_tools,
     pipeline_supports_tools,
+    voice_pipeline,
+    voice_pipelines,
+    asr_models,
+    tts_models,
+    tts_voices,
+    default_asr_model,
+    default_tts_model,
+    default_tts_voice,
   }
 }
 
@@ -189,7 +249,30 @@ pub fn SelectionCatalog::supports_tools(
   self : SelectionCatalog,
   model : String,
 ) -> Bool {
-  if self.pipeline_supports_tools {
+  self.supports_tools_for(model, "")
+}
+
+///|
+/// Whether the session selected by `model` and `pipeline` supports tools.
+///
+/// A segmented pipeline always supports tools regardless of the selected
+/// realtime model id. An explicit `"realtime"` pipeline is gated on the
+/// realtime model alone. An empty pipeline keeps the legacy behavior: the
+/// deployment's `pipeline_supports_tools` flag applies. An empty model id means
+/// the process default, whose flag is kept separately because tool-less models
+/// are not advertised in the catalogue. A model that is not in a non-empty
+/// catalogue is treated as tool-less: the gateway cannot safely offer a tool
+/// the deployment has not declared. An empty catalogue keeps the legacy
+/// behavior (custom provider, no gating).
+pub fn SelectionCatalog::supports_tools_for(
+  self : SelectionCatalog,
+  model : String,
+  pipeline : String,
+) -> Bool {
+  if pipeline == "segmented" {
+    return true
+  }
+  if pipeline == "" && self.pipeline_supports_tools {
     return true
   }
   if self.realtime_models.is_empty() {
@@ -214,6 +297,78 @@ pub fn SelectionCatalog::supports_tools(
 }
 
 ///|
+/// Resolve the per-session voice pipeline request.
+///
+/// An empty request keeps the deployment default (`voice_pipeline`, which may
+/// itself be empty for an older/custom deployment). A non-empty request must be
+/// in a non-empty `voice_pipelines` catalogue; an empty catalogue passes the
+/// request through to the provider factory, which validates it.
+pub fn SelectionCatalog::resolve_pipeline(
+  self : SelectionCatalog,
+  requested : String,
+) -> Result[String, String] {
+  if requested == "" {
+    return Ok(self.voice_pipeline)
+  }
+  if self.voice_pipelines.is_empty() || self.voice_pipelines.contains(requested) {
+    return Ok(requested)
+  }
+  Err(
+    "voice pipeline is not available; choose one of the pipelines from GET /api/health",
+  )
+}
+
+///|
+/// Validate the per-session segmented-pipeline overrides (`asrModel`,
+/// `ttsModel`, `ttsVoice`).
+///
+/// The catalog lists suggestions, not a whitelist: a deployment cannot verify
+/// every id a provider accepts, so an override outside the suggestion lists is
+/// passed through and the provider reports an unknown id as a provider
+/// failure. Validation is a conservative charset check that rejects values a
+/// provider cannot carry safely. An empty value means "keep the process
+/// default" and is returned as-is.
+pub fn SelectionCatalog::resolve_segmented(
+  _ : SelectionCatalog,
+  asr_model : String,
+  tts_model : String,
+  tts_voice : String,
+) -> Result[(String, String, String), String] {
+  let checks = [
+    ("asrModel", asr_model),
+    ("ttsModel", tts_model),
+    ("ttsVoice", tts_voice),
+  ]
+  for pair in checks {
+    let (field, value) = pair
+    if !is_plain_selection_token(value) {
+      return Err(
+        "\{field} may only contain letters, digits, dots, underscores, and dashes",
+      )
+    }
+  }
+  Ok((asr_model, tts_model, tts_voice))
+}
+
+///|
+/// A conservative charset for free-form per-session selection values: letters,
+/// digits, dots, underscores, and dashes. It accepts every model and voice id
+/// the adapters use today and leaves no room for control characters or
+/// structured payloads.
+fn is_plain_selection_token(value : String) -> Bool {
+  for ch in value.iter() {
+    let is_lower = ch >= 'a' && ch <= 'z'
+    let is_upper = ch >= 'A' && ch <= 'Z'
+    let is_digit = ch >= '0' && ch <= '9'
+    let is_punct = ch == '.' || ch == '_' || ch == '-'
+    if !(is_lower || is_upper || is_digit || is_punct) {
+      return false
+    }
+  }
+  true
+}
+
+///|
 /// The enumeration added to `GET /api/health`. Contains ids only: never a key,
 /// endpoint, command, argument, or working directory.
 pub fn SelectionCatalog::payload(self : SelectionCatalog) -> Json {
@@ -235,6 +390,22 @@ pub fn SelectionCatalog::payload(self : SelectionCatalog) -> Json {
   for model in self.acp_models {
     acp.push(Json::string(model))
   }
+  let pipelines : Array[Json] = []
+  for pipeline in self.voice_pipelines {
+    pipelines.push(Json::string(pipeline))
+  }
+  let asr : Array[Json] = []
+  for model in self.asr_models {
+    asr.push(Json::string(model))
+  }
+  let tts_models : Array[Json] = []
+  for model in self.tts_models {
+    tts_models.push(Json::string(model))
+  }
+  let tts_voices : Array[Json] = []
+  for voice in self.tts_voices {
+    tts_voices.push(Json::string(voice))
+  }
   Json::object({
     "realtimeModels": Json::array(models),
     "realtimeDefault": Json::object({
@@ -245,6 +416,17 @@ pub fn SelectionCatalog::payload(self : SelectionCatalog) -> Json {
       ),
     }),
     "acpModels": Json::array(acp),
+    "acpModelDefault": Json::string(self.default_acp_model),
+    "voicePipeline": Json::string(self.voice_pipeline),
+    "voicePipelines": Json::array(pipelines),
+    "asrModels": Json::array(asr),
+    "ttsModels": Json::array(tts_models),
+    "ttsVoices": Json::array(tts_voices),
+    "segmentedDefault": Json::object({
+      "asrModel": Json::string(self.default_asr_model),
+      "ttsModel": Json::string(self.default_tts_model),
+      "ttsVoice": Json::string(self.default_tts_voice),
+    }),
   })
 }
 

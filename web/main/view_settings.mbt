@@ -229,29 +229,157 @@ fn pending_block() -> Html {
 }
 
 ///|
+fn voice_pipeline_text(pipeline : String) -> String {
+  match pipeline {
+    "segmented" => "分段（ASR→文本模型→TTS）"
+    "realtime" => "直通实时模型"
+    "" => dash()
+    other => other
+  }
+}
+
+///|
+fn voice_pipeline_label(pipeline : String) -> String {
+  match pipeline {
+    "segmented" => "分段 ASR→文本模型→TTS"
+    "realtime" => "实时模型"
+    "" => dash()
+    other => other
+  }
+}
+
+///|
+fn voice_pipeline_options_html(model : Model) -> Array[Html] {
+  let options = voice_pipeline_options(model)
+  options.map(fn(pipeline) {
+    @html.option(
+      value=pipeline,
+      selected=pipeline == active_voice_pipeline(model),
+      [text(voice_pipeline_label(pipeline))],
+    )
+  })
+}
+
+///|
+fn segmented_field(
+  label : String,
+  value : String,
+  default_value : String,
+  suggestions : Array[String],
+  datalist_id : String,
+  disabled : Bool,
+  on_input : (String) -> Cmd,
+) -> Html {
+  row(
+    label,
+    @html.div(class="inline", [
+      @html.input(
+        list=datalist_id,
+        value~,
+        placeholder=if default_value == "" { dash() } else { default_value },
+        class="control",
+        on_input~,
+        attrs=@html.Attrs::build().disabled(disabled),
+      ),
+      @html.datalist(
+        id=datalist_id,
+        suggestions.map(fn(value) { @html.option(value~, [text(value)]) }),
+      ),
+    ]),
+  )
+}
+
+///|
 fn voice_block(model : Model, emit : Emit[Msg]) -> Html {
+  let current_pipeline = active_voice_pipeline(model)
+  let segmented = current_pipeline == "segmented"
+  let pipeline_control : Html = if pipeline_selectable(model) {
+    @html.select(
+      class="control",
+      disabled=model.running,
+      on_change=fn(value) { emit(Msg::VoicePipelineChanged(value)) },
+      voice_pipeline_options_html(model),
+    )
+  } else {
+    @html.span(class="value", [text(voice_pipeline_text(current_pipeline))])
+  }
   let children : Array[Html] = [
     @html.div(class="rows-title", [text("语音")]),
-    row("提供商", @html.span(class="value", [text("DashScope")])),
-    row(
-      "模型",
-      @html.select(
-        class="control",
-        disabled=model.running || model.realtime_models.length() == 0,
-        on_change=fn(value) { emit(Msg::RealtimeModelChanged(value)) },
-        realtime_model_options(model),
-      ),
-    ),
-    row(
-      "音色",
-      @html.select(
-        class="control",
-        disabled=model.running || realtime_voices(model).length() == 0,
-        on_change=fn(value) { emit(Msg::RealtimeVoiceChanged(value)) },
-        realtime_voice_options(model),
-      ),
-    ),
+    row("管线", pipeline_control),
   ]
+  if segmented {
+    children.push(
+      row(
+        "说明",
+        @html.span(class="value", [
+          text(
+            "语音识别 → 文本模型 → 语音合成；实时模型与音色选择不生效",
+          ),
+        ]),
+      ),
+    )
+    if model.segmented_select_supported {
+      children.push(
+        segmented_field(
+          "ASR 模型",
+          model.asr_model_selected,
+          model.segmented_default_asr,
+          model.asr_models,
+          "asr-model-options",
+          model.running,
+          fn(value) { emit(Msg::AsrModelChanged(value)) },
+        ),
+      )
+      children.push(
+        segmented_field(
+          "TTS 模型",
+          model.tts_model_selected,
+          model.segmented_default_tts,
+          model.tts_models,
+          "tts-model-options",
+          model.running,
+          fn(value) { emit(Msg::TtsModelChanged(value)) },
+        ),
+      )
+      children.push(
+        segmented_field(
+          "TTS 音色",
+          model.tts_voice_selected,
+          model.segmented_default_voice,
+          model.tts_voices,
+          "tts-voice-options",
+          model.running,
+          fn(value) { emit(Msg::TtsVoiceChanged(value)) },
+        ),
+      )
+    }
+  } else {
+    children.push(
+      row("提供商", @html.span(class="value", [text("DashScope")])),
+    )
+    children.push(
+      row(
+        "模型",
+        @html.select(
+          class="control",
+          disabled=model.running || model.realtime_models.length() == 0,
+          on_change=fn(value) { emit(Msg::RealtimeModelChanged(value)) },
+          realtime_model_options(model),
+        ),
+      ),
+    )
+    children.push(
+      row(
+        "音色",
+        @html.select(
+          class="control",
+          disabled=model.running || realtime_voices(model).length() == 0,
+          on_change=fn(value) { emit(Msg::RealtimeVoiceChanged(value)) },
+          realtime_voice_options(model),
+        ),
+      ),
+    )
+  }
   @html.div(class="rows", children)
 }
 

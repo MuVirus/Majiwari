@@ -269,9 +269,9 @@ async test "static path with multiple separators" {
   let unused_factory : ProviderFactory = fn(
     _session_id,
     _tools,
-    _model,
-    _voice,
-    _supports_tools,
+    _selection,
+    _instructions,
+    _pipeline,
   ) {
     Err({
       code: @protocol.ErrorCode::ProviderUnavailable,

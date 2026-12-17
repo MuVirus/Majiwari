@@ -67,7 +67,11 @@ enum Msg {
   AgentChanged(String)
   RealtimeModelChanged(String)
   RealtimeVoiceChanged(String)
+  VoicePipelineChanged(String)
   AcpModelChanged(String)
+  AsrModelChanged(String)
+  TtsModelChanged(String)
+  TtsVoiceChanged(String)
   BrowseWorkspace
   ResetWorkspace
   DirChoose
@@ -498,6 +502,12 @@ fn hello(model : Model) -> Json {
   if model.model_select_supported {
     capabilities.push("realtime.model-select")
   }
+  if model.pipeline_select_supported {
+    capabilities.push("realtime.pipeline-select")
+  }
+  if model.segmented_select_supported {
+    capabilities.push("realtime.segmented-select")
+  }
   // Older gateways do not advertise these fields; omit them so they keep
   // working. The client core also drops them without the capability.
   let agent = if model.agent_select_supported &&
@@ -526,6 +536,34 @@ fn hello(model : Model) -> Json {
   } else {
     Some(model.acp_model_selected)
   }
+  // Send the selected pipeline whenever the gateway offers a choice; older
+  // gateways lack the capability and the client core drops the field anyway.
+  let voice_pipeline = if model.pipeline_select_supported &&
+    voice_pipeline_options(model).length() > 0 &&
+    model.voice_pipeline_selected != "" {
+    Some(model.voice_pipeline_selected)
+  } else {
+    None
+  }
+  // Segmented-pipeline selections: free-form ids sent only when the gateway
+  // advertises the capability and the input is non-empty. An empty input
+  // keeps the process default shown as the placeholder.
+  let segmented_supported = model.segmented_select_supported
+  let asr_model = if segmented_supported && model.asr_model_selected != "" {
+    Some(model.asr_model_selected)
+  } else {
+    None
+  }
+  let tts_model = if segmented_supported && model.tts_model_selected != "" {
+    Some(model.tts_model_selected)
+  } else {
+    None
+  }
+  let tts_voice = if segmented_supported && model.tts_voice_selected != "" {
+    Some(model.tts_voice_selected)
+  } else {
+    None
+  }
   @client.encode_hello(
     request_id="c-\{now_ms().to_int()}",
     capabilities~,
@@ -535,6 +573,10 @@ fn hello(model : Model) -> Json {
     realtime_model~,
     realtime_voice~,
     acp_model~,
+    voice_pipeline~,
+    asr_model~,
+    tts_model~,
+    tts_voice~,
   )
 }
 
@@ -656,6 +698,7 @@ fn update(previous : Model, message : Msg, emit : Emit[Msg]) -> (Model, Cmd) {
       model.client.realtime_model = model.realtime_model_selected
       model.client.realtime_voice = model.realtime_voice_selected
       model.client.acp_model = model.acp_model_selected
+      model.client.voice_pipeline = model.voice_pipeline_selected
       model.transcript = []
       model.agent_step = ""
       model.agent_text = ""
@@ -802,10 +845,38 @@ fn update(previous : Model, message : Msg, emit : Emit[Msg]) -> (Model, Cmd) {
       if version != "" {
         model.protocol_version = version
       }
+      // Older gateways omit the field; an empty or unknown value means the
+      // pipeline is not advertised and the realtime selectors stay usable.
+      model.voice_pipeline = jstr(json, "voicePipeline")
+      model.voice_pipelines = jstrs(json, "voicePipelines")
       let capabilities = jstrs(json, "capabilities")
       model.model_select_supported = capabilities.contains(
         "realtime.model-select",
       )
+      model.pipeline_select_supported = capabilities.contains(
+        "realtime.pipeline-select",
+      )
+      model.segmented_select_supported = capabilities.contains(
+        "realtime.segmented-select",
+      )
+      let pipeline_options = voice_pipeline_options(model)
+      let keep_pipeline = model.voice_pipeline_touched &&
+        model.voice_pipeline_selected != "" &&
+        pipeline_options.contains(model.voice_pipeline_selected)
+      if keep_pipeline {
+        // Keep the user's explicit choice across health refreshes.
+      } else if model.voice_pipeline != "" &&
+        pipeline_options.contains(model.voice_pipeline) {
+        model.voice_pipeline_selected = model.voice_pipeline
+        model.voice_pipeline_touched = false
+      } else if pipeline_options.length() > 0 {
+        model.voice_pipeline_selected = pipeline_options[0]
+        model.voice_pipeline_touched = false
+      } else {
+        model.voice_pipeline_selected = ""
+        model.voice_pipeline_touched = false
+      }
+      model.client.voice_pipeline = model.voice_pipeline_selected
       model.realtime_models = jarr(json, "realtimeModels").map(fn(entry) {
         { id: jstr(entry, "id"), voices: jstrs(entry, "voices"), }
       })
@@ -864,6 +935,45 @@ fn update(previous : Model, message : Msg, emit : Emit[Msg]) -> (Model, Cmd) {
       model.client.realtime_model = model.realtime_model_selected
       model.client.realtime_voice = model.realtime_voice_selected
       model.acp_models = jstrs(json, "acpModels")
+      // The deployment decides the default agent model; the page only shows it
+      // and sends it back when the user changes it.
+      let acp_model_default = jstr(json, "acpModelDefault")
+      if model.acp_model_selected == "" && acp_model_default != "" {
+        model.acp_model_selected = acp_model_default
+        model.client.acp_model = acp_model_default
+      }
+      // Segmented suggestions and the process defaults the placeholders show.
+      model.asr_models = jstrs(json, "asrModels")
+      model.tts_models = jstrs(json, "ttsModels")
+      model.tts_voices = jstrs(json, "ttsVoices")
+      let segmented_defaults = field(json, "segmentedDefault")
+      model.segmented_default_asr = match segmented_defaults {
+        Some(value) => jstr(value, "asrModel")
+        None => ""
+      }
+      model.segmented_default_tts = match segmented_defaults {
+        Some(value) => jstr(value, "ttsModel")
+        None => ""
+      }
+      model.segmented_default_voice = match segmented_defaults {
+        Some(value) => jstr(value, "ttsVoice")
+        None => ""
+      }
+      // Keep the defaults selectable in the suggestion lists even when the
+      // catalog does not repeat them, so the datalist never hides the value
+      // the session actually uses.
+      if model.segmented_default_asr != "" &&
+        !model.asr_models.contains(model.segmented_default_asr) {
+        model.asr_models.push(model.segmented_default_asr)
+      }
+      if model.segmented_default_tts != "" &&
+        !model.tts_models.contains(model.segmented_default_tts) {
+        model.tts_models.push(model.segmented_default_tts)
+      }
+      if model.segmented_default_voice != "" &&
+        !model.tts_voices.contains(model.segmented_default_voice) {
+        model.tts_voices.push(model.segmented_default_voice)
+      }
       (model, @cmd.none)
     }
     Msg::HealthLoaded(Err(error)) => {
@@ -992,9 +1102,29 @@ fn update(previous : Model, message : Msg, emit : Emit[Msg]) -> (Model, Cmd) {
       add_log(model, "realtime voice selected: \{value}")
       (model, @cmd.none)
     }
+    Msg::VoicePipelineChanged(value) => {
+      select_voice_pipeline(model, value)
+      add_log(model, "voice pipeline selected: \{value}")
+      (model, @cmd.none)
+    }
     Msg::AcpModelChanged(value) => {
       model.acp_model_selected = value
       model.client.acp_model = value
+      (model, @cmd.none)
+    }
+    Msg::AsrModelChanged(value) => {
+      model.asr_model_selected = value
+      model.client.asr_model = value
+      (model, @cmd.none)
+    }
+    Msg::TtsModelChanged(value) => {
+      model.tts_model_selected = value
+      model.client.tts_model = value
+      (model, @cmd.none)
+    }
+    Msg::TtsVoiceChanged(value) => {
+      model.tts_voice_selected = value
+      model.client.tts_voice = value
       (model, @cmd.none)
     }
     Msg::BrowseWorkspace => {

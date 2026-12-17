@@ -21,6 +21,8 @@ pub let default_progress_announce_ms : Int32
 
 pub let default_progress_flush_ms : Int32
 
+pub let default_task_silence_ms : Int32
+
 pub async fn filesystem_roots() -> Array[FilesystemEntry]
 
 pub let fs_entry_limit : Int32
@@ -47,9 +49,9 @@ pub async fn resolve_directory(String) -> Result[String, String]
 
 pub async fn roots_payload(String, Bool) -> @json.Json
 
-pub async fn run_gateway(String, async (String, @json.Json?, String, String, String) -> Result[&@ports.RealtimeProvider, @ports.ProviderFailure], &@ports.ApplicationProfile, open_backend? : (String, String, String, String, String) -> Result[&@ports.BackendPort, @ports.ProviderFailure], static_root? : String, max_sessions? : Int32, max_tasks_per_session? : Int32, max_running_tasks? : Int32, progress_flush_ms? : Int32, progress_announce_ms? : Int32, auth_token? : String, workspaces? : @session.Workspaces, backends? : @session.BackendCatalog, selections? : @session.SelectionCatalog, max_backends? : Int32, planner? : @session.Planner) -> Unit
+pub async fn run_gateway(String, async (String, @json.Json?, @session.VoiceSelection, String, String) -> Result[&@ports.RealtimeProvider, @ports.ProviderFailure], &@ports.ApplicationProfile, open_backend? : (String, String, String, String, String) -> Result[&@ports.BackendPort, @ports.ProviderFailure], static_root? : String, max_sessions? : Int32, max_tasks_per_session? : Int32, max_running_tasks? : Int32, progress_flush_ms? : Int32, progress_announce_ms? : Int32, task_silence_ms? : Int32, auth_token? : String, workspaces? : @session.Workspaces, backends? : @session.BackendCatalog, selections? : @session.SelectionCatalog, max_backends? : Int32, planner? : @session.Planner) -> Unit
 
-pub async fn serve(@http.Server, async (String, @json.Json?, String, String, String) -> Result[&@ports.RealtimeProvider, @ports.ProviderFailure], &@ports.ApplicationProfile, open_backend? : (String, String, String, String, String) -> Result[&@ports.BackendPort, @ports.ProviderFailure], static_root? : String, max_sessions? : Int32, max_tasks_per_session? : Int32, max_running_tasks? : Int32, progress_flush_ms? : Int32, progress_announce_ms? : Int32, plan_timeout_ms? : Int32, auth_token? : String, workspaces? : @session.Workspaces, backends? : @session.BackendCatalog, selections? : @session.SelectionCatalog, max_backends? : Int32, planner? : @session.Planner) -> Unit
+pub async fn serve(@http.Server, async (String, @json.Json?, @session.VoiceSelection, String, String) -> Result[&@ports.RealtimeProvider, @ports.ProviderFailure], &@ports.ApplicationProfile, open_backend? : (String, String, String, String, String) -> Result[&@ports.BackendPort, @ports.ProviderFailure], static_root? : String, max_sessions? : Int32, max_tasks_per_session? : Int32, max_running_tasks? : Int32, progress_flush_ms? : Int32, progress_announce_ms? : Int32, task_silence_ms? : Int32, plan_timeout_ms? : Int32, auth_token? : String, workspaces? : @session.Workspaces, backends? : @session.BackendCatalog, selections? : @session.SelectionCatalog, max_backends? : Int32, planner? : @session.Planner) -> Unit
 
 pub fn session_tools(&@ports.ApplicationProfile, Bool, Bool) -> Array[@json.Json]
 
@@ -93,7 +95,7 @@ pub type PlanNormalizer = (@ports.Plan) -> Result[@ports.Plan, String]
 
 pub using @session {type Planner}
 
-pub type ProviderFactory = async (String, @json.Json?, String, String, String) -> Result[&@ports.RealtimeProvider, @ports.ProviderFailure]
+pub type ProviderFactory = async (String, @json.Json?, @session.VoiceSelection, String, String) -> Result[&@ports.RealtimeProvider, @ports.ProviderFailure]
 
 pub using @session {type RealtimeModelEntry}
 

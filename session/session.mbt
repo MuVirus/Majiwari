@@ -1,15 +1,43 @@
 ///|
+/// The per-session voice selection handed to the provider factory. Realtime
+/// fields apply to the realtime pipeline; segmented fields apply to the
+/// segmented pipeline. Every empty string means "keep the process default".
+/// Which fields a pipeline reads is the factory's decision: the session core
+/// only validates and forwards.
+pub(all) struct VoiceSelection {
+  realtime_model : String
+  realtime_voice : String
+  asr_model : String
+  tts_model : String
+  tts_voice : String
+}
+
+///|
+/// The all-defaults selection: every field empty, so the factory applies the
+/// process defaults exactly as before this struct existed.
+pub fn VoiceSelection::defaults() -> VoiceSelection {
+  {
+    realtime_model: "",
+    realtime_voice: "",
+    asr_model: "",
+    tts_model: "",
+    tts_voice: "",
+  }
+}
+
+///|
 /// Opens one upstream session for a client session.
 ///
 /// The second argument is the tool list the gateway wants registered, or `None`
 /// when no backend is configured or the session model has no tool support.
-/// The next two are the per-session realtime model and voice overrides (`""`
-/// means the process default). The last is the system prompt for this
+/// The next is the per-session voice selection (`VoiceSelection`; an empty
+/// field means the process default). The next is the system prompt for this
 /// session: the gateway knows whether the model can call tools, and the
 /// application layer owns the wording, so the gateway asks for the prompt and
-/// hands it over. `cmd/` supplies the factory so `gateway/` never imports a
-/// provider package.
-pub type ProviderFactory = async (String, Json?, String, String, String) -> Result[
+/// hands it over. The last is the per-session voice pipeline
+/// (`"realtime"`, `"segmented"`, or `""` for the deployment default).
+/// `cmd/` supplies the factory so `gateway/` never imports a provider package.
+pub type ProviderFactory = async (String, Json?, VoiceSelection, String, String) -> Result[
   &@ports.RealtimeProvider,
   @ports.ProviderFailure,
 ]
@@ -83,6 +111,12 @@ pub fn Planner::new(
 /// How many northbound events may queue before the provider reader blocks.
 /// This is the backpressure bound from `docs/architecture.md`.
 pub let outbound_capacity : Int32 = 256
+
+///|
+/// Default bound on how long a running task may stay silent before the kernel
+/// stops it. Lives in livesched; re-exported so shells can use it as the
+/// default of their own configuration without importing the kernel.
+pub let default_task_silence_ms : Int32 = @livesched.default_task_silence_ms
 
 ///|
 async fn send_event(
@@ -389,6 +423,10 @@ pub(all) struct SessionConfig {
   progress_flush_ms : Int32
   progress_announce_ms : Int32
   plan_timeout_ms : Int32
+  /// Bound on how long a running task may produce no backend event; `0`
+  /// disables it. A stalled agent is failed and announced instead of looking
+  /// like a task that is still working.
+  task_silence_ms : Int32
   workspaces : Workspaces
   backends : BackendCatalog
   selections : SelectionCatalog
@@ -402,6 +440,7 @@ pub fn SessionConfig::new(
   progress_flush_ms~ : Int32,
   progress_announce_ms~ : Int32,
   plan_timeout_ms~ : Int32,
+  task_silence_ms~ : Int32 = default_task_silence_ms,
   workspaces~ : Workspaces,
   backends~ : BackendCatalog,
   selections~ : SelectionCatalog,
@@ -413,6 +452,7 @@ pub fn SessionConfig::new(
     progress_flush_ms,
     progress_announce_ms,
     plan_timeout_ms,
+    task_silence_ms,
     workspaces,
     backends,
     selections,
@@ -451,6 +491,7 @@ pub async fn run_session(
   let progress_flush_ms = config.progress_flush_ms
   let progress_announce_ms = config.progress_announce_ms
   let plan_timeout_ms = config.plan_timeout_ms
+  let task_silence_ms = config.task_silence_ms
   defer @async.protect_from_cancel(() => channel.close())
   // 1. Handshake. The first frame must be `session.hello`.
   let hello = match read_client_event(channel) {
@@ -472,13 +513,17 @@ pub async fn run_session(
             realtime_model~,
             realtime_voice~,
             acp_model~,
+            voice_pipeline~,
+            asr_model~,
+            tts_model~,
+            tts_voice~,
           ),
         ),
       ),
     ) =>
       (
         request_id, protocol_version, capabilities, backend, workspace, agent, realtime_model,
-        realtime_voice, acp_model,
+        realtime_voice, acp_model, voice_pipeline, asr_model, tts_model, tts_voice,
       )
     Some(Ok(_)) => {
       send_error(
@@ -500,6 +545,10 @@ pub async fn run_session(
     requested_model,
     requested_voice,
     requested_acp_model,
+    requested_pipeline,
+    requested_asr_model,
+    requested_tts_model,
+    requested_tts_voice,
   ) = hello
   if !@protocol.is_compatible_version(protocol_version) {
     send_error(
@@ -529,12 +578,56 @@ pub async fn run_session(
   } else {
     ("", "")
   }
+  // An explicit per-session choice wins; otherwise the deployment's declared
+  // default applies. The agent CLI's own default is never relied on, because
+  // it is often a free, rate-limited model that stalls inside its retries.
   let acp_model = if client_capabilities.contains(
       @protocol.capability_model_select,
-    ) {
+    ) &&
+    requested_acp_model.unwrap_or("") != "" {
     requested_acp_model.unwrap_or("")
   } else {
+    selections.default_acp_model
+  }
+  // Pipeline selection is honored only when the client declares its
+  // capability. An omitted value keeps the deployment default; deployed
+  // catalogues validate the value, while an empty catalogue passes it through
+  // to the provider factory.
+  let pipeline_request = if client_capabilities.contains(
+      @protocol.capability_pipeline_select,
+    ) {
+    requested_pipeline.unwrap_or("")
+  } else {
     ""
+  }
+  let voice_pipeline = match selections.resolve_pipeline(pipeline_request) {
+    Ok(value) => value
+    Err(message) => {
+      send_error(channel, @protocol.ErrorCode::InvalidEvent, message, false)
+      return
+    }
+  }
+  // Segmented-pipeline selections are honored only when the client declares
+  // the capability. The catalog lists suggestions, not a whitelist, so
+  // validation is a conservative charset check; the provider rejects an
+  // unknown id as a provider failure.
+  let (segmented_asr_model, segmented_tts_model, segmented_tts_voice) = if client_capabilities.contains(
+      @protocol.capability_segmented_select,
+    ) {
+    match
+      selections.resolve_segmented(
+        requested_asr_model.unwrap_or(""),
+        requested_tts_model.unwrap_or(""),
+        requested_tts_voice.unwrap_or(""),
+      ) {
+      Ok(triple) => triple
+      Err(message) => {
+        send_error(channel, @protocol.ErrorCode::InvalidEvent, message, false)
+        return
+      }
+    }
+  } else {
+    ("", "", "")
   }
   let backend_entry = match backends.resolve(requested_backend) {
     Ok(entry) => entry
@@ -635,7 +728,9 @@ pub async fn run_session(
   // Gate on the model this session will actually use, not on the process
   // default and not on the backend: a tool-less realtime model must stay a
   // pure voice session even when an agent backend is configured.
-  let model_supports_tools = selections.supports_tools(realtime_model)
+  let model_supports_tools = selections.supports_tools_for(
+    realtime_model, voice_pipeline,
+  )
   let offers_submit_plan = match planner.normalize {
     Some(_) => true
     None => false
@@ -649,13 +744,20 @@ pub async fn run_session(
   } else {
     None
   }
+  let selection : VoiceSelection = {
+    realtime_model,
+    realtime_voice,
+    asr_model: segmented_asr_model,
+    tts_model: segmented_tts_model,
+    tts_voice: segmented_tts_voice,
+  }
   let provider = match
     open_provider(
       session_id,
       tools,
-      realtime_model,
-      realtime_voice,
+      selection,
       profile.instructions(model_supports_tools),
+      voice_pipeline,
     ) {
     Ok(provider) => provider
     Err(failure) => {
@@ -687,7 +789,8 @@ pub async fn run_session(
   )
   bridge(
     channel, provider, session_id, capabilities, max_tasks_per_session, max_running_tasks,
-    progress_flush_ms, progress_announce_ms, plan_timeout_ms, router, planner, profile,
+    progress_flush_ms, progress_announce_ms, plan_timeout_ms, task_silence_ms, router,
+    planner, profile,
   )
   provider.close()
   match router {
@@ -884,6 +987,19 @@ async fn log_session_metrics(
 /// older client cannot ignore, so the gateway degrades it instead of relying
 /// on the client to guess.
 impl @livesched.EventSink for SessionFlow with fn emit(self, event) {
+  // Surface task failures on the gateway console: the failure reason travels
+  // to the client in the event text, but an operator watching the process
+  // would otherwise never see why a task died.
+  match event {
+    @protocol.ServerEvent::TaskUpdated(task_id~, status="failed", text~, ..) =>
+      println(
+        "[gateway] task " +
+        task_id +
+        " failed: " +
+        (if text == "" { "(no reason)" } else { text }),
+      )
+    _ => ()
+  }
   let outbound_event = match event {
     @protocol.ServerEvent::TaskUpdated(
       session_id~,
@@ -993,6 +1109,7 @@ async fn bridge(
   progress_flush_ms : Int32,
   progress_announce_ms : Int32,
   plan_timeout_ms : Int32,
+  task_silence_ms : Int32,
   router : RoutingBackend?,
   planner : Planner,
   profile : &@ports.ApplicationProfile,
@@ -1035,6 +1152,7 @@ async fn bridge(
       capabilities.contains(@protocol.capability_permission),
       profile,
       expose_goals=capabilities.contains(@protocol.capability_plan_graph),
+      task_silence_ms~,
     ),
     task_graph: capabilities.contains(@protocol.capability_task_graph),
     plan_graph: capabilities.contains(@protocol.capability_plan_graph),

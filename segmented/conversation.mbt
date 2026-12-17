@@ -141,7 +141,6 @@ async fn SegmentedProvider::conversation_loop(self : SegmentedProvider) -> Unit 
           model: self.model,
           tools: self.tools,
         }
-        self.pending_tts.val = 0
         self.current_stream_id.val = stream_id
         let stream = self.llm.stream(llm_request)
         self.active_stream.val = Some(stream)
@@ -193,9 +192,8 @@ async fn SegmentedProvider::run_round(
               language: self.language,
               interruptible: true,
             }
-            // One commit per presented delta; the matching TTS completion
-            // clears it again.
-            self.pending_tts.val = self.pending_tts.val + 1
+            // The TTS part buffers the delta until the sentence closes; the
+            // text part streams the partial immediately.
             let _ = self.presenter.present(self.parts(), content)
             let text_part = self.text_part
             let text_port : &@ports.OutputPort = text_part as &@ports.OutputPort
@@ -233,6 +231,9 @@ async fn SegmentedProvider::run_round(
       for server_event in mapped {
         self.emit(server_event)
       }
+      // Speak the reply tail that never hit a sentence boundary; the part
+      // counts the commit until its completion arrives.
+      self.tts_part.flush(stream_id)
       let calls = accumulator.finalize()
       if assistant_text != "" {
         self.turns.val.push(
@@ -304,6 +305,5 @@ async fn SegmentedProvider::fail_round_locked(
   for mapped in self.presenter.route_event(failed) {
     self.emit(mapped)
   }
-  self.pending_tts.val = 0
   self.current_stream_id.val = ""
 }

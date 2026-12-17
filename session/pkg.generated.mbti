@@ -22,6 +22,8 @@ pub let default_progress_announce_ms : Int32
 
 pub let default_progress_flush_ms : Int32
 
+pub let default_task_silence_ms : Int32
+
 pub fn health_json(limiter? : SessionLimiter, selections? : SelectionCatalog) -> String
 
 pub fn health_payload(limiter? : SessionLimiter, selections? : SelectionCatalog) -> @json.Json
@@ -34,7 +36,7 @@ pub let outbound_capacity : Int32
 
 pub async fn resolve_directory(String) -> Result[String, String]
 
-pub async fn run_session(&@ports.NorthboundChannel, async (String, @json.Json?, String, String, String) -> Result[&@ports.RealtimeProvider, @ports.ProviderFailure], &@ports.ApplicationProfile, SessionLimiter, SessionConfig, open_backend? : (String, String, String, String, String) -> Result[&@ports.BackendPort, @ports.ProviderFailure], planner? : Planner) -> Unit
+pub async fn run_session(&@ports.NorthboundChannel, async (String, @json.Json?, VoiceSelection, String, String) -> Result[&@ports.RealtimeProvider, @ports.ProviderFailure], &@ports.ApplicationProfile, SessionLimiter, SessionConfig, open_backend? : (String, String, String, String, String) -> Result[&@ports.BackendPort, @ports.ProviderFailure], planner? : Planner) -> Unit
 
 pub fn session_tools(&@ports.ApplicationProfile, Bool, Bool) -> Array[@json.Json]
 
@@ -156,16 +158,28 @@ pub impl @ports.BackendPort for RoutingBackend
 pub(all) struct SelectionCatalog {
   realtime_models : Array[RealtimeModelEntry]
   acp_models : Array[String]
+  default_acp_model : String
   default_realtime_model : String
   default_realtime_voice : String
   default_realtime_supports_tools : Bool
   pipeline_supports_tools : Bool
+  voice_pipeline : String
+  voice_pipelines : Array[String]
+  asr_models : Array[String]
+  tts_models : Array[String]
+  tts_voices : Array[String]
+  default_asr_model : String
+  default_tts_model : String
+  default_tts_voice : String
 }
 pub fn SelectionCatalog::disabled() -> Self
-pub fn SelectionCatalog::new(realtime_models~ : Array[RealtimeModelEntry], acp_models~ : Array[String], default_model? : String, default_voice? : String, default_supports_tools? : Bool, pipeline_supports_tools? : Bool) -> Self
+pub fn SelectionCatalog::new(realtime_models~ : Array[RealtimeModelEntry], acp_models~ : Array[String], default_acp_model? : String, default_model? : String, default_voice? : String, default_supports_tools? : Bool, pipeline_supports_tools? : Bool, voice_pipeline? : String, voice_pipelines? : Array[String], asr_models? : Array[String], tts_models? : Array[String], tts_voices? : Array[String], default_asr_model? : String, default_tts_model? : String, default_tts_voice? : String) -> Self
 pub fn SelectionCatalog::payload(Self) -> @json.Json
 pub fn SelectionCatalog::resolve(Self, String, String) -> Result[(String, String), String]
+pub fn SelectionCatalog::resolve_pipeline(Self, String) -> Result[String, String]
+pub fn SelectionCatalog::resolve_segmented(Self, String, String, String) -> Result[(String, String, String), String]
 pub fn SelectionCatalog::supports_tools(Self, String) -> Bool
+pub fn SelectionCatalog::supports_tools_for(Self, String, String) -> Bool
 
 pub(all) struct SessionConfig {
   max_tasks_per_session : Int32
@@ -173,12 +187,13 @@ pub(all) struct SessionConfig {
   progress_flush_ms : Int32
   progress_announce_ms : Int32
   plan_timeout_ms : Int32
+  task_silence_ms : Int32
   workspaces : Workspaces
   backends : BackendCatalog
   selections : SelectionCatalog
   max_backends : Int32
 }
-pub fn SessionConfig::new(max_tasks_per_session~ : Int32, max_running_tasks~ : Int32, progress_flush_ms~ : Int32, progress_announce_ms~ : Int32, plan_timeout_ms~ : Int32, workspaces~ : Workspaces, backends~ : BackendCatalog, selections~ : SelectionCatalog, max_backends~ : Int32) -> Self
+pub fn SessionConfig::new(max_tasks_per_session~ : Int32, max_running_tasks~ : Int32, progress_flush_ms~ : Int32, progress_announce_ms~ : Int32, plan_timeout_ms~ : Int32, task_silence_ms? : Int32, workspaces~ : Workspaces, backends~ : BackendCatalog, selections~ : SelectionCatalog, max_backends~ : Int32) -> Self
 
 pub struct SessionLimiter {
   max : Int32
@@ -199,6 +214,15 @@ pub(all) struct SessionMetrics {
 pub fn SessionMetrics::new() -> Self
 pub fn SessionMetrics::to_json(Self) -> @json.Json
 
+pub(all) struct VoiceSelection {
+  realtime_model : String
+  realtime_voice : String
+  asr_model : String
+  tts_model : String
+  tts_voice : String
+}
+pub fn VoiceSelection::defaults() -> Self
+
 pub struct Workspaces {
   default_root : String
 }
@@ -214,7 +238,7 @@ pub type PlanFactory = async (@ports.Goal) -> Result[@ports.Plan, String]
 
 pub type PlanNormalizer = (@ports.Plan) -> Result[@ports.Plan, String]
 
-pub type ProviderFactory = async (String, @json.Json?, String, String, String) -> Result[&@ports.RealtimeProvider, @ports.ProviderFailure]
+pub type ProviderFactory = async (String, @json.Json?, VoiceSelection, String, String) -> Result[&@ports.RealtimeProvider, @ports.ProviderFailure]
 
 pub type ReplanFactory = async (@ports.Goal, @ports.Plan, Array[@ports.StepStatus]) -> Result[@ports.Plan?, String]
 

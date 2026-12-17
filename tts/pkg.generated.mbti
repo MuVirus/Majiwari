@@ -4,17 +4,23 @@ package "MuVirus/tts"
 import {
   "MuVirus/ports",
   "moonbitlang/core/async",
+  "moonbitlang/core/async/cond_var",
+  "moonbitlang/core/async/http",
   "moonbitlang/core/async/websocket",
   "moonbitlang/core/debug",
   "moonbitlang/core/json",
 }
 
 // Values
+pub let dashscope_http_tts_endpoint : String
+
 pub fn dashscope_tts_capability() -> @ports.Capability
 
 pub let dashscope_tts_endpoint : String
 
 pub let dashscope_tts_model : String
+
+pub fn encode_http_tts_request(model~ : String, text~ : String, voice? : String, language_type? : String) -> @json.Json
 
 pub fn encode_session_finish() -> @json.Json
 
@@ -49,6 +55,28 @@ pub fn TtsError::message(Self) -> String
 pub fn TtsError::retryable(Self) -> Bool
 
 // Types and methods
+pub struct DashScopeHttpTts {
+  config : HttpTtsConfig
+  send_lock : @async.Mutex
+  mut closed : Bool
+  mut buffered : String
+  mut conn : @http.ClientConnection?
+  mut response_epoch : Int32
+  mut epoch : Int32
+  ready : Array[@ports.TtsEvent]
+  wake : @cond_var.Cond
+  mut reading : Bool
+  // private fields
+}
+pub fn DashScopeHttpTts::capability(Self) -> @ports.Capability
+pub async fn DashScopeHttpTts::close(Self) -> Unit
+pub async fn DashScopeHttpTts::commit(Self) -> Unit
+pub async fn DashScopeHttpTts::interrupt(Self) -> Unit
+pub fn DashScopeHttpTts::new(HttpTtsConfig) -> Self
+pub async fn DashScopeHttpTts::next_event(Self) -> @ports.TtsEvent?
+pub async fn DashScopeHttpTts::send_text(Self, String) -> Unit
+pub impl @ports.TtsPort for DashScopeHttpTts
+
 pub struct DashScopeTts {
   ws : @websocket.Conn
   config : TtsConfig
@@ -66,6 +94,17 @@ pub async fn DashScopeTts::next_event(Self) -> @ports.TtsEvent?
 pub async fn DashScopeTts::open(TtsConfig) -> Self raise TtsError
 pub async fn DashScopeTts::send_text(Self, String) -> Unit
 pub impl @ports.TtsPort for DashScopeTts
+
+pub(all) struct HttpTtsConfig {
+  api_key : String
+  endpoint : String
+  model : String
+  voice : String
+  language_type : String
+  open_timeout_ms : Int32
+  read_timeout_ms : Int32
+}
+pub fn HttpTtsConfig::new(api_key~ : String, endpoint? : String, model~ : String, voice? : String, language_type? : String, open_timeout_ms? : Int32, read_timeout_ms? : Int32) -> Self
 
 pub(all) struct TtsConfig {
   api_key : String

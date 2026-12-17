@@ -23,9 +23,13 @@ pub let capability_model_select : String
 
 pub let capability_permission : String
 
+pub let capability_pipeline_select : String
+
 pub let capability_plan_graph : String
 
 pub let capability_playback_clear : String
+
+pub let capability_segmented_select : String
 
 pub let capability_session : String
 
@@ -69,7 +73,7 @@ pub impl Show for ProtocolError
 // Types and methods
 #derive(Eq, @debug.Debug)
 pub(all) enum ClientEvent {
-  Hello(request_id~ : String, protocol_version~ : String, capabilities~ : Array[String], backend~ : String, workspace~ : String, agent~ : String, realtime_model~ : String?, realtime_voice~ : String?, acp_model~ : String?)
+  Hello(request_id~ : String, protocol_version~ : String, capabilities~ : Array[String], backend~ : String, workspace~ : String, agent~ : String, realtime_model~ : String?, realtime_voice~ : String?, acp_model~ : String?, voice_pipeline~ : String?, asr_model~ : String?, tts_model~ : String?, tts_voice~ : String?)
   AudioAppend(data~ : String, format~ : String, sample_rate~ : Int32, channels~ : Int32)
   Text(text~ : String)
   ImageAppend(data~ : String, mime_type~ : String)

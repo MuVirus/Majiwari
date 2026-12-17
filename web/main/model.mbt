@@ -35,6 +35,7 @@ struct DirEntry {
 struct TranscriptLine {
   role : String
   text : String
+  closed : Bool
 }
 
 ///|
@@ -60,6 +61,11 @@ struct Model {
   mut mic_device : String
   mut input_level : Double
   mut protocol_version : String
+  mut voice_pipeline : String
+  mut voice_pipelines : Array[String]
+  mut pipeline_select_supported : Bool
+  mut voice_pipeline_selected : String
+  mut voice_pipeline_touched : Bool
   mut error_text : String
   mut permission_id : String
   mut permission_text : String
@@ -86,6 +92,16 @@ struct Model {
   mut realtime_selection_touched : Bool
   mut acp_models : Array[String]
   mut acp_model_selected : String
+  mut segmented_select_supported : Bool
+  mut asr_models : Array[String]
+  mut tts_models : Array[String]
+  mut tts_voices : Array[String]
+  mut segmented_default_asr : String
+  mut segmented_default_tts : String
+  mut segmented_default_voice : String
+  mut asr_model_selected : String
+  mut tts_model_selected : String
+  mut tts_voice_selected : String
   mut fs_enabled : Bool
   mut workspace_default : String
   mut workspace_path : String
@@ -123,6 +139,11 @@ pub fn initial_model() -> Model {
     mic_device: "",
     input_level: 0.0,
     protocol_version: "",
+    voice_pipeline: "",
+    voice_pipelines: [],
+    pipeline_select_supported: false,
+    voice_pipeline_selected: "",
+    voice_pipeline_touched: false,
     error_text: "",
     permission_id: "",
     permission_text: "",
@@ -149,6 +170,16 @@ pub fn initial_model() -> Model {
     realtime_selection_touched: false,
     acp_models: [],
     acp_model_selected: "",
+    segmented_select_supported: false,
+    asr_models: [],
+    tts_models: [],
+    tts_voices: [],
+    segmented_default_asr: "",
+    segmented_default_tts: "",
+    segmented_default_voice: "",
+    asr_model_selected: "",
+    tts_model_selected: "",
+    tts_voice_selected: "",
     fs_enabled: false,
     workspace_default: "",
     workspace_path: "",
@@ -189,6 +220,11 @@ pub fn copy_model(model : Model) -> Model {
     mic_device: model.mic_device,
     input_level: model.input_level,
     protocol_version: model.protocol_version,
+    voice_pipeline: model.voice_pipeline,
+    voice_pipelines: model.voice_pipelines.map(fn(value) { value }),
+    pipeline_select_supported: model.pipeline_select_supported,
+    voice_pipeline_selected: model.voice_pipeline_selected,
+    voice_pipeline_touched: model.voice_pipeline_touched,
     error_text: model.error_text,
     permission_id: model.permission_id,
     permission_text: model.permission_text,
@@ -217,6 +253,16 @@ pub fn copy_model(model : Model) -> Model {
     realtime_selection_touched: model.realtime_selection_touched,
     acp_models: model.acp_models.map(fn(value) { value }),
     acp_model_selected: model.acp_model_selected,
+    segmented_select_supported: model.segmented_select_supported,
+    asr_models: model.asr_models.map(fn(value) { value }),
+    tts_models: model.tts_models.map(fn(value) { value }),
+    tts_voices: model.tts_voices.map(fn(value) { value }),
+    segmented_default_asr: model.segmented_default_asr,
+    segmented_default_tts: model.segmented_default_tts,
+    segmented_default_voice: model.segmented_default_voice,
+    asr_model_selected: model.asr_model_selected,
+    tts_model_selected: model.tts_model_selected,
+    tts_voice_selected: model.tts_voice_selected,
     fs_enabled: model.fs_enabled,
     workspace_default: model.workspace_default,
     workspace_path: model.workspace_path,
@@ -353,6 +399,47 @@ pub fn realtime_voices(model : Model) -> Array[String] {
 }
 
 ///|
+/// Pipelines available for this deployment. An older gateway omits
+/// `voicePipelines`; fall back to the single advertised default so the UI
+/// stays read-only.
+pub fn voice_pipeline_options(model : Model) -> Array[String] {
+  if model.voice_pipelines.length() > 0 {
+    model.voice_pipelines.map(fn(value) { value })
+  } else if model.voice_pipeline != "" {
+    [model.voice_pipeline]
+  } else {
+    []
+  }
+}
+
+///|
+/// Whether the client offers a pipeline selector. Only a gateway advertising
+/// `realtime.pipeline-select` with more than one usable pipeline is selectable.
+pub fn pipeline_selectable(model : Model) -> Bool {
+  model.pipeline_select_supported && voice_pipeline_options(model).length() > 1
+}
+
+///|
+/// The pipeline the UI and the next hello use: the client selection when known,
+/// otherwise the deployment default advertised by health.
+pub fn active_voice_pipeline(model : Model) -> String {
+  if model.voice_pipeline_selected != "" {
+    model.voice_pipeline_selected
+  } else {
+    model.voice_pipeline
+  }
+}
+
+///|
+/// Record an explicit pipeline choice; it becomes the session override sent
+/// in `session.hello`.
+pub fn select_voice_pipeline(model : Model, value : String) -> Unit {
+  model.voice_pipeline_touched = true
+  model.voice_pipeline_selected = value
+  model.client.voice_pipeline = value
+}
+
+///|
 /// Change the model and keep the voice valid for it. The pair becomes an
 /// explicit session override; an untouched select keeps sending nothing.
 pub fn select_realtime_model(model : Model, id : String) -> Unit {
@@ -435,7 +522,7 @@ pub fn sync_client_state(model : Model) -> Unit {
   model.fatal = model.client.fatal
   model.session_id = model.client.session_id
   model.transcript = model.client.transcript.map(fn(entry) {
-    { role: entry.role, text: entry.text, }
+    { role: entry.role, text: entry.text, closed: entry.closed, }
   })
   match model.client.permission {
     Some(permission) => {

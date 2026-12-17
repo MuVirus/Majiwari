@@ -40,6 +40,11 @@ pub using @session {
 let default_plan_timeout_ms : Int32 = 20000
 
 ///|
+/// Default bound on how long a running task may stay silent. Re-exported for
+/// shells that wire their own configuration.
+pub let default_task_silence_ms : Int32 = @session.default_task_silence_ms
+
+///|
 /// Start the gateway and serve until the process is stopped.
 ///
 /// `static_root` is the directory holding the browser client. When omitted,
@@ -55,6 +60,7 @@ pub async fn run_gateway(
   max_running_tasks~ : Int32 = default_max_running_tasks,
   progress_flush_ms~ : Int32 = default_progress_flush_ms,
   progress_announce_ms~ : Int32 = default_progress_announce_ms,
+  task_silence_ms~ : Int32 = @session.default_task_silence_ms,
   auth_token~ : String = "",
   workspaces~ : Workspaces = Workspaces::disabled(),
   backends~ : BackendCatalog = BackendCatalog::disabled(),
@@ -82,6 +88,7 @@ pub async fn run_gateway(
         max_running_tasks~,
         progress_flush_ms~,
         progress_announce_ms~,
+        task_silence_ms~,
         auth_token~,
         workspaces~,
         backends~,
@@ -100,6 +107,7 @@ pub async fn run_gateway(
         max_running_tasks~,
         progress_flush_ms~,
         progress_announce_ms~,
+        task_silence_ms~,
         auth_token~,
         workspaces~,
         backends~,
@@ -118,6 +126,7 @@ pub async fn run_gateway(
         max_running_tasks~,
         progress_flush_ms~,
         progress_announce_ms~,
+        task_silence_ms~,
         auth_token~,
         workspaces~,
         backends~,
@@ -135,6 +144,7 @@ pub async fn run_gateway(
         max_running_tasks~,
         progress_flush_ms~,
         progress_announce_ms~,
+        task_silence_ms~,
         auth_token~,
         workspaces~,
         backends~,
@@ -159,6 +169,7 @@ pub async fn serve(
   max_running_tasks~ : Int32 = default_max_running_tasks,
   progress_flush_ms~ : Int32 = default_progress_flush_ms,
   progress_announce_ms~ : Int32 = default_progress_announce_ms,
+  task_silence_ms~ : Int32 = @session.default_task_silence_ms,
   plan_timeout_ms~ : Int32 = default_plan_timeout_ms,
   auth_token~ : String = "",
   workspaces~ : Workspaces = Workspaces::disabled(),
@@ -223,6 +234,7 @@ pub async fn serve(
                 progress_flush_ms,
                 progress_announce_ms,
                 plan_timeout_ms,
+                task_silence_ms,
                 workspaces,
                 backends,
                 selections,
@@ -242,6 +254,7 @@ pub async fn serve(
                 progress_flush_ms,
                 progress_announce_ms,
                 plan_timeout_ms,
+                task_silence_ms,
                 workspaces,
                 backends,
                 selections,
@@ -553,6 +566,7 @@ async fn handle_realtime(
   progress_flush_ms : Int32,
   progress_announce_ms : Int32,
   plan_timeout_ms : Int32,
+  task_silence_ms : Int32,
   workspaces : Workspaces,
   backends : BackendCatalog,
   selections : SelectionCatalog,
@@ -574,6 +588,7 @@ async fn handle_realtime(
     progress_flush_ms~,
     progress_announce_ms~,
     plan_timeout_ms~,
+    task_silence_ms~,
     workspaces~,
     backends~,
     selections~,
